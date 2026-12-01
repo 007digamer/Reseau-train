@@ -1,0 +1,23 @@
+name: reseau_jouef
+description: Réseaux — conception de réseaux de trains miniatures Jouef HO (analogique DC).
+publish_to: 'none'
+version: 1.2.0+12 # V1.2 (voir lib/version.dart)
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  path_provider: ^2.1.4
+  file_picker: ^10.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/catalogue/

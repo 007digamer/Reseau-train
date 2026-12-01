@@ -1,0 +1,1315 @@
+// État et logique de l'éditeur (indépendant du rendu) : vue, sélection
+// simple / multiple (appui long, tap, rectangle), gestes, aimantation,
+// positionnement précis, annuler / rétablir par instantanés.
+import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart' show ScaleUpdateDetails;
+import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
+
+import '../logic/history.dart';
+import '../logic/topology.dart';
+import '../model/catalogue.dart';
+import '../model/geometry.dart';
+import '../model/layout.dart';
+import '../model/track_def.dart';
+import '../theme/theme.dart';
+
+/// Nombre de couleurs de section (taille de Pal.sections).
+const int kNbCouleursSections = 12;
+
+enum ModeEdition { selection, vue, coupure, alimentation }
+
+enum _Geste { aucun, pan, zoom, deplacement, rotation, rotationDoigts, marqueur, rectangle }
+
+class _ConnLibre {
+  final String rail;
+  final Pose local;
+  final Pose monde;
+  const _ConnLibre(this.rail, this.local, this.monde);
+}
+
+/// Position affichée dans le panneau : point de référence + angle.
+class PositionSel {
+  final double x, y, angle;
+  final bool centre; // true = centre de la sélection, false = origine (c0)
+  const PositionSel(this.x, this.y, this.angle, this.centre);
+}
+
+class EditorController extends ChangeNotifier {
+  EditorController({
+    required Catalogue catalogue,
+    required this.layout,
+  }) : _catalogue = catalogue {
+    topo = calculerTopologie(layout, def);
+  }
+
+  Catalogue _catalogue;
+  Catalogue get catalogue => _catalogue;
+  Layout layout;
+  final History _hist = History(50);
+  late Topologie topo;
+  final Map<String, TrackDef> _defs = {};
+  VoidCallback? onModifie;
+  int versionCatalogue = 0;
+
+  // --- Vue : écran = monde * scale + pan ---
+  double scale = 0.4; // pixels par mm
+  Offset pan = const Offset(40, 40);
+  Size taille = Size.zero;
+  bool _premiereVue = true;
+
+  ModeEdition mode = ModeEdition.selection;
+  final Set<String> selection = {}; // ordre d'ajout conservé (rail d'ancrage = 1er)
+  bool multiSelection = false; // activée par appui long : tap = ajout / retrait
+  Rect? rectSelection; // rectangle de sélection en cours (coordonnées écran)
+  String? marqueurSelectionne;
+  int? niveauActif; // null = tous
+  Offset? snapIndicateur;
+
+  /// Aimantation (activable) et suspension temporaire (touche Alt maintenue).
+  bool snapActif = true;
+  bool snapSuspendu = false;
+  bool get aimantation => snapActif && !snapSuspendu;
+
+  /// Rail seul : position de l'origine (c0) ou du centre.
+  bool repereOrigine = true;
+
+  bool get peutAnnuler => _hist.peutAnnuler;
+  bool get peutRetablir => _hist.peutRetablir;
+
+  // ------------------------------------------------------------ définitions
+  /// Résolution d'un type : catalogue (défaut + modifications utilisateur),
+  /// puis copie enregistrée dans le projet, sinon type « inconnu ».
+  TrackDef def(String id) {
+    final c = _defs[id];
+    if (c != null) return c;
+    TrackDef? d = _catalogue.parId[id];
+    if (d == null) {
+      final s = layout.definitionsSecours[id];
+      if (s != null) {
+        try {
+          d = TrackDef.fromJson(s, custom: true);
+        } catch (_) {}
+      }
+    }
+    d ??= TrackDef.inconnu(id);
+    _defs[id] = d;
+    return d;
+  }
+
+  /// Types « perso » : créés dans l'éditeur du catalogue, ou présents
+  /// seulement dans ce projet (copie d'un autre appareil).
+  List<TrackDef> piecesPerso() {
+    final l = <TrackDef>[
+      ..._catalogue.rails.where((d) => d.custom),
+      for (final id in layout.definitionsSecours.keys)
+        if (!_catalogue.existe(id)) def(id),
+    ].where((d) => !d.inconnu).toList();
+    l.sort((a, b) => a.nom.compareTo(b.nom));
+    return l;
+  }
+
+  void remplacerCatalogue(Catalogue c) {
+    _catalogue = c;
+    _defs.clear();
+    versionCatalogue++;
+    _apresModification(enregistrer: true);
+  }
+
+  // ------------------------------------------------------------ utilitaires
+  /// Palette courante (fixée par le canvas à chaque construction).
+  Pal pal = Pal.clair;
+
+  RailInstance? rail(String id) {
+    for (final r in layout.rails) {
+      if (r.id == id) return r;
+    }
+    return null;
+  }
+
+  Offset versMonde(Offset ecran) => (ecran - pan) / scale;
+  Offset versEcran(Offset monde) => monde * scale + pan;
+
+  bool estActif(RailInstance r) => niveauActif == null || r.niveau == niveauActif;
+
+  Niveau niveauDe(int id) => layout.niveaux.firstWhere((n) => n.id == id,
+      orElse: () => layout.niveaux.first);
+
+  Color couleurSection(String? sectionId) {
+    if (sectionId == null || !topo.sectionsAlimentees.contains(sectionId)) {
+      return pal.ballastNeutre;
+    }
+    for (final s in layout.sections) {
+      if (s.id == sectionId) return pal.sections[s.couleur % pal.sections.length];
+    }
+    return pal.ballastNeutre;
+  }
+
+  Section? section(String id) {
+    for (final s in layout.sections) {
+      if (s.id == id) return s;
+    }
+    return null;
+  }
+
+  String _encoder() => jsonEncode(layout.toJson());
+
+  String? _cleFusion;
+  DateTime _tFusion = DateTime(2000);
+
+  /// Applique une modification annulable. Avec [fusion], les appels
+  /// successifs de même clé à moins de 1,5 s ne forment qu'une étape
+  /// d'annulation (boutons de décalage fin).
+  void _commit(void Function() modification, {String? fusion}) {
+    final maintenant = DateTime.now();
+    final fusionner = fusion != null &&
+        fusion == _cleFusion &&
+        maintenant.difference(_tFusion) < const Duration(milliseconds: 1500);
+    final avant = fusionner ? null : _encoder();
+    modification();
+    if (avant != null) _hist.push(avant);
+    _cleFusion = fusion;
+    _tFusion = maintenant;
+    _apresModification();
+  }
+
+  void _apresModification({bool enregistrer = true}) {
+    layout.modifie = DateTime.now();
+    topo = calculerTopologie(layout, def);
+    notifyListeners();
+    if (enregistrer) onModifie?.call();
+  }
+
+  void _restaurer(String s) {
+    layout = Layout.fromJson(jsonDecode(s) as Map<String, dynamic>);
+    _defs.clear();
+    selection.removeWhere((id) => rail(id) == null);
+    if (selection.isEmpty) multiSelection = false;
+    if (marqueurSelectionne != null && _marqueur(marqueurSelectionne!) == null) {
+      marqueurSelectionne = null;
+    }
+    _apresModification();
+  }
+
+  void annuler() {
+    _cleFusion = null;
+    final s = _hist.annuler(_encoder());
+    if (s != null) _restaurer(s);
+  }
+
+  void retablir() {
+    _cleFusion = null;
+    final s = _hist.retablir(_encoder());
+    if (s != null) _restaurer(s);
+  }
+
+  String _nouvelId(String type, String prefixe, bool Function(String) existe) {
+    var n = layout.compteurs[type] ?? 0;
+    String id;
+    do {
+      n++;
+      id = '$prefixe$n';
+    } while (existe(id));
+    layout.compteurs[type] = n;
+    return id;
+  }
+
+  // ------------------------------------------------------------ vue
+  void definirTaille(Size s) {
+    taille = s;
+    if (_premiereVue && !s.isEmpty) {
+      _premiereVue = false;
+      WidgetsBindingCompat.postFrame(ajusterVue);
+    }
+  }
+
+  void zoomAutour(Offset focal, double facteur, {bool notifier = true}) {
+    final monde = versMonde(focal);
+    scale = (scale * facteur).clamp(0.03, 10.0).toDouble();
+    pan = focal - monde * scale;
+    if (notifier) notifyListeners();
+  }
+
+  void deplacerVue(Offset deltaEcran) {
+    pan += deltaEcran;
+    notifyListeners();
+  }
+
+  /// Centre la vue sur un point du monde (mm).
+  void centrerVue(Offset monde) {
+    pan = Offset(taille.width / 2, taille.height / 2) - monde * scale;
+    notifyListeners();
+  }
+
+  void ajusterVue() {
+    if (taille.isEmpty) return;
+    Rect? b;
+    for (final r in layout.rails) {
+      final d = def(r.defId);
+      final bb = d.bornes;
+      for (final c in [bb.topLeft, bb.topRight, bb.bottomLeft, bb.bottomRight]) {
+        b = etendreRect(b, Pose(c.dx, c.dy, 0).toWorld(r.pose).offset);
+      }
+    }
+    for (final s in layout.support) {
+      b = etendreRect(b, Offset(s.x, s.y));
+      b = etendreRect(b, Offset(s.x + s.largeur, s.y + s.hauteur));
+    }
+    if (b == null || (b.width < 1 && b.height < 1)) {
+      scale = 0.4;
+      pan = const Offset(40, 40);
+    } else {
+      final sx = (taille.width - 80) / math.max(b.width, 1.0);
+      final sy = (taille.height - 80) / math.max(b.height, 1.0);
+      scale = math.min(sx, sy).clamp(0.03, 10.0).toDouble();
+      pan = Offset(taille.width / 2, taille.height / 2) - b.center * scale;
+    }
+    notifyListeners();
+  }
+
+  void changerMode(ModeEdition m) {
+    mode = m;
+    marqueurSelectionne = null;
+    if (m == ModeEdition.coupure || m == ModeEdition.alimentation) {
+      selection.clear();
+      multiSelection = false;
+    }
+    notifyListeners();
+  }
+
+  void basculerAimantation() {
+    snapActif = !snapActif;
+    notifyListeners();
+  }
+
+  void suspendreAimantation(bool v) {
+    if (snapSuspendu == v) return;
+    snapSuspendu = v;
+    notifyListeners();
+  }
+
+  void basculerRepere() {
+    repereOrigine = !repereOrigine;
+    notifyListeners();
+  }
+
+  void changerNiveauActif(int? n) {
+    niveauActif = n;
+    selection.removeWhere((id) {
+      final r = rail(id);
+      return r == null || !estActif(r);
+    });
+    notifyListeners();
+  }
+
+  void toutDeselectionner() {
+    selection.clear();
+    multiSelection = false;
+    marqueurSelectionne = null;
+    notifyListeners();
+  }
+
+  void selectionnerTout() {
+    if (mode != ModeEdition.selection) mode = ModeEdition.selection;
+    selection
+      ..clear()
+      ..addAll(layout.rails.where(estActif).map((r) => r.id));
+    multiSelection = selection.length > 1;
+    marqueurSelectionne = null;
+    notifyListeners();
+  }
+
+  // ------------------------------------------------------------ hit-test
+  RailInstance? railSous(Offset monde) {
+    final tol = kLargeurBallast / 2 + 10 / scale;
+    RailInstance? best;
+    var bestD = tol;
+    for (final r in layout.rails.reversed) {
+      if (!estActif(r)) continue;
+      final d = def(r.defId);
+      final local = Pose.worldToLocal(monde, r.pose);
+      if (local.distance > d.rayonEnglobant + tol) continue;
+      for (final ch in d.chemins) {
+        final (dist, _) = ch.geom.nearest(local);
+        if (dist < bestD) {
+          bestD = dist;
+          best = r;
+        }
+      }
+    }
+    return best;
+  }
+
+  Pose? poseEmplacement(Emplacement e) {
+    final r = rail(e.rail);
+    if (r == null) return null;
+    final d = def(r.defId);
+    if (e.connecteur != null) {
+      if (e.connecteur! >= d.connecteurs.length) return null;
+      return d.connecteurs[e.connecteur!].pose.toWorld(r.pose);
+    }
+    if (e.chemin == null || e.chemin! >= d.chemins.length || e.t == null) {
+      return null;
+    }
+    return d.chemins[e.chemin!].geom.poseAt(e.t!).toWorld(r.pose);
+  }
+
+  bool memeEmplacement(Emplacement a, Emplacement b) {
+    if (a.surJonction && b.surJonction) {
+      final ka = cleConn(a.rail, a.connecteur!);
+      final kb = cleConn(b.rail, b.connecteur!);
+      return ka == kb || topo.partenaire[ka]?.cle == kb;
+    }
+    if (!a.surJonction && !b.surJonction) {
+      return a.rail == b.rail &&
+          a.chemin == b.chemin &&
+          ((a.t ?? 0) - (b.t ?? 0)).abs() < 2;
+    }
+    return false;
+  }
+
+  /// Emplacement le plus proche pour un marqueur.
+  Emplacement? emplacementPres(Offset monde, {required bool pourCoupure}) {
+    final tolConn = 16 / scale;
+    final tolRail = kLargeurBallast / 2 + 12 / scale;
+    Emplacement? best;
+    var bestD = tolConn;
+    for (final r in layout.rails) {
+      if (!estActif(r)) continue;
+      final d = def(r.defId);
+      for (final c in d.connecteurs) {
+        if (pourCoupure && topo.partenaire[cleConn(r.id, c.id)] == null) continue;
+        final p = c.pose.toWorld(r.pose).offset;
+        final dd = (p - monde).distance;
+        if (dd < bestD) {
+          bestD = dd;
+          best = Emplacement.jonction(r.id, c.id);
+        }
+      }
+    }
+    if (best != null) return best;
+    bestD = tolRail;
+    RailInstance? br;
+    int? bch;
+    double bt = 0;
+    for (final r in layout.rails) {
+      if (!estActif(r)) continue;
+      final d = def(r.defId);
+      final local = Pose.worldToLocal(monde, r.pose);
+      if (local.distance > d.rayonEnglobant + tolRail) continue;
+      for (var pi = 0; pi < d.chemins.length; pi++) {
+        final (dist, t) = d.chemins[pi].geom.nearest(local);
+        if (dist < bestD) {
+          bestD = dist;
+          br = r;
+          bch = pi;
+          bt = t;
+        }
+      }
+    }
+    if (br == null || bch == null) return null;
+    final ch = def(br.defId).chemins[bch];
+    final len = ch.geom.length;
+    const marge = 3.0;
+    if (bt < marge) {
+      if (!pourCoupure || topo.partenaire[cleConn(br.id, ch.de)] != null) {
+        return Emplacement.jonction(br.id, ch.de);
+      }
+      bt = marge;
+    } else if (bt > len - marge) {
+      if (ch.vers >= 0 &&
+          (!pourCoupure || topo.partenaire[cleConn(br.id, ch.vers)] != null)) {
+        return Emplacement.jonction(br.id, ch.vers);
+      }
+      bt = len - marge;
+    }
+    return Emplacement.surRail(br.id, bch, (bt * 10).round() / 10);
+  }
+
+  Object? _marqueur(String id) {
+    for (final c in layout.coupures) {
+      if (c.id == id) return c;
+    }
+    for (final a in layout.alimentations) {
+      if (a.id == id) return a;
+    }
+    return null;
+  }
+
+  Coupure? get coupureSelectionnee {
+    final m = marqueurSelectionne == null ? null : _marqueur(marqueurSelectionne!);
+    return m is Coupure ? m : null;
+  }
+
+  Alimentation? get alimentationSelectionnee {
+    final m = marqueurSelectionne == null ? null : _marqueur(marqueurSelectionne!);
+    return m is Alimentation ? m : null;
+  }
+
+  String? marqueurSous(Offset monde) {
+    final tol = 18 / scale;
+    String? best;
+    var bestD = tol;
+    void tester(String id, Emplacement e) {
+      final r = rail(e.rail);
+      if (r == null || !estActif(r)) return;
+      final p = poseEmplacement(e);
+      if (p == null) return;
+      final dd = (p.offset - monde).distance;
+      if (dd < bestD) {
+        bestD = dd;
+        best = id;
+      }
+    }
+
+    for (final c in layout.coupures) {
+      tester(c.id, c.pos);
+    }
+    for (final a in layout.alimentations) {
+      tester(a.id, a.pos);
+    }
+    return best;
+  }
+
+  // ------------------------------------------------------------ sélection
+  /// Points échantillonnés (monde) des chemins d'un rail, tous les [pas] mm.
+  List<Offset> _points(RailInstance r, {double pas = 20}) {
+    final d = def(r.defId);
+    final pts = <Offset>[];
+    for (final ch in d.chemins) {
+      final g = ch.geom;
+      final n = math.max(1, (g.length / pas).ceil());
+      for (var i = 0; i <= n; i++) {
+        pts.add(g.poseAt(g.length * i / n).toWorld(r.pose).offset);
+      }
+    }
+    return pts;
+  }
+
+  /// Rectangle englobant (monde) de rails.
+  Rect? bornesRails(Iterable<String> ids) {
+    Rect? b;
+    for (final id in ids) {
+      final r = rail(id);
+      if (r == null) continue;
+      for (final p in _points(r)) {
+        b = etendreRect(b, p);
+      }
+    }
+    return b;
+  }
+
+  /// Centre du groupe = centre de son rectangle englobant.
+  Offset centreSelection([Set<String>? ids]) =>
+      bornesRails(ids ?? selection)?.center ?? Offset.zero;
+
+  /// Point de référence des transformations : origine du rail seul (si
+  /// repère « origine ») ou centre du groupe.
+  Offset pivotSelection() {
+    if (selection.length == 1 && repereOrigine) {
+      final r = rail(selection.first);
+      if (r != null) return Offset(r.x, r.y);
+    }
+    return centreSelection();
+  }
+
+  RailInstance? get railAncre => selection.isEmpty ? null : rail(selection.first);
+
+  PositionSel? positionSelection() {
+    final a = railAncre;
+    if (a == null) return null;
+    final seul = selection.length == 1 && repereOrigine;
+    final p = pivotSelection();
+    return PositionSel(p.dx, p.dy, a.cap, !seul);
+  }
+
+  /// Position écran de la poignée de rotation (ou null).
+  Offset? positionPoignee() {
+    if (mode != ModeEdition.selection || selection.isEmpty) return null;
+    final b = bornesRails(selection);
+    if (b == null) return null;
+    final centre = b.center;
+    final rayon = math.max(b.width, b.height) / 2;
+    final ce = versEcran(centre);
+    return ce + Offset(0, -(math.max(rayon * scale, 24.0) + 36));
+  }
+
+  void _selectionnerRectangle(Rect ecran, bool contenu, bool ajouter) {
+    final a = versMonde(ecran.topLeft), b = versMonde(ecran.bottomRight);
+    final rm = Rect.fromPoints(a, b);
+    if (!ajouter) selection.clear();
+    for (final r in layout.rails) {
+      if (!estActif(r)) continue;
+      final pts = _points(r, pas: 10);
+      final dedans = contenu ? pts.every(rm.contains) : pts.any(rm.contains);
+      if (dedans) selection.add(r.id);
+    }
+    marqueurSelectionne = null;
+    if (selection.length > 1) multiSelection = true;
+    if (selection.isEmpty) multiSelection = false;
+  }
+
+  // ------------------------------------------------------------ gestes
+  _Geste _geste = _Geste.aucun;
+  String? _snapshotGeste;
+  bool _gesteModifie = false;
+  double _echellePrec = 1.0;
+  Map<String, Pose> _posesDepart = {};
+  List<_ConnLibre> _libresMobiles = [];
+  List<_ConnLibre> _libresFixes = [];
+  Offset _departMonde = Offset.zero;
+  Offset _centreRot = Offset.zero;
+  double _angleDepart = 0;
+  Offset _rectDepart = Offset.zero;
+  Offset _rectFin = Offset.zero;
+  bool _rectAjout = false;
+  int _pointeurs = 0;
+  bool _multiVu = false;
+
+  void pointeurBas() {
+    _pointeurs++;
+    if (_pointeurs >= 2) _multiVu = true;
+  }
+
+  void pointeurHaut() {
+    _pointeurs = math.max(0, _pointeurs - 1);
+    if (_pointeurs == 0) _multiVu = false;
+  }
+
+  /// [ajout] : Maj ou Ctrl maintenu (souris / clavier).
+  void debutGeste(Offset ecran, int nbPointeurs, {bool ajout = false}) {
+    _gesteModifie = false;
+    _echellePrec = 1.0;
+    _snapshotGeste = null;
+    _cleFusion = null;
+    final monde = versMonde(ecran);
+    if (nbPointeurs >= 2) {
+      final r = railSous(monde);
+      if (mode == ModeEdition.selection && r != null && selection.contains(r.id)) {
+        _snapshotGeste = _encoder();
+        _preparerTransformation(Set.of(selection), centreSelection());
+        _geste = _Geste.rotationDoigts;
+      } else {
+        _geste = _Geste.zoom;
+      }
+      return;
+    }
+    if (_multiVu || mode == ModeEdition.vue) {
+      _geste = _Geste.pan;
+      return;
+    }
+    if (mode == ModeEdition.selection) {
+      final h = positionPoignee();
+      if (h != null && (h - ecran).distance < 28) {
+        _snapshotGeste = _encoder();
+        _preparerTransformation(Set.of(selection), centreSelection());
+        _angleDepart = _angleEcran(ecran);
+        _geste = _Geste.rotation;
+        return;
+      }
+      final r = railSous(monde);
+      if (r != null) {
+        if (!selection.contains(r.id)) {
+          if (!(ajout || multiSelection)) selection.clear();
+          selection.add(r.id);
+        }
+        marqueurSelectionne = null;
+        _snapshotGeste = _encoder();
+        _preparerTransformation(Set.of(selection), centreSelection());
+        _departMonde = monde;
+        _geste = _Geste.deplacement;
+        notifyListeners();
+        return;
+      }
+      // Zone vide : rectangle de sélection.
+      _rectDepart = ecran;
+      _rectFin = ecran;
+      _rectAjout = ajout || multiSelection;
+      rectSelection = Rect.fromPoints(ecran, ecran);
+      _geste = _Geste.rectangle;
+      notifyListeners();
+      return;
+    }
+    final m = marqueurSous(monde);
+    if (m != null) {
+      marqueurSelectionne = m;
+      _snapshotGeste = _encoder();
+      _geste = _Geste.marqueur;
+      notifyListeners();
+      return;
+    }
+    _geste = _Geste.pan;
+  }
+
+  void majGeste(ScaleUpdateDetails d) {
+    final ecran = d.localFocalPoint;
+    if (d.pointerCount >= 2 && (_geste == _Geste.rectangle || _geste == _Geste.pan)) {
+      // Deuxième doigt posé en cours de geste : zoom / déplacement de la vue.
+      rectSelection = null;
+      _geste = _Geste.zoom;
+      _echellePrec = d.scale <= 0 ? 1.0 : d.scale;
+    }
+    switch (_geste) {
+      case _Geste.pan:
+        pan += d.focalPointDelta;
+      case _Geste.zoom:
+        pan += d.focalPointDelta;
+        if (d.scale > 0) {
+          final f = d.scale / _echellePrec;
+          _echellePrec = d.scale;
+          zoomAutour(ecran, f, notifier: false);
+        }
+      case _Geste.deplacement:
+        _appliquerTranslation(versMonde(ecran) - _departMonde);
+        _gesteModifie = true;
+      case _Geste.rotation:
+        _appliquerRotation((_angleEcran(ecran) - _angleDepart) / kDegToRad);
+        _gesteModifie = true;
+      case _Geste.rotationDoigts:
+        _appliquerRotation(d.rotation / kDegToRad);
+        _gesteModifie = true;
+      case _Geste.marqueur:
+        _deplacerMarqueur(versMonde(ecran));
+      case _Geste.rectangle:
+        _rectFin = ecran;
+        rectSelection = Rect.fromPoints(_rectDepart, ecran);
+      case _Geste.aucun:
+        return;
+    }
+    notifyListeners();
+  }
+
+  void finGeste() {
+    final g = _geste;
+    _geste = _Geste.aucun;
+    snapIndicateur = null;
+    if (g == _Geste.rectangle) {
+      final r = rectSelection;
+      rectSelection = null;
+      if (r != null && (r.width > 4 || r.height > 4)) {
+        // Gauche -> droite : rails entièrement contenus ; droite -> gauche : touchés.
+        final contenu = _rectFin.dx >= _rectDepart.dx;
+        _selectionnerRectangle(r, contenu, _rectAjout);
+      }
+      notifyListeners();
+      return;
+    }
+    final modifiant = g == _Geste.deplacement ||
+        g == _Geste.rotation ||
+        g == _Geste.rotationDoigts ||
+        g == _Geste.marqueur;
+    if (modifiant && _gesteModifie && _snapshotGeste != null) {
+      _hist.push(_snapshotGeste!);
+      _cleFusion = null;
+      _apresModification();
+    } else {
+      notifyListeners();
+    }
+    _snapshotGeste = null;
+  }
+
+  double _angleEcran(Offset ecran) {
+    final c = versEcran(_centreRot);
+    return math.atan2(ecran.dy - c.dy, ecran.dx - c.dx);
+  }
+
+  void _preparerTransformation(Set<String> ids, Offset centre) {
+    _posesDepart = {};
+    for (final id in ids) {
+      final r = rail(id);
+      if (r != null) _posesDepart[id] = r.pose;
+    }
+    _centreRot = centre;
+    _libresMobiles = [];
+    _libresFixes = [];
+    for (final r in layout.rails) {
+      final d = def(r.defId);
+      final mobile = ids.contains(r.id);
+      for (final c in d.connecteurs) {
+        final p = topo.partenaire[cleConn(r.id, c.id)];
+        final lib = _ConnLibre(r.id, c.pose, c.pose.toWorld(r.pose));
+        if (mobile) {
+          if (p == null || !ids.contains(p.rail)) _libresMobiles.add(lib);
+        } else {
+          if (p == null || ids.contains(p.rail)) _libresFixes.add(lib);
+        }
+      }
+    }
+  }
+
+  void _appliquerTranslation(Offset delta) {
+    _posesDepart.forEach((id, p0) {
+      final r = rail(id);
+      if (r == null) return;
+      r.x = p0.x + delta.dx;
+      r.y = p0.y + delta.dy;
+      r.cap = p0.cap;
+    });
+    if (aimantation) {
+      _tenterSnap();
+    } else {
+      snapIndicateur = null;
+    }
+  }
+
+  void _appliquerRotation(double deltaDeg) {
+    var delta = deltaDeg;
+    if (aimantation && _posesDepart.isNotEmpty) {
+      final ref = _posesDepart.values.first.cap + delta;
+      final m = (ref / 15).round() * 15.0;
+      if ((ref - m).abs() < 4) delta += m - ref;
+    }
+    _posesDepart.forEach((id, p0) {
+      final r = rail(id);
+      if (r == null) return;
+      final rel = rotateOffset(Offset(p0.x, p0.y) - _centreRot, delta);
+      r.x = _centreRot.dx + rel.dx;
+      r.y = _centreRot.dy + rel.dy;
+      r.cap = normDeg(p0.cap + delta);
+    });
+    snapIndicateur = null;
+  }
+
+  /// Aimantation : le connecteur libre mobile le plus proche d'un connecteur
+  /// libre fixe (24 px à l'écran, 20° de tolérance) est aligné exactement.
+  void _tenterSnap() {
+    final seuil = 24 / scale;
+    var bestD = seuil;
+    Pose? bm;
+    Pose? bf;
+    for (final m in _libresMobiles) {
+      final r = rail(m.rail);
+      if (r == null) continue;
+      final wm = m.local.toWorld(r.pose);
+      for (final f in _libresFixes) {
+        final dd = (wm.offset - f.monde.offset).distance;
+        if (dd >= bestD) continue;
+        if (diffDeg(wm.cap, f.monde.cap + 180).abs() > 20) continue;
+        bestD = dd;
+        bm = wm;
+        bf = f.monde;
+      }
+    }
+    if (bm == null || bf == null) {
+      snapIndicateur = null;
+      return;
+    }
+    final delta = diffDeg(bf.cap + 180, bm.cap);
+    final pivot = bm.offset;
+    final cible = bf.offset;
+    for (final id in _posesDepart.keys) {
+      final r = rail(id);
+      if (r == null) continue;
+      final rel = rotateOffset(Offset(r.x, r.y) - pivot, delta);
+      r.x = cible.dx + rel.dx;
+      r.y = cible.dy + rel.dy;
+      r.cap = normDeg(r.cap + delta);
+    }
+    snapIndicateur = cible;
+  }
+
+  /// Tap : sélection simple ; en multi-sélection (ou Maj/Ctrl) : ajout / retrait.
+  void tap(Offset ecran, {bool ajout = false}) {
+    final monde = versMonde(ecran);
+    if (mode == ModeEdition.vue) return;
+    final m = marqueurSous(monde);
+    if (m != null && mode != ModeEdition.selection) {
+      marqueurSelectionne = m;
+      selection.clear();
+      multiSelection = false;
+      notifyListeners();
+      return;
+    }
+    if (mode == ModeEdition.selection) {
+      final r = railSous(monde);
+      marqueurSelectionne = null;
+      if (ajout || multiSelection) {
+        if (r != null) {
+          if (!selection.remove(r.id)) selection.add(r.id);
+          multiSelection = selection.isNotEmpty;
+        } else if (!ajout) {
+          selection.clear();
+          multiSelection = false;
+        }
+      } else {
+        if (r == null && m != null) {
+          marqueurSelectionne = m;
+          selection.clear();
+        } else {
+          selection.clear();
+          if (r != null) selection.add(r.id);
+        }
+      }
+      notifyListeners();
+    } else {
+      _placerMarqueur(monde);
+    }
+  }
+
+  /// Appui long sur un rail : démarre la multi-sélection et l'y ajoute.
+  void appuiLong(Offset ecran) {
+    if (mode != ModeEdition.selection) return;
+    final r = railSous(versMonde(ecran));
+    if (r == null) return;
+    marqueurSelectionne = null;
+    multiSelection = true;
+    selection.add(r.id);
+    notifyListeners();
+  }
+
+  void quitterMultiSelection() {
+    multiSelection = false;
+    if (selection.length > 1) {
+      final a = selection.first;
+      selection
+        ..clear()
+        ..add(a);
+    }
+    notifyListeners();
+  }
+
+  // ------------------------------------------------------------ édition rails
+  void ajouterPiece(TrackDef d, {Offset? monde}) {
+    final cible = monde == null ? _connecteurLibreSelection() : null;
+    _commit(() {
+      final r = RailInstance(
+        id: _nouvelId('rail', 'R', (id) => rail(id) != null),
+        defId: d.id,
+        niveau: niveauActif ?? layout.niveaux.first.id,
+        commande: d.estAiguillage ? Commande() : null,
+      );
+      layout.rails.add(r);
+      if (cible != null) {
+        final (fr, fc) = cible;
+        final f = def(fr.defId).connecteurs[fc].pose.toWorld(fr.pose);
+        final c0 = d.connecteurs.first.pose;
+        final cap = normDeg(f.cap + 180 - c0.cap);
+        final rot = rotateOffset(c0.offset, cap);
+        r
+          ..x = f.x - rot.dx
+          ..y = f.y - rot.dy
+          ..cap = cap
+          ..niveau = fr.niveau;
+        final z = altitudeConnecteur(layout, fr, fc);
+        if ((z - niveauDe(r.niveau).altitude).abs() > 0.01) {
+          for (final c in d.connecteurs) {
+            r.altitudes[c.id] = z;
+          }
+        }
+      } else {
+        final pos = monde ?? versMonde(Offset(taille.width / 2, taille.height / 2));
+        final c = d.centreLocal;
+        r
+          ..x = pos.dx - c.dx
+          ..y = pos.dy - c.dy;
+        if (aimantation) {
+          _preparerTransformation({r.id}, pos);
+          _tenterSnap();
+        }
+        snapIndicateur = null;
+      }
+      selection
+        ..clear()
+        ..add(r.id);
+      multiSelection = false;
+      marqueurSelectionne = null;
+    });
+  }
+
+  /// Si un seul rail est sélectionné : son connecteur libre d'indice le plus élevé.
+  (RailInstance, int)? _connecteurLibreSelection() {
+    if (selection.length != 1) return null;
+    final r = rail(selection.first);
+    if (r == null) return null;
+    final d = def(r.defId);
+    for (var i = d.connecteurs.length - 1; i >= 0; i--) {
+      if (topo.partenaire[cleConn(r.id, d.connecteurs[i].id)] == null) {
+        return (r, d.connecteurs[i].id);
+      }
+    }
+    return null;
+  }
+
+  void supprimer() {
+    final m = marqueurSelectionne;
+    if (m != null) {
+      _commit(() {
+        layout.coupures.removeWhere((c) => c.id == m);
+        layout.alimentations.removeWhere((a) => a.id == m);
+        marqueurSelectionne = null;
+      });
+      return;
+    }
+    if (selection.isEmpty) return;
+    final ids = Set.of(selection);
+    _commit(() {
+      layout.rails.removeWhere((r) => ids.contains(r.id));
+      layout.coupures.removeWhere((c) => ids.contains(c.pos.rail));
+      layout.alimentations.removeWhere((a) => ids.contains(a.pos.rail));
+      selection.clear();
+      multiSelection = false;
+    });
+  }
+
+  void _transformer(Offset pivot, double deg, Offset translation) {
+    for (final id in selection) {
+      final r = rail(id);
+      if (r == null) continue;
+      final rel = rotateOffset(Offset(r.x, r.y) - pivot, deg);
+      r
+        ..x = pivot.dx + rel.dx + translation.dx
+        ..y = pivot.dy + rel.dy + translation.dy
+        ..cap = normDeg(r.cap + deg);
+    }
+  }
+
+  /// Rotation de la sélection autour de son point de référence
+  /// (centre du groupe, ou origine d'un rail seul en repère « origine »).
+  void tournerSelection(double deg) {
+    if (selection.isEmpty) return;
+    _commit(() => _transformer(pivotSelection(), deg, Offset.zero),
+        fusion: 'rotation');
+  }
+
+  /// Décalage fin de la sélection (mm), sans aimantation.
+  void decalerSelection(double dx, double dy) {
+    if (selection.isEmpty) return;
+    _commit(() => _transformer(Offset.zero, 0, Offset(dx, dy)), fusion: 'decalage');
+  }
+
+  /// Place la sélection : point de référence en (x, y), angle du rail
+  /// d'ancrage = [angle]. Les valeurs nulles sont conservées.
+  void placerSelection({double? x, double? y, double? angle}) {
+    final p = positionSelection();
+    if (p == null) return;
+    final pivot = pivotSelection();
+    final dDeg = angle == null ? 0.0 : diffDeg(angle, p.angle);
+    final t = Offset((x ?? p.x) - p.x, (y ?? p.y) - p.y);
+    if (dDeg.abs() < 1e-9 && t.distance < 1e-9) return;
+    _commit(() => _transformer(pivot, dDeg, t), fusion: 'placer');
+  }
+
+  /// Duplique la sélection (rails + coupures et alimentations qu'ils portent),
+  /// décalée de 50 mm ; la copie devient la sélection.
+  void dupliquerSelection() {
+    if (selection.isEmpty) return;
+    final ids = selection.toList();
+    _commit(() {
+      final correspondance = <String, String>{};
+      for (final id in ids) {
+        final r = rail(id);
+        if (r == null) continue;
+        final j = r.toJson();
+        final nid = _nouvelId('rail', 'R', (x) => rail(x) != null);
+        j['id'] = nid;
+        j['x'] = r.x + 50;
+        j['y'] = r.y + 50;
+        layout.rails.add(RailInstance.fromJson(j));
+        correspondance[id] = nid;
+      }
+      Emplacement copie(Emplacement e, String rid) => e.surJonction
+          ? Emplacement.jonction(rid, e.connecteur!)
+          : Emplacement.surRail(rid, e.chemin!, e.t!);
+      for (final c in List<Coupure>.of(layout.coupures)) {
+        final nr = correspondance[c.pos.rail];
+        if (nr == null) continue;
+        final id = _nouvelId('coupure', 'C', (x) => _marqueur(x) != null);
+        layout.coupures.add(Coupure(id, copie(c.pos, nr), type: c.type));
+      }
+      for (final a in List<Alimentation>.of(layout.alimentations)) {
+        final nr = correspondance[a.pos.rail];
+        if (nr == null) continue;
+        final id = _nouvelId('alimentation', 'A', (x) => _marqueur(x) != null);
+        layout.alimentations.add(Alimentation(id, copie(a.pos, nr)));
+      }
+      selection
+        ..clear()
+        ..addAll(correspondance.values);
+      multiSelection = selection.length > 1;
+      marqueurSelectionne = null;
+    });
+  }
+
+  // --- Altitude / pente d'un rail posé (le modèle garde une altitude par
+  // extrémité ; altitude et pente sont des aides de saisie). ---
+  double altitudeRef(RailInstance r) => altitudeConnecteur(layout, r, 0);
+
+  /// Pente du chemin principal (%), d'après les altitudes des extrémités.
+  double penteRail(RailInstance r) {
+    final d = def(r.defId);
+    if (d.chemins.isEmpty) return 0;
+    final ch = d.chemins.first;
+    final len = ch.geom.length;
+    if (len <= 0 || ch.vers < 0) return 0;
+    return (altitudeConnecteur(layout, r, ch.vers) - altitudeConnecteur(layout, r, ch.de)) /
+        len *
+        100;
+  }
+
+  /// Altitude de c0 : null = altitude du niveau (supprime les surcharges) ;
+  /// sinon toutes les extrémités sont décalées d'autant (la pente est gardée).
+  void definirAltitudeRef(String id, double? v) {
+    final r = rail(id);
+    if (r == null) return;
+    final d = def(r.defId);
+    _commit(() {
+      if (v == null) {
+        r.altitudes.clear();
+        return;
+      }
+      final delta = v - altitudeRef(r);
+      for (final c in d.connecteurs) {
+        r.altitudes[c.id] = altitudeConnecteur(layout, r, c.id) + delta;
+      }
+    });
+  }
+
+  /// Applique une pente (%) depuis c0 : chaque extrémité prend
+  /// z0 + pente × distance (longueur du chemin depuis c0, sinon projection).
+  void definirPente(String id, double pente) {
+    final r = rail(id);
+    if (r == null) return;
+    final d = def(r.defId);
+    if (d.connecteurs.length < 2) return;
+    final z0 = altitudeRef(r);
+    final c0 = d.connecteurs.first.pose;
+    final dirEntrante = Offset(math.cos((c0.cap + 180) * kDegToRad),
+        math.sin((c0.cap + 180) * kDegToRad));
+    _commit(() {
+      r.altitudes[0] = z0;
+      for (final c in d.connecteurs.skip(1)) {
+        double? dist;
+        for (final ch in d.chemins) {
+          if ((ch.de == 0 && ch.vers == c.id) || (ch.vers == 0 && ch.de == c.id)) {
+            dist = ch.geom.length;
+            break;
+          }
+        }
+        final v = c.pose.offset - c0.offset;
+        dist ??= v.dx * dirEntrante.dx + v.dy * dirEntrante.dy;
+        r.altitudes[c.id] = z0 + pente / 100 * dist;
+      }
+    });
+  }
+
+  /// Plaque tournante : rotation indexée d'un cran (+1 / -1).
+  void tournerPlaque(String id, int sens) {
+    final r = rail(id);
+    if (r == null) return;
+    final d = def(r.defId);
+    final n = d.etats.length;
+    if (n < 2) return;
+    final e = (etatEffectif(r, d) + sens) % n;
+    modifierRails([id], (x) => x.etat = e < 0 ? e + n : e);
+  }
+
+  /// Retourne un rail : l'extrémité suivante prend la place de celle qui est
+  /// accrochée (courbe gauche -> droite, aiguillage tourné, etc.).
+  /// Sans connexion : rotation de 180°.
+  void retournerRail(String id) {
+    final r = rail(id);
+    if (r == null) return;
+    final d = def(r.defId);
+    int? ci;
+    Pose? f;
+    for (final cn in d.connecteurs) {
+      final p = topo.partenaire[cleConn(r.id, cn.id)];
+      if (p == null) continue;
+      final pr = rail(p.rail);
+      if (pr == null) continue;
+      ci = cn.id;
+      f = def(pr.defId).connecteurs[p.conn].pose.toWorld(pr.pose);
+      break;
+    }
+    final fixe = f;
+    if (ci == null || fixe == null || d.connecteurs.length < 2) {
+      _commit(() {
+        final centre = Pose(d.centreLocal.dx, d.centreLocal.dy, 0).toWorld(r.pose).offset;
+        final rel = rotateOffset(Offset(r.x, r.y) - centre, 180);
+        r
+          ..x = centre.dx + rel.dx
+          ..y = centre.dy + rel.dy
+          ..cap = normDeg(r.cap + 180);
+      });
+      return;
+    }
+    final cj = (ci + 1) % d.connecteurs.length;
+    _commit(() {
+      final c0 = d.connecteurs[cj].pose;
+      final cap = normDeg(fixe.cap + 180 - c0.cap);
+      final rot = rotateOffset(c0.offset, cap);
+      r
+        ..x = fixe.x - rot.dx
+        ..y = fixe.y - rot.dy
+        ..cap = cap;
+    });
+  }
+
+  void modifierRails(Iterable<String> ids, void Function(RailInstance r) f) {
+    _commit(() {
+      for (final id in ids) {
+        final r = rail(id);
+        if (r != null) f(r);
+      }
+    });
+  }
+
+  // ------------------------------------------------------------ marqueurs
+  void _placerMarqueur(Offset monde) {
+    final coupure = mode == ModeEdition.coupure;
+    final e = emplacementPres(monde, pourCoupure: coupure);
+    if (e == null) {
+      marqueurSelectionne = null;
+      notifyListeners();
+      return;
+    }
+    if (coupure && layout.coupures.any((c) => memeEmplacement(c.pos, e))) return;
+    _commit(() {
+      if (coupure) {
+        final id = _nouvelId('coupure', 'C', (id) => _marqueur(id) != null);
+        layout.coupures.add(Coupure(id, e));
+        marqueurSelectionne = id;
+      } else {
+        final id = _nouvelId('alimentation', 'A', (id) => _marqueur(id) != null);
+        layout.alimentations.add(Alimentation(id, e));
+        marqueurSelectionne = id;
+      }
+    });
+  }
+
+  void _deplacerMarqueur(Offset monde) {
+    final id = marqueurSelectionne;
+    if (id == null) return;
+    final m = _marqueur(id);
+    if (m == null) return;
+    final e = emplacementPres(monde, pourCoupure: m is Coupure);
+    if (e == null) return;
+    if (m is Coupure) {
+      if (layout.coupures.any((c) => c.id != id && memeEmplacement(c.pos, e))) {
+        return;
+      }
+      m.pos = e;
+    } else if (m is Alimentation) {
+      m.pos = e;
+    }
+    _gesteModifie = true;
+  }
+
+  void modifierCoupure(Coupure c, void Function(Coupure c) f) =>
+      _commit(() => f(c));
+
+  void modifierAlimentation(Alimentation a, void Function(Alimentation a) f) =>
+      _commit(() => f(a));
+
+  // ------------------------------------------------------------ projet
+  void renommerSection(String id, String nom) {
+    final s = section(id);
+    if (s == null || nom.trim().isEmpty) return;
+    _commit(() => s.nom = nom.trim());
+  }
+
+  void couleurSuivante(String id) {
+    final s = section(id);
+    if (s == null) return;
+    _commit(() => s.couleur = (s.couleur + 1) % kNbCouleursSections);
+  }
+
+  void remplacerSupport(List<RectSupport> rects, bool aVerifier) => _commit(() {
+        layout.support
+          ..clear()
+          ..addAll(rects);
+        layout.supportAVerifier = aVerifier;
+      });
+
+  void remplacerNiveaux(List<Niveau> niveaux) {
+    if (niveaux.isEmpty) return;
+    _commit(() {
+      layout.niveaux
+        ..clear()
+        ..addAll(niveaux);
+      final ids = niveaux.map((n) => n.id).toSet();
+      for (final r in layout.rails) {
+        if (!ids.contains(r.niveau)) r.niveau = niveaux.first.id;
+      }
+      if (niveauActif != null && !ids.contains(niveauActif)) niveauActif = null;
+    });
+  }
+
+  void remplacerInterfaces(List<InterfaceArduino> l, double vMin, double vMax) =>
+      _commit(() {
+        layout.interfaces
+          ..clear()
+          ..addAll(l);
+        final ids = l.map((i) => i.id).toSet();
+        for (final a in layout.alimentations) {
+          if (a.interfaceId != null && !ids.contains(a.interfaceId)) {
+            a.interfaceId = null;
+          }
+        }
+        for (final r in layout.rails) {
+          final c = r.commande;
+          if (c != null && c.interfaceId != null && !ids.contains(c.interfaceId)) {
+            c.interfaceId = null;
+          }
+        }
+        layout.tensionMinV = vMin;
+        layout.tensionMaxV = vMax;
+      });
+
+  String nouvelIdInterface() =>
+      _nouvelId('interface', 'I', (id) => layout.interfaces.any((i) => i.id == id));
+
+  int nouvelIdNiveau() =>
+      layout.niveaux.map((n) => n.id).fold(0, (a, b) => math.max(a, b)) + 1;
+
+  void renommerProjet(String nom) {
+    if (nom.trim().isEmpty) return;
+    _commit(() => layout.nom = nom.trim());
+  }
+
+  /// Remplace le contenu du plan courant par un fichier importé (annulable).
+  void importerDocument(String contenu) {
+    final nouveau = Layout.fromJson(jsonDecode(contenu) as Map<String, dynamic>);
+    _commit(() {
+      final id = layout.id;
+      layout = nouveau..id = id;
+      _defs.clear();
+      selection.clear();
+      multiSelection = false;
+      marqueurSelectionne = null;
+    });
+    ajusterVue();
+  }
+
+  /// Document complet : plan + définitions utilisées + graphe dérivé.
+  String documentComplet() {
+    final j = layout.toJson();
+    final defs = <String, dynamic>{...layout.definitionsSecours};
+    for (final r in layout.rails) {
+      final d = def(r.defId);
+      if (!d.inconnu) defs[d.id] = d.json;
+    }
+    j['definitions'] = defs;
+    j['graphe'] = exporterGraphe(layout, def, topo);
+    j['avertissements'] = topo.avertissements;
+    return const JsonEncoder.withIndent('  ').convert(j);
+  }
+
+  double longueurTotale() {
+    var l = 0.0;
+    for (final r in layout.rails) {
+      final d = def(r.defId);
+      if (d.chemins.isNotEmpty) l += d.chemins.first.geom.length;
+    }
+    return l;
+  }
+}
+
+/// Petit utilitaire pour différer un appel après la frame courante.
+class WidgetsBindingCompat {
+  static void postFrame(VoidCallback f) {
+    Future<void>.delayed(Duration.zero, f);
+  }
+}

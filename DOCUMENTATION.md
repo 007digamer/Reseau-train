@@ -1,0 +1,89 @@
+# Réseaux — dossier de conception (V1.2)
+
+V1.2 : multi-sélection, positionnement précis, propriétés des rails posés, éditeur du catalogue (fichier utilisateur séparé), catalogue étendu (voie Jouef/Hornby actuelle, plaque tournante, rail de contact), Infos = fiche train NFC (à venir), Simulation plein écran, nouveau thème clair/sombre centralisé dans `lib/theme/theme.dart`. Format JSON `version_format: "1.2"`, migration automatique des fichiers V1 (`lib/model/migration.dart`).
+
+## 1. Récapitulatif des réponses et décisions
+
+| Thème | Réponse | Décision dans le MVP |
+|---|---|---|
+| Rails | Jouef (anciens à éclisses + autres), Melchior, un peu de Roco ; références et cotes non relevées | Catalogue JSON générique par marque, **toutes cotes `à_vérifier: true`, `reference: null`** |
+| Types de pièces | non précisé | droit, courbe, aiguillage G/D, triple, enroulé, croisement, butoir, rail de raccordement ; TJD/plaque tournante via `chemins` libres |
+| Cœur d'aiguillage | plastique en général, rarement métal | `coeur: isolant` par défaut, surcharge par rail ; avertissement si métal |
+| Moteurs d'aiguillage | électriques | `commande: {type: solenoide, interface, sortie}` par aiguillage |
+| Support | 3 rectangles en C | 3 rectangles éditables (cotes provisoires, `à_vérifier`) |
+| Tablette | Galaxy Tab S5e, Android 11, sans stylet, paysage | Flutter, orientation paysage verrouillée, gestes au doigt |
+| Version PC | souhaitée | même code, cible Windows (souris, molette, raccourcis clavier) |
+| Outils | Windows, niveau intermédiaire, APK, projet complet | build APK par GitHub Actions (rien à installer) ou en local |
+| Ergonomie | défauts : pan 1 doigt, zoom 2 doigts, appui long = multi-sélection, rotation libre aimantée 15°, aimantation 24 dp / 20°, grille 50/10 mm, extrémités libres en rouge, double trait + traverses | appliqués |
+| Annuler | 50 actions | 50 instantanés |
+| Thème / langue | sombre, français | V1.2 : clair / sombre / système, sobre (sans Material par défaut) |
+| Projets | plusieurs, sauvegarde auto, export USB | liste de projets, autosave 2 s, export/import via le sélecteur Android (Drive, USB OTG) |
+| Catalogue / custom | remplaçable sans recompiler ; custom dans projet + bibliothèque | import/export du catalogue ; rails custom copiés dans le projet ET la bibliothèque perso |
+| Arduino | Uno/Mega en USB, ESP32 en Wi-Fi possible ; 10–16 V ; matériel flexible | liste d'`interfaces` (carte, liaison usb/wifi, adresse) ; tension min/max ; 1 alimentation = interface + sortie |
+| Coupures | double par défaut | type `double`/`simple` par coupure |
+| Sections | défauts | id stable `S1…`, renommables, palette auto ; grise si non alimentée ; avertissement canaux multiples ; détection des boucles de retournement |
+| Capteurs | rails détecteurs, plus tard | champ `capteurs: []` réservé |
+
+Points incertains signalés : cotes de toutes les pièces, dimensions du support, compatibilité file_picker avec les futures versions de Flutter (bornée à 10.x).
+
+## 2. Technologie
+**Flutter (Dart 3).** Un seul code pour la tablette Android et Windows ; rendu 2D accéléré (CustomPainter, tracés mis en cache par type de rail) fluide même avec plusieurs centaines de pièces ; gestes multitouch natifs ; et la 3D de la future simulation pourra s'ajouter (flutter_scene / three_js) sans changer de langage. Dépendances limitées à `path_provider` et `file_picker`.
+
+## 3. Modèle de données
+Unités : mm et degrés ; repère x → droite, y → bas, cap horaire.
+
+```
+Catalogue (JSON)                     Projet (JSON « reseau-jouef » 1.2)
+TrackDef ─┬─ chemins[] ─ TrackPath   ├─ niveaux[]        {id, nom, altitude_mm}
+          │   (droit L | courbe R,A) ├─ support         {à_vérifier, rectangles[]}
+          ├─ connecteurs[] (déduits) ├─ rails[]  RailInstance
+          ├─ etats[[chemins actifs]] │     {id R12, def, x, y, cap, niveau,
+          └─ coeur, connecteur,      │      altitudes{conn:mm}, ouvrage aucun|pont|tunnel,
+             à_vérifier, reference   │      etat, coeur?, commande{type, interface, sortie}, notes}
+                                     ├─ coupures[]      {id C3, type double|simple, Emplacement}
+Emplacement = {rail, connecteur}     ├─ alimentations[] {id A1, interface, sortie, Emplacement}
+           ou {rail, chemin, t mm}   ├─ sections[]      {id S2, nom, couleur, rails[], segments[], alimentations[]}
+                                     ├─ interfaces[]    {id I1, carte uno|mega|esp32, liaison usb|wifi, adresse}
+                                     ├─ electrique      {tension_alimentation_V{min,max}}
+                                     ├─ definitions{} (copie des types utilisés ; ex-rails_custom)
+                                     ├─ capteurs[] (réservé), compteurs{}
+                                     └─ graphe (dérivé, pour la simulation) :
+                                          noeuds[]  {id R12.c1, x, y, z, cap, relie_a}
+                                          aretes[]  {id R12.p0, de, vers, longueur, rayon, pente_pourcent,
+                                                     ouvrage, etats_actifs, actif, segments[{t0,t1,section}]}
+                                          connexions[] {a, b, coupure}
+```
+
+- **Connexions** : recalculées géométriquement (extrémités à < 1 mm, caps opposés à 3° près), jamais saisies.
+- **Sections** : union-find sur les segments électriques (un chemin coupé en son milieu donne plusieurs segments) ; les coupures cassent les liens ; les chemins d'une même pièce partageant une extrémité sont reliés (cœur plastique = branches alimentées). L'identifiant d'une section est conservé d'un calcul à l'autre par recouvrement maximal des segments.
+- **Boucle de retournement** : union-find avec parité des files (gauche/droite) ; un cycle impair non coupé par des coupures doubles = court-circuit signalé.
+- **Niveaux/pentes** : altitude par extrémité (défaut = niveau), pente calculée par chemin, ponts/tunnels par rail, avertissement si deux extrémités jointes ont des altitudes différentes.
+
+## 4. UX de l'écran Conception
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ ←  Mon réseau            [Conception] Simulation  Infos         ↶  ↷  ⋮      │
+├────┬───────────────────────────────────────────────────────┬─┬──────────────┤
+│ ➤  │  grille 10/50 mm, support en C (orange = à vérifier)   │›│ Catalogue    │
+│ ✂  │                                                        │ │ [+ custom]   │
+│ ⚡ │      ══════╗          ◯ poignée de rotation            │ │ Tous Jouef   │
+│────│            ║ ballast coloré par section                 │ │ Melchior Roco│
+│ ⟲  │   ●  extrémité libre (rouge)   ▌coupure   ⚡A1 → S2      │ │ Perso        │
+│ ⟳  │                                                        │ │ DROIT        │
+│ 🗑  │ ┌ Propriétés ────────────┐                             │ │  ═ Droit     │
+│────│ │ R12 — Aiguillage gauche │                             │ │ COURBE       │
+│ ⛶  │ │ Niveau ▾  Altitudes c0..│                             │ │  ◜ Courbe R1 │
+│ ☰  │ │ Ouvrage  Position  Cœur │                             │ │ AIGUILLAGE…  │
+│ 🎨 │ │ Moteur  Interface Sortie│                             │ │              │
+│ ⚠3 │ │ ⟲ ⟳ ⇄ 🗑               │                             │ │              │
+│    │ └─────────────────────────┘                             │ │              │
+│    │ 42 rails · 5 sections · 9,3 m · 1 px = 2,1 mm · aide   │ │              │
+└────┴───────────────────────────────────────────────────────┴─┴──────────────┘
+```
+
+## 6. Prochaines étapes
+1. Mesurer chaque pièce (longueur, rayon, angle, déviation des aiguillages, angle du croisement) et corriger `catalogue.json` ; idem pour le support.
+2. Poser le réseau réel, placer coupures et alimentations, vérifier les sections et l'absence d'avertissement « boucle de retournement ».
+3. Onglet Infos : lecture d'un tag NFC → fiche du train (la liste des pièces est passée dans le menu ⋮).
+4. Simulation : parcours du `graphe` (arêtes actives selon l'état des aiguillages), trains virtuels, protocole série (USB) / UDP (Wi-Fi) vers Uno/Mega/ESP32 : commande `SECTION id PWM sens`, `AIG id position`.
+5. Rails détecteurs (`capteurs`), puis rendu 3D de la simulation à partir des altitudes.

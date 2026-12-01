@@ -1,0 +1,33 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'screens/projets_screen.dart';
+import 'theme/theme.dart';
+import 'version.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await SystemChrome.setPreferredOrientations(
+      [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+  await chargerModeTheme();
+  runApp(const ReseauxApp());
+}
+
+class ReseauxApp extends StatelessWidget {
+  const ReseauxApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: modeTheme,
+      builder: (context, mode, _) => MaterialApp(
+        title: kNomApp,
+        debugShowCheckedModeBanner: false,
+        themeMode: mode,
+        theme: construireTheme(Brightness.light),
+        darkTheme: construireTheme(Brightness.dark),
+        home: const ProjetsScreen(),
+      ),
+    );
+  }
+}

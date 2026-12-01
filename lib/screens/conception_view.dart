@@ -1,0 +1,251 @@
+import 'package:flutter/material.dart';
+
+import '../editor/catalogue_panel.dart';
+import '../editor/dialogs.dart';
+import '../editor/editor_canvas.dart';
+import '../editor/editor_controller.dart';
+import '../editor/properties_panel.dart';
+import '../theme/icones.dart';
+import '../theme/theme.dart';
+
+class ConceptionView extends StatefulWidget {
+  const ConceptionView({super.key, required this.c, required this.onEditeurCatalogue});
+  final EditorController c;
+  final VoidCallback onEditeurCatalogue;
+
+  @override
+  State<ConceptionView> createState() => _ConceptionViewState();
+}
+
+class _ConceptionViewState extends State<ConceptionView> {
+  bool _catalogueOuvert = true;
+  static const double _largeurPanneau = 300;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.c;
+    final p = Pal.of(context);
+    return Row(children: [
+      _BarreOutils(
+        c: c,
+        catalogueOuvert: _catalogueOuvert,
+        onCatalogue: () => setState(() => _catalogueOuvert = !_catalogueOuvert),
+      ),
+      VerticalDivider(width: 1, color: p.bordure),
+      Expanded(
+        child: Stack(children: [
+          Positioned.fill(child: EditorCanvas(c: c)),
+          Positioned(left: 12, top: 12, child: PanneauProprietes(c: c)),
+          AnimatedPositioned(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+            left: 0,
+            right: _catalogueOuvert ? _largeurPanneau : 0,
+            bottom: 0,
+            child: _BarreEtat(c: c),
+          ),
+          AnimatedPositioned(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+            top: 0,
+            bottom: 0,
+            width: _largeurPanneau,
+            right: _catalogueOuvert ? 0 : -_largeurPanneau - 1,
+            child: CataloguePanel(
+              key: ValueKey(c.versionCatalogue),
+              c: c,
+              onEditeur: widget.onEditeurCatalogue,
+              onFermer: () => setState(() => _catalogueOuvert = false),
+            ),
+          ),
+        ]),
+      ),
+    ]);
+  }
+}
+
+class _BarreOutils extends StatelessWidget {
+  const _BarreOutils(
+      {required this.c, required this.catalogueOuvert, required this.onCatalogue});
+  final EditorController c;
+  final bool catalogueOuvert;
+  final VoidCallback onCatalogue;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Pal.of(context);
+    return ListenableBuilder(
+      listenable: c,
+      builder: (context, _) {
+        Widget outil(Ic i, String aide, VoidCallback? f, {bool actif = false, Widget? enfant}) =>
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Tooltip(
+                message: aide,
+                waitDuration: const Duration(milliseconds: 400),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(kRayon),
+                  onTap: f,
+                  child: Container(
+                    width: 38,
+                    height: 38,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: actif ? p.surfaceAlt : null,
+                      borderRadius: BorderRadius.circular(kRayon),
+                      border: Border.all(color: actif ? p.bordure : Colors.transparent),
+                    ),
+                    child: enfant ??
+                        IconeFine(i,
+                            taille: 19,
+                            couleur: f == null
+                                ? p.texteFaible.withAlpha(0x70)
+                                : (actif ? p.accent : p.texteDoux)),
+                  ),
+                ),
+              ),
+            );
+        Widget mode(ModeEdition m, Ic i, String t) =>
+            outil(i, t, () => c.changerMode(m), actif: c.mode == m);
+        Widget separateur() => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: SizedBox(width: 22, child: Divider(height: 1, color: p.bordure)),
+            );
+        final sel = c.selection.isNotEmpty;
+        final nbAv = c.topo.avertissements.length;
+        final nivLabel = c.niveauActif == null ? 'Tous' : c.niveauDe(c.niveauActif!).nom;
+        return Container(
+          width: 52,
+          color: p.surface,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(children: [
+              mode(ModeEdition.selection, Ic.selection, 'Sélection / déplacement'),
+              mode(ModeEdition.vue, Ic.deplacer, 'Déplacer la vue'),
+              mode(ModeEdition.coupure, Ic.ciseaux, 'Placer une coupure'),
+              mode(ModeEdition.alimentation, Ic.eclair, 'Placer une alimentation'),
+              separateur(),
+              outil(
+                Ic.aimant,
+                c.snapActif
+                    ? (c.snapSuspendu ? 'Aimantation suspendue (Alt)' : 'Aimantation active')
+                    : 'Aimantation désactivée',
+                c.basculerAimantation,
+                actif: c.aimantation,
+              ),
+              outil(Ic.tournerG, 'Rotation −15° (Maj+R)',
+                  sel ? () => c.tournerSelection(-15.0) : null),
+              outil(Ic.tournerD, 'Rotation +15° (R)', sel ? () => c.tournerSelection(15.0) : null),
+              outil(Ic.dupliquer, 'Dupliquer (Ctrl+D)', sel ? c.dupliquerSelection : null),
+              outil(Ic.poubelle, 'Supprimer (Suppr)',
+                  sel || c.marqueurSelectionne != null ? c.supprimer : null),
+              separateur(),
+              outil(Ic.ajuster, 'Ajuster la vue', c.ajusterVue),
+              outil(Ic.cible, 'Aller à…', () => dialogueAllerA(context, c)),
+              PopupMenuButton<int>(
+                tooltip: 'Niveau affiché : $nivLabel',
+                padding: EdgeInsets.zero,
+                onSelected: (v) {
+                  if (v == -2) {
+                    dialogueNiveaux(context, c);
+                  } else {
+                    c.changerNiveauActif(v == -1 ? null : v);
+                  }
+                },
+                itemBuilder: (_) => [
+                  CheckedPopupMenuItem(
+                      value: -1,
+                      checked: c.niveauActif == null,
+                      child: const Text('Tous les niveaux')),
+                  for (final n in c.layout.niveaux)
+                    CheckedPopupMenuItem(
+                        value: n.id,
+                        checked: c.niveauActif == n.id,
+                        child: Text('${n.nom} (${n.altitude.toStringAsFixed(0)} mm)')),
+                  const PopupMenuDivider(),
+                  const PopupMenuItem(value: -2, child: Text('Gérer les niveaux…')),
+                ],
+                child: SizedBox(
+                  width: 46,
+                  child: Column(children: [
+                    const SizedBox(height: 8),
+                    IconeFine(Ic.calques,
+                        taille: 19, couleur: c.niveauActif == null ? p.texteDoux : p.accent),
+                    const SizedBox(height: 2),
+                    Text(nivLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 9.5, color: p.texteFaible)),
+                    const SizedBox(height: 4),
+                  ]),
+                ),
+              ),
+              outil(Ic.nuancier, 'Sections', () => dialogueSections(context, c)),
+              outil(
+                Ic.attention,
+                nbAv == 0 ? 'Aucun avertissement' : '$nbAv avertissement(s)',
+                () => afficherListe(context, 'Avertissements', c.topo.avertissements),
+                enfant: Badge(
+                  isLabelVisible: nbAv > 0,
+                  label: Text('$nbAv'),
+                  backgroundColor: p.attention,
+                  child: IconeFine(Ic.attention,
+                      taille: 19, couleur: nbAv > 0 ? p.attention : p.texteDoux),
+                ),
+              ),
+              separateur(),
+              outil(Ic.livre, catalogueOuvert ? 'Masquer le catalogue' : 'Afficher le catalogue',
+                  onCatalogue,
+                  actif: catalogueOuvert),
+            ]),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _BarreEtat extends StatelessWidget {
+  const _BarreEtat({required this.c});
+  final EditorController c;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Pal.of(context);
+    return ListenableBuilder(
+      listenable: c,
+      builder: (context, _) {
+        final aide = switch (c.mode) {
+          ModeEdition.selection when c.multiSelection =>
+            'Multi-sélection : toucher = ajouter / retirer · glisser = déplacer le groupe · Échap = terminer',
+          ModeEdition.selection =>
+            'Toucher : sélectionner · glisser dans le vide : rectangle (→ contenus, ← touchés) · appui long : multi-sélection · Alt : sans aimantation',
+          ModeEdition.vue => 'Glisser : déplacer la vue · pincer ou molette : zoomer',
+          ModeEdition.coupure =>
+            'Toucher une jonction ou un rail pour poser une coupure · glisser pour la déplacer',
+          ModeEdition.alimentation =>
+            'Toucher une jonction ou un rail pour poser une alimentation · glisser pour la déplacer',
+        };
+        final style = TextStyle(fontSize: 11.5, color: p.texteFaible);
+        return Container(
+          height: 26,
+          decoration: BoxDecoration(
+            color: p.surface.withAlpha(0xE6),
+            border: Border(top: BorderSide(color: p.bordure)),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(children: [
+            Text(
+                '${c.layout.rails.length} rails · ${c.layout.sections.length} sections · '
+                '${(c.longueurTotale() / 1000).toStringAsFixed(2)} m · '
+                '1 px = ${(1 / c.scale).toStringAsFixed(1)} mm'
+                '${c.selection.length > 1 ? ' · ${c.selection.length} sélectionnés' : ''}',
+                style: style.copyWith(color: p.texteDoux)),
+            const SizedBox(width: 16),
+            Expanded(child: Text(aide, style: style, overflow: TextOverflow.ellipsis)),
+          ]),
+        );
+      },
+    );
+  }
+}

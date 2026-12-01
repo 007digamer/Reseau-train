@@ -1,0 +1,21 @@
+// Version de l'application et du format de fichier.
+// À incrémenter à chaque livraison (V1.2, V1.3, V2…), avec « version » dans
+// pubspec.yaml (versionName Android = 1.2.0).
+const String kNomApp = 'Réseaux';
+const String kVersionApp = 'V1.2';
+
+/// Version du format JSON des projets et des catalogues.
+const String kVersionFormat = '1.2';
+
+/// Compare deux versions « majeur.mineur » : <0, 0 ou >0.
+int comparerVersions(String a, String b) {
+  List<int> p(String v) =>
+      v.split('.').map((e) => int.tryParse(e.trim()) ?? 0).toList();
+  final pa = p(a), pb = p(b);
+  for (var i = 0; i < 3; i++) {
+    final x = i < pa.length ? pa[i] : 0;
+    final y = i < pb.length ? pb[i] : 0;
+    if (x != y) return x.compareTo(y);
+  }
+  return 0;
+}
