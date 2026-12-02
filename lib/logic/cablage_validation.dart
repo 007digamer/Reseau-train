@@ -8,10 +8,10 @@ import '../model/track_def.dart';
 import 'reseau_electrique.dart';
 import 'topology.dart';
 
-enum Niveau { erreur, avertissement, info }
+enum Gravite { erreur, avertissement, info }
 
 class Probleme {
-  final Niveau niveau;
+  final Gravite niveau;
   final String texte;
   final List<Borne> bornes;
   const Probleme(this.niveau, this.texte, [this.bornes = const []]);
@@ -66,40 +66,40 @@ Probleme? verifierFil(Layout l, DefResolver def, Fil f) {
   bool est(String t, String v) => t == v;
   final b = [f.a, f.b];
 
-  if (f.a == f.b) return Probleme(Niveau.erreur, 'Fil bouclé sur $nA', b);
+  if (f.a == f.b) return Probleme(Gravite.erreur, 'Fil bouclé sur $nA', b);
   if (paire((t) => _sources.contains(t) || t == 'vin' || t == 'puissance', (t) => t == 'gnd')) {
-    return Probleme(Niveau.erreur, 'Court-circuit : $nA relié à $nB (alimentation sur la masse)', b);
+    return Probleme(Gravite.erreur, 'Court-circuit : $nA relié à $nB (alimentation sur la masse)', b);
   }
   if (paire((t) => _sources.contains(t), (t) => _sources.contains(t)) && ta != tb) {
-    return Probleme(Niveau.erreur, 'Deux tensions différentes reliées : $nA et $nB', b);
+    return Probleme(Gravite.erreur, 'Deux tensions différentes reliées : $nA et $nB', b);
   }
   if (paire((t) => t == 'v12' || t == 'puissance', (t) => _logiques.contains(t))) {
-    return Probleme(Niveau.erreur, '12 V sur une broche logique : $nA – $nB', b);
+    return Probleme(Gravite.erreur, '12 V sur une broche logique : $nA – $nB', b);
   }
   if (paire((t) => t == 'rail', (t) => _logiques.contains(t) || t == 'signal')) {
-    return Probleme(Niveau.erreur, 'Tension de voie sur une entrée logique : $nA – $nB', b);
+    return Probleme(Gravite.erreur, 'Tension de voie sur une entrée logique : $nA – $nB', b);
   }
   if (paire((t) => t == 'sortie', (t) => t == 'gnd' || t == 'v12' || t == 'puissance' || _logiques.contains(t))) {
-    return Probleme(Niveau.erreur, 'Sortie de pont en H reliée à une alimentation ou à la logique : $nA – $nB', b);
+    return Probleme(Gravite.erreur, 'Sortie de pont en H reliée à une alimentation ou à la logique : $nA – $nB', b);
   }
   if (paire((t) => t == 'sortie', (t) => t == 'sortie')) {
-    return Probleme(Niveau.avertissement, 'Deux sorties de pont reliées : $nA – $nB (court-circuit si elles diffèrent)', b);
+    return Probleme(Gravite.avertissement, 'Deux sorties de pont reliées : $nA – $nB (court-circuit si elles diffèrent)', b);
   }
   if (est(ta, 'gpio') && est(tb, 'gpio')) {
-    return Probleme(Niveau.avertissement, 'Deux E/S numériques reliées : $nA – $nB', b);
+    return Probleme(Gravite.avertissement, 'Deux E/S numériques reliées : $nA – $nB', b);
   }
   if (paire((t) => t == 'gpio', (t) => _sources.contains(t) || t == 'gnd')) {
-    return Probleme(Niveau.avertissement, 'E/S numérique reliée à une alimentation : $nA – $nB', b);
+    return Probleme(Gravite.avertissement, 'E/S numérique reliée à une alimentation : $nA – $nB', b);
   }
   if (paire((t) => t == 'puissance', (t) => t == 'vcc' || t == 'v5' || t == 'v3')) {
-    return Probleme(Niveau.avertissement, 'Entrée 12 V reliée à une sortie 5 V / 3,3 V : $nA – $nB', b);
+    return Probleme(Gravite.avertissement, 'Entrée 12 V reliée à une sortie 5 V / 3,3 V : $nA – $nB', b);
   }
   if (paire((t) => t == 'bobine' || t == 'moteur', (t) => t == 'gpio')) {
-    return Probleme(Niveau.avertissement,
+    return Probleme(Gravite.avertissement,
         'Bobine / moteur directement sur une E/S : prévoir un relais ou un pont en H ($nA – $nB)', b);
   }
   if (paire((t) => t == 'signal', (t) => t == 'sortie' || t == 'puissance' || t == 'v12')) {
-    return Probleme(Niveau.erreur, 'Signal de détecteur relié à une sortie de puissance : $nA – $nB', b);
+    return Probleme(Gravite.erreur, 'Signal de détecteur relié à une sortie de puissance : $nA – $nB', b);
   }
   return null;
 }
@@ -112,7 +112,7 @@ List<Probleme> validerCablage(Layout l, DefResolver def, Topologie topo) {
 
   for (final f in cab.fils) {
     if (!existe(f.a) || !existe(f.b)) {
-      res.add(Probleme(Niveau.avertissement, 'Fil ${f.id} : une extrémité n\'existe plus', [f.a, f.b]));
+      res.add(Probleme(Gravite.avertissement, 'Fil ${f.id} : une extrémité n\'existe plus', [f.a, f.b]));
       continue;
     }
     final p = verifierFil(l, def, f);
@@ -132,26 +132,26 @@ List<Probleme> validerCablage(Layout l, DefResolver def, Topologie topo) {
     final nomsBornes = m.take(4).map((b) => _nom(l, def, b)).join(', ');
     if (types.contains('gnd') && (src.isNotEmpty || types.contains('puissance') || types.contains('vin'))) {
       // Déjà signalé fil par fil seulement si direct.
-      final dejaDirect = res.any((p) => p.niveau == Niveau.erreur && p.bornes.any(m.contains));
+      final dejaDirect = res.any((p) => p.niveau == Gravite.erreur && p.bornes.any(m.contains));
       if (!dejaDirect) {
-        res.add(Probleme(Niveau.erreur, 'Court-circuit via le nœud : $nomsBornes…', m));
+        res.add(Probleme(Gravite.erreur, 'Court-circuit via le nœud : $nomsBornes…', m));
       }
     }
     if (src.length > 1 && !res.any((p) => p.bornes.any(m.contains))) {
-      res.add(Probleme(Niveau.erreur, 'Tensions différentes sur un même nœud : $nomsBornes…', m));
+      res.add(Probleme(Gravite.erreur, 'Tensions différentes sur un même nœud : $nomsBornes…', m));
     }
     // Les deux files d'une même alimentation de voie ne doivent pas se toucher.
     for (final a in l.alimentations) {
       final g = Borne.alimentation(a.id, 'g'), d = Borne.alimentation(a.id, 'd');
       if (reseau.net(g) == n && reseau.net(d) == n) {
-        res.add(Probleme(Niveau.erreur, 'Alimentation ${a.id} : rail gauche et droit reliés (court-circuit de voie)', [g, d]));
+        res.add(Probleme(Gravite.erreur, 'Alimentation ${a.id} : rail gauche et droit reliés (court-circuit de voie)', [g, d]));
       }
     }
     // Deux sorties de canaux L298N différents sur un même nœud de voie.
     final sorties = m.where((b) => typeBorne(l, def, b) == 'sortie').toList();
     final composantsSortie = {for (final b in sorties) b.element};
     if (sorties.length > 1 && composantsSortie.length > 1) {
-      res.add(Probleme(Niveau.avertissement, 'Sorties de deux modules reliées entre elles', sorties));
+      res.add(Probleme(Gravite.avertissement, 'Sorties de deux modules reliées entre elles', sorties));
     }
   }
 
@@ -159,17 +159,17 @@ List<Probleme> validerCablage(Layout l, DefResolver def, Topologie topo) {
   for (final c in cab.composants) {
     final d = c.def;
     if (d == null) {
-      res.add(Probleme(Niveau.avertissement, '${c.nom} : type de composant inconnu'));
+      res.add(Probleme(Gravite.avertissement, '${c.nom} : type de composant inconnu'));
       continue;
     }
     final utilise = d.broches.any((b) => cab.filsDe(Borne.composant(c.id, b.id)).isNotEmpty);
     if (!utilise) {
-      res.add(Probleme(Niveau.info, '${c.nom} : aucun fil'));
+      res.add(Probleme(Gravite.info, '${c.nom} : aucun fil'));
       continue;
     }
     for (final b in d.broches) {
       if (b.requis && cab.filsDe(Borne.composant(c.id, b.id)).isEmpty) {
-        res.add(Probleme(Niveau.avertissement, '${c.nom} : broche ${b.nom} requise non reliée',
+        res.add(Probleme(Gravite.avertissement, '${c.nom} : broche ${b.nom} requise non reliée',
             [Borne.composant(c.id, b.id)]));
       }
     }
@@ -181,21 +181,21 @@ List<Probleme> validerCablage(Layout l, DefResolver def, Topologie topo) {
           x.element != c.id &&
           (cab.composant(x.element)?.def?.estCarte ?? false)));
       if (!relie && d.broches.any((b) => b.type == 'logique' && cab.filsDe(Borne.composant(c.id, b.id)).isNotEmpty)) {
-        res.add(Probleme(Niveau.avertissement, '${c.nom} : la masse n\'est pas commune avec la carte de commande'));
+        res.add(Probleme(Gravite.avertissement, '${c.nom} : la masse n\'est pas commune avec la carte de commande'));
       }
     }
   }
 
   // Éléments du plan sans câblage.
   final mat = deduireMateriel(l, def, topo);
-  res.addAll(mat.problemes.map((t) => Probleme(Niveau.avertissement, t)));
+  res.addAll(mat.problemes.map((t) => Probleme(Gravite.avertissement, t)));
   for (final a in l.alimentations) {
     final sid = topo.sectionParAlim[a.id];
     if (sid != null && !mat.sections.containsKey(sid)) {
       final cable = cab.filsDe(Borne.alimentation(a.id, 'g')).isNotEmpty ||
           cab.filsDe(Borne.alimentation(a.id, 'd')).isNotEmpty;
       res.add(Probleme(
-          cable ? Niveau.avertissement : Niveau.info,
+          cable ? Gravite.avertissement : Gravite.info,
           cable
               ? 'Alimentation ${a.id} : câblée mais aucun L298N / relais piloté ne la commande'
               : 'Alimentation ${a.id} : non câblée (non pilotable)'));
@@ -204,13 +204,13 @@ List<Probleme> validerCablage(Layout l, DefResolver def, Topologie topo) {
   for (final r in l.rails) {
     final d = def(r.defId);
     if (d.estAiguillage && !mat.aiguillages.containsKey(r.id)) {
-      res.add(Probleme(Niveau.info, 'Aiguillage ${r.id} : non câblé (non pilotable)'));
+      res.add(Probleme(Gravite.info, 'Aiguillage ${r.id} : non câblé (non pilotable)'));
     }
     if (d.estPlaque && !mat.plaques.containsKey(r.id)) {
-      res.add(Probleme(Niveau.info, 'Plaque ${r.id} : moteur non câblé sur un L298N'));
+      res.add(Probleme(Gravite.info, 'Plaque ${r.id} : moteur non câblé sur un L298N'));
     }
     if (d.capteur == 'detection' && !mat.detecteurs.containsKey(r.id)) {
-      res.add(Probleme(Niveau.info, 'Détecteur ${r.id} : signal non relié à une E/S'));
+      res.add(Probleme(Gravite.info, 'Détecteur ${r.id} : signal non relié à une E/S'));
     }
   }
 
@@ -237,7 +237,7 @@ List<Probleme> validerCablage(Layout l, DefResolver def, Topologie topo) {
   utilisees.forEach((k, v) {
     final distinctes = v.toSet();
     if (distinctes.length > 1) {
-      res.add(Probleme(Niveau.avertissement, 'Broche $k partagée : ${distinctes.join(', ')}'));
+      res.add(Probleme(Gravite.avertissement, 'Broche $k partagée : ${distinctes.join(', ')}'));
     }
   });
   return res;

@@ -479,8 +479,8 @@ class _CablageViewState extends State<CablageView> {
           if (mounted) _ajusterVue();
         });
       }
-      final erreurs = _problemes.where((x) => x.niveau == Niveau.erreur).length;
-      final avert = _problemes.where((x) => x.niveau == Niveau.avertissement).length;
+      final erreurs = _problemes.where((x) => x.niveau == Gravite.erreur).length;
+      final avert = _problemes.where((x) => x.niveau == Gravite.avertissement).length;
       return Stack(children: [
         Positioned.fill(
           child: Listener(
@@ -634,7 +634,7 @@ class _CablageViewState extends State<CablageView> {
   void _afficherProblemes() {
     final lignes = [
       for (final x in _problemes)
-        '${x.niveau == Niveau.erreur ? '⛔' : (x.niveau == Niveau.avertissement ? '⚠' : 'ℹ')} ${x.texte}'
+        '${x.niveau == Gravite.erreur ? '⛔' : (x.niveau == Gravite.avertissement ? '⚠' : 'ℹ')} ${x.texte}'
     ];
     afficherListe(context, 'Vérification du câblage', lignes.isEmpty ? ['Aucun problème détecté.'] : lignes);
   }
@@ -848,14 +848,14 @@ class _PeintreCablage extends CustomPainter {
     }
     // Problèmes : halo rouge sur les bornes concernées.
     for (final pb in s._problemes) {
-      if (pb.niveau == Niveau.info) continue;
+      if (pb.niveau == Gravite.info) continue;
       for (final b in pb.bornes) {
         final o = s._positionBorne(b);
         if (o == null) continue;
         canvas.drawCircle(o, 7, Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = math.max(1.5, 1.5 * px)
-          ..color = pb.niveau == Niveau.erreur ? p.danger : p.attention);
+          ..color = pb.niveau == Gravite.erreur ? p.danger : p.attention);
       }
     }
     // Borne de départ d'un fil.

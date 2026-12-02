@@ -267,7 +267,7 @@ class _IconePainter extends CustomPainter {
         rect(6, 6, 12, 12, 1.5);
       case Ic.puce:
         rect(7, 7, 10, 10, 1.5);
-        for (final k in [9.5, 12, 14.5]) {
+        for (final k in [9.5, 12.0, 14.5]) {
           l(k, 3.5, k, 7);
           l(k, 17, k, 20.5);
           l(3.5, k, 7, k);

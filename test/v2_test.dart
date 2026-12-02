@@ -161,14 +161,14 @@ void main() {
   test('câblage : validation', () {
     final l = ovaleCablee();
     final t = calculerTopologie(l, resoudre);
-    expect(validerCablage(l, resoudre, t).where((p) => p.niveau == Niveau.erreur), isEmpty);
+    expect(validerCablage(l, resoudre, t).where((p) => p.niveau == Gravite.erreur), isEmpty);
     l.cablage.fils.add(Fil('W9', const Borne.composant('K1', '5V'), const Borne.composant('K1', 'GND')));
     final p = validerCablage(l, resoudre, t);
-    expect(p.where((x) => x.niveau == Niveau.erreur), isNotEmpty);
+    expect(p.where((x) => x.niveau == Gravite.erreur), isNotEmpty);
     // 12 V sur une E/S : erreur.
     final l2 = ovaleCablee();
     l2.cablage.fils.add(Fil('W9', const Borne.composant('K3', 'P'), const Borne.composant('K1', 'D30')));
-    expect(validerCablage(l2, resoudre, calculerTopologie(l2, resoudre)).where((x) => x.niveau == Niveau.erreur),
+    expect(validerCablage(l2, resoudre, calculerTopologie(l2, resoudre)).where((x) => x.niveau == Gravite.erreur),
         isNotEmpty);
   });
 
