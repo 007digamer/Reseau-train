@@ -8,6 +8,7 @@ import 'package:flutter/gestures.dart' show ScaleUpdateDetails;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
+import '../logic/courant.dart';
 import '../logic/history.dart';
 import '../logic/topology.dart';
 import '../model/catalogue.dart';
@@ -43,6 +44,7 @@ class EditorController extends ChangeNotifier {
     required this.layout,
   }) : _catalogue = catalogue {
     topo = calculerTopologie(layout, def);
+    courant = calculerCourant(layout, def, topo);
   }
 
   Catalogue _catalogue;
@@ -50,6 +52,10 @@ class EditorController extends ChangeNotifier {
   Layout layout;
   final History _hist = History(50);
   late Topologie topo;
+  /// V2 : polarité des files de chaque segment alimenté.
+  late Courant courant;
+  /// V2 : affiche le sens du courant (+ / −) sur les rails alimentés.
+  bool afficherCourant = true;
   final Map<String, TrackDef> _defs = {};
   VoidCallback? onModifie;
   int versionCatalogue = 0;
@@ -178,6 +184,7 @@ class EditorController extends ChangeNotifier {
   void _apresModification({bool enregistrer = true}) {
     layout.modifie = DateTime.now();
     topo = calculerTopologie(layout, def);
+    courant = calculerCourant(layout, def, topo);
     notifyListeners();
     if (enregistrer) onModifie?.call();
   }
@@ -276,6 +283,11 @@ class EditorController extends ChangeNotifier {
       selection.clear();
       multiSelection = false;
     }
+    notifyListeners();
+  }
+
+  void basculerCourant() {
+    afficherCourant = !afficherCourant;
     notifyListeners();
   }
 

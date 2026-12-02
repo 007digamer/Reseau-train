@@ -112,7 +112,8 @@ class _BarreOutils extends StatelessWidget {
               child: SizedBox(width: 22, child: Divider(height: 1, color: p.bordure)),
             );
         final sel = c.selection.isNotEmpty;
-        final nbAv = c.topo.avertissements.length;
+        final avert = [...c.topo.avertissements, ...c.courant.avertissements];
+        final nbAv = avert.length;
         final nivLabel = c.niveauActif == null ? 'Tous' : c.niveauDe(c.niveauActif!).nom;
         return Container(
           width: 52,
@@ -182,9 +183,15 @@ class _BarreOutils extends StatelessWidget {
               ),
               outil(Ic.nuancier, 'Sections', () => dialogueSections(context, c)),
               outil(
+                Ic.polarite,
+                c.afficherCourant ? 'Masquer le courant (+ / −)' : 'Afficher le courant (+ / −)',
+                c.basculerCourant,
+                actif: c.afficherCourant,
+              ),
+              outil(
                 Ic.attention,
                 nbAv == 0 ? 'Aucun avertissement' : '$nbAv avertissement(s)',
-                () => afficherListe(context, 'Avertissements', c.topo.avertissements),
+                () => afficherListe(context, 'Avertissements', avert),
                 enfant: Badge(
                   isLabelVisible: nbAv > 0,
                   label: Text('$nbAv'),

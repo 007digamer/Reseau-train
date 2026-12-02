@@ -722,6 +722,26 @@ class _Coupure extends StatelessWidget {
             choisi: (t) => cp.type == t,
             onChoix: (t) => c.modifierCoupure(cp, (x) => x.type = t)),
       ),
+      if (cp.type == 'simple') ...[
+        _ligne(
+          context,
+          'File coupée',
+          _puces<String>(
+              options: const [('gauche', 'gauche'), ('droite', 'droite')],
+              choisi: (t) => cp.file == t,
+              onChoix: (t) => c.modifierCoupure(cp, (x) => x.file = t)),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+              switch (c.courant.coupuresSimples[cp.id]?.continuePlus) {
+                true => 'La file commune (qui continue) est le + (rouge).',
+                false => 'La file commune (qui continue) est le − (bleu).',
+                null => 'File commune : aucune alimentation ne la touche.',
+              },
+              style: TextStyle(fontSize: 12, color: p.texteDoux)),
+        ),
+      ],
       Padding(
         padding: const EdgeInsets.only(top: 8),
         child: Text('Glisser le marqueur (mode Coupure) pour le déplacer.',
@@ -762,6 +782,19 @@ class _Alim extends StatelessWidget {
         'Interface',
         _interface(context, c, al.interfaceId,
             (v) => c.modifierAlimentation(al, (x) => x.interfaceId = v)),
+      ),
+      _ligne(
+        context,
+        'Polarité',
+        _puces<String>(
+            options: const [('g', 'gauche +'), ('d', 'droite +')],
+            choisi: (t) => al.polarite == t,
+            onChoix: (t) => c.modifierAlimentation(al, (x) => x.polarite = t)),
+      ),
+      Padding(
+        padding: const EdgeInsets.only(top: 2),
+        child: Text('Rail + en rouge, rail − en bleu (vu dans le sens du chemin).',
+            style: TextStyle(fontSize: 12, color: p.texteDoux)),
       ),
       Padding(
         padding: const EdgeInsets.only(top: 8),

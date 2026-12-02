@@ -26,17 +26,17 @@ class FileId {
 }
 
 class InfoCoupureSimple {
-  /// true : la file qui continue est le + ; false : le − ; null : inconnu.
+  /// true : la file qui continue est le + ; false : le − ; null : inconnu
+  /// (aucune alimentation ne la touche).
   final bool? continuePlus;
-  /// Sections de part et d'autre (ids), si connues.
-  final String? sectionA, sectionB;
-  const InfoCoupureSimple(this.continuePlus, this.sectionA, this.sectionB);
+  const InfoCoupureSimple(this.continuePlus);
 }
 
 class Courant {
-  /// Clé de segment -> la file gauche (dans le sens du chemin) est le +.
-  /// Absent : section non alimentée ou polarité inconnue.
-  final Map<String, bool> gauchePlus = {};
+  /// Clé de segment -> signe de la file gauche / droite (dans le sens du
+  /// chemin) : true = +, false = −. Absent : file non alimentée.
+  final Map<String, bool> gauche = {};
+  final Map<String, bool> droite = {};
   final Map<String, InfoCoupureSimple> coupuresSimples = {};
   final List<String> avertissements = [];
 }
@@ -162,64 +162,211 @@ Courant calculerCourant(Layout l, DefResolver def, Topologie t) {
   final res = Courant();
   final p = _calculerParite(l, def, t);
 
-  // Polarité de chaque section : file + déduite de ses alimentations.
-  final plusSection = <String, FileId>{};
-  for (final a in l.alimentations) {
-    final sid = t.sectionParAlim[a.id];
-    if (sid == null) continue;
-    final g = _fileGauche(l, def, p, a.pos);
-    if (g == null) continue;
-    final plus = a.polarite == 'd' ? g.autre : g;
-    final deja = plusSection[sid];
-    if (deja != null && deja != plus) {
-      res.avertissements.add(
-          'Section $sid : les alimentations ont des polarités opposées (court-circuit entre alimentations)');
-    } else {
-      plusSection[sid] = plus;
-    }
+  // --- Nœuds : (segment, côté) ; côté 0 = file gauche, 1 = file droite. ---
+  final noeud = <String, int>{};
+  final idFile = <FileId?>[];
+  final parent = <int>[];
+  int creer(String cle, FileId? f) {
+    final n = parent.length;
+    noeud[cle] = n;
+    parent.add(n);
+    idFile.add(f);
+    return n;
   }
 
-  // Sens gauche/droite de chaque segment alimenté.
+  int racine(int x) {
+    while (parent[x] != x) {
+      parent[x] = parent[parent[x]];
+      x = parent[x];
+    }
+    return x;
+  }
+
+  void unir(int a, int b) {
+    final ra = racine(a), rb = racine(b);
+    if (ra != rb) parent[ra] = rb;
+  }
+
+  final segments = <String>[];
   for (final r in l.rails) {
     final d = def(r.defId);
     for (var pi = 0; pi < d.chemins.length; pi++) {
       final k = cleConn(r.id, d.chemins[pi].de);
       final b = p.bit[k], c = p.comp[k];
-      if (b == null || c == null) continue;
-      final gauche = FileId(c, 1 - b);
       for (var s = 0;; s++) {
         final ks = cleSegment(r.id, pi, s);
         if (!t.segments.containsKey(ks)) break;
-        final sid = t.sectionParSegment[ks];
-        final plus = sid == null ? null : plusSection[sid];
-        if (plus == null || plus.comp != c) continue;
-        res.gauchePlus[ks] = gauche == plus;
+        segments.add(ks);
+        creer('$ks|0', b == null || c == null ? null : FileId(c, 1 - b));
+        creer('$ks|1', b == null || c == null ? null : FileId(c, b));
       }
     }
   }
+  int? n(String ks, int cote) => noeud['$ks|$cote'];
+  int? coteDe(String ks, FileId f) {
+    for (var c = 0; c < 2; c++) {
+      final x = n(ks, c);
+      if (x != null && idFile[x] == f) return c;
+    }
+    return null;
+  }
 
-  // Coupures simples : la file non coupée continue entre les deux sections.
+  /// Segment qui touche un connecteur d'un rail.
+  String? segConn(RailInstance rr, int conn) {
+    final dd = def(rr.defId);
+    for (var pi = 0; pi < dd.chemins.length; pi++) {
+      final ch = dd.chemins[pi];
+      if (ch.de == conn) return cleSegment(rr.id, pi, 0);
+      if (ch.vers == conn) {
+        final nn = (t.coupuresParChemin[cleChemin(rr.id, pi)] ?? const <double>[]).length;
+        return cleSegment(rr.id, pi, nn);
+      }
+    }
+    return null;
+  }
+
+  RailInstance? rail(String id) {
+    for (final x in l.rails) {
+      if (x.id == id) return x;
+    }
+    return null;
+  }
+
+  // Coupures par emplacement.
+  final coupJonction = <String, Coupure>{};
+  for (final cp in l.coupures) {
+    if (cp.pos.connecteur != null) {
+      coupJonction[cleConn(cp.pos.rail, cp.pos.connecteur!)] = cp;
+    }
+  }
+  FileId? fileCoupee(Coupure cp) {
+    if (cp.type != 'simple') return null;
+    final g = _fileGauche(l, def, p, cp.pos);
+    if (g == null) return null;
+    return cp.file == 'droite' ? g.autre : g;
+  }
+
+  // Continuité le long d'un chemin et entre chemins d'un même connecteur.
+  for (final r in l.rails) {
+    final d = def(r.defId);
+    for (var pi = 0; pi < d.chemins.length; pi++) {
+      final ts = t.coupuresParChemin[cleChemin(r.id, pi)] ?? const <double>[];
+      for (var k = 0; k < ts.length; k++) {
+        final cuts = l.coupures.where((c) =>
+            c.pos.rail == r.id && c.pos.chemin == pi && c.pos.t != null && (c.pos.t! - ts[k]).abs() < 0.5);
+        final tout = cuts.isEmpty || cuts.any((c) => c.type != 'simple');
+        final coupees = {for (final c in cuts) fileCoupee(c)};
+        final a = cleSegment(r.id, pi, k), b = cleSegment(r.id, pi, k + 1);
+        for (var c = 0; c < 2; c++) {
+          if (tout) continue;
+          final x = n(a, c), y = n(b, c);
+          if (x == null || y == null) continue;
+          if (coupees.contains(idFile[x])) continue;
+          unir(x, y);
+        }
+      }
+    }
+    // Chemins qui partagent un connecteur (aiguillages).
+    for (final cn in d.connecteurs) {
+      final touchants = <String>[];
+      for (var pi = 0; pi < d.chemins.length; pi++) {
+        final ch = d.chemins[pi];
+        if (ch.de == cn.id) touchants.add(cleSegment(r.id, pi, 0));
+        if (ch.vers == cn.id) {
+          final nn = (t.coupuresParChemin[cleChemin(r.id, pi)] ?? const <double>[]).length;
+          touchants.add(cleSegment(r.id, pi, nn));
+        }
+      }
+      for (var i = 1; i < touchants.length; i++) {
+        for (var c = 0; c < 2; c++) {
+          final x = n(touchants[0], c);
+          if (x == null || idFile[x] == null) continue;
+          final c2 = coteDe(touchants[i], idFile[x]!);
+          final y = c2 == null ? null : n(touchants[i], c2);
+          if (y != null) unir(x, y);
+        }
+      }
+    }
+  }
+  // Jonctions entre rails.
+  for (final j in t.jonctions) {
+    final ra = rail(j.a.rail), rb = rail(j.b.rail);
+    if (ra == null || rb == null) continue;
+    final sa = segConn(ra, j.a.conn), sb = segConn(rb, j.b.conn);
+    if (sa == null || sb == null) continue;
+    final cp = coupJonction[j.a.cle] ?? coupJonction[j.b.cle];
+    final coupee = cp == null ? null : fileCoupee(cp);
+    final toutCoupe = cp != null && cp.type != 'simple';
+    if (toutCoupe) continue;
+    for (var c = 0; c < 2; c++) {
+      final x = n(sa, c);
+      if (x == null || idFile[x] == null) continue;
+      if (coupee != null && idFile[x] == coupee) continue;
+      final c2 = coteDe(sb, idFile[x]!);
+      final y = c2 == null ? null : n(sb, c2);
+      if (y != null) unir(x, y);
+    }
+  }
+
+  // --- Sources : chaque alimentation impose + / − à ses deux files. ---
+  String? segmentDe(Emplacement e) {
+    final r = rail(e.rail);
+    if (r == null) return null;
+    if (e.connecteur != null) return segConn(r, e.connecteur!);
+    final pi = e.chemin ?? 0;
+    final ts = t.coupuresParChemin[cleChemin(r.id, pi)] ?? const <double>[];
+    final idx = ts.where((x) => x < (e.t ?? 0)).length;
+    final ks = cleSegment(r.id, pi, idx);
+    return t.segments.containsKey(ks) ? ks : null;
+  }
+
+  final signe = <int, bool>{};
+  for (final a in l.alimentations) {
+    final ks = segmentDe(a.pos);
+    if (ks == null) continue;
+    final gauchePlus = a.polarite != 'd';
+    final xg = n(ks, 0), xd = n(ks, 1);
+    if (xg == null || xd == null) continue;
+    if (racine(xg) == racine(xd)) {
+      res.avertissements.add(
+          'Alimentation ${a.id} : ses deux files sont reliées (boucle de retournement ?) — court-circuit');
+      continue;
+    }
+    for (final (x, plus) in [(xg, gauchePlus), (xd, !gauchePlus)]) {
+      final r = racine(x);
+      final deja = signe[r];
+      if (deja != null && deja != plus) {
+        res.avertissements.add(
+            'Alimentation ${a.id} : une file reçoit à la fois + et − (court-circuit entre alimentations)');
+      } else {
+        signe[r] = plus;
+      }
+    }
+  }
+  // Une même racine ne peut pas avoir été signée deux fois différemment ;
+  // les racines ont pu changer : on relit les signes une fois les unions finies.
+  for (final ks in segments) {
+    final xg = n(ks, 0)!, xd = n(ks, 1)!;
+    final g = signe[racine(xg)], d = signe[racine(xd)];
+    if (g != null) res.gauche[ks] = g;
+    if (d != null) res.droite[ks] = d;
+  }
+
+  // --- Coupures simples : signe de la file qui continue. ---
   for (final cp in l.coupures) {
     if (cp.type != 'simple') continue;
-    final g = _fileGauche(l, def, p, cp.pos);
-    if (g == null) continue;
-    final coupee = cp.file == 'droite' ? g.autre : g;
+    final coupee = fileCoupee(cp);
+    if (coupee == null) continue;
     final continue_ = coupee.autre;
     final (sa, sb) = _segmentsAutour(l, def, t, cp.pos);
-    final secA = sa == null ? null : t.sectionParSegment[sa];
-    final secB = sb == null ? null : t.sectionParSegment[sb];
-    bool? signe(String? sec) {
-      final plus = sec == null ? null : plusSection[sec];
-      if (plus == null || plus.comp != continue_.comp) return null;
-      return plus == continue_;
+    bool? sg;
+    for (final ks in [sa, sb]) {
+      if (ks == null || sg != null) continue;
+      final c = coteDe(ks, continue_);
+      final x = c == null ? null : n(ks, c);
+      if (x != null) sg = signe[racine(x)];
     }
-
-    final x = signe(secA), y = signe(secB);
-    if (x != null && y != null && x != y) {
-      res.avertissements.add(
-          'Coupure ${cp.id} : la file commune est + dans la section $secA et − dans la section $secB (court-circuit)');
-    }
-    res.coupuresSimples[cp.id] = InfoCoupureSimple(x ?? y, secA, secB);
+    res.coupuresSimples[cp.id] = InfoCoupureSimple(sg);
   }
   return res;
 }

@@ -12,6 +12,7 @@ enum Ic {
   fermer, retour, chevronD, chevronG, chevronBas, chevronHaut, options, aimant,
   cible, retourner, contraste, nfc, train, reduire, crayon, reinitialiser,
   importer, exporter, livre, recherche, info, coche, rectangle, regle,
+  polarite, cube, fil, blocs, lecture, arret, puce, plan2d,
 }
 
 class IconeFine extends StatelessWidget {
@@ -243,6 +244,39 @@ class _IconePainter extends CustomPainter {
         l(7, 11, 9, 13);
         l(10, 8, 12.5, 10.5);
         l(13, 5, 15, 7);
+      case Ic.polarite:
+        l(6, 8, 14, 8);
+        l(10, 4, 10, 12);
+        l(6, 17, 14, 17);
+        l(17, 5, 17, 20);
+      case Ic.cube:
+        poly([12, 3, 20, 7.5, 20, 16.5, 12, 21, 4, 16.5, 4, 7.5], ferme: true);
+        poly([4, 7.5, 12, 12, 20, 7.5]);
+        l(12, 12, 12, 21);
+      case Ic.fil:
+        cercle(5, 7, 2);
+        cercle(19, 17, 2);
+        poly([7, 7, 13, 7, 11, 17, 17, 17]);
+      case Ic.blocs:
+        rect(3.5, 4, 10, 5.5, 1.5);
+        rect(7.5, 10.5, 13, 5.5, 1.5);
+        rect(3.5, 17, 10, 4, 1.5);
+      case Ic.lecture:
+        poly([7, 4.5, 19, 12, 7, 19.5], ferme: true);
+      case Ic.arret:
+        rect(6, 6, 12, 12, 1.5);
+      case Ic.puce:
+        rect(7, 7, 10, 10, 1.5);
+        for (final k in [9.5, 12, 14.5]) {
+          l(k, 3.5, k, 7);
+          l(k, 17, k, 20.5);
+          l(3.5, k, 7, k);
+          l(17, k, 20.5, k);
+        }
+      case Ic.plan2d:
+        rect(4, 4, 16, 16, 1.5);
+        l(4, 12, 20, 12);
+        l(12, 4, 12, 20);
     }
   }
 

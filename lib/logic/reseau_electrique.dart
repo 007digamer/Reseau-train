@@ -38,7 +38,7 @@ enum TypeSortie { gpio, relais, l298n }
 
 /// Façon de mettre une charge sous tension : une broche, un relais ou une
 /// sortie de pont en H.
-class Commande {
+class Sortie {
   final TypeSortie type;
   final PinCarte? pin; // gpio / relais : la broche ; l298n : INa
   final PinCarte? pin2; // l298n : INb
@@ -46,7 +46,7 @@ class Commande {
   final bool actifBas; // relais : module actif à l'état bas
   final bool inverse; // relais : charge câblée sur NC (sous tension relais relâché)
   final bool sortieHaute; // l298n : la charge est sur OUT1/OUT3 (sinon OUT2/OUT4)
-  const Commande(this.type,
+  const Sortie(this.type,
       {this.pin,
       this.pin2,
       this.en,
@@ -85,11 +85,11 @@ class MoteurPlaque {
 
 class Materiel {
   final Map<String, SourceSection> sections = {}; // par id de section
-  final Map<String, List<Commande?>> aiguillages = {}; // rail -> état -> commande
+  final Map<String, List<Sortie?>> aiguillages = {}; // rail -> état -> commande
   final Map<String, MoteurPlaque> plaques = {};
   final Map<String, PinCarte> detecteurs = {}; // rail détecteur -> broche
-  final Map<String, Map<int, Commande>> relais = {}; // composant -> voie -> commande
-  final Map<String, Commande> lumieres = {}; // composant -> commande
+  final Map<String, Map<int, Sortie>> relais = {}; // composant -> voie -> commande
+  final Map<String, Sortie> lumieres = {}; // composant -> commande
   final List<String> problemes = [];
   final Set<String> cartesUtilisees = {};
 }
@@ -219,7 +219,7 @@ class _Ctx {
       gpioDe(Borne.composant(compId, broche));
 
   /// Sortie qui pilote les bornes d'un nœud (relais, pont en H, broche).
-  Commande? commandeDuNet(Borne b) {
+  Sortie? commandeDuNet(Borne b) {
     // 1. Contact de relais : NO (sous tension si relais collé) / NC.
     for (final x in res.membres(b)) {
       if (x.genre != GenreBorne.composant) continue;
@@ -230,7 +230,7 @@ class _Ctx {
       if (mm == null) continue;
       final pin = gpioDeBroche(c.id, 'IN${mm.group(2)}');
       if (pin == null) continue;
-      return Commande(TypeSortie.relais,
+      return Sortie(TypeSortie.relais,
           pin: pin,
           actifBas: c.params['actif_bas'] != false,
           inverse: mm.group(1) == 'NC');
@@ -245,7 +245,7 @@ class _Ctx {
       final k = int.parse(mm.group(1)!);
       final a = k <= 2 ? 'IN1' : 'IN3', bb = k <= 2 ? 'IN2' : 'IN4';
       final en = k <= 2 ? 'ENA' : 'ENB';
-      return Commande(TypeSortie.l298n,
+      return Sortie(TypeSortie.l298n,
           pin: gpioDeBroche(c.id, a),
           pin2: gpioDeBroche(c.id, bb),
           en: gpioDeBroche(c.id, en),
@@ -253,7 +253,7 @@ class _Ctx {
     }
     // 3. Broche numérique directe (LED…).
     final g = gpioDe(b);
-    if (g != null) return Commande(TypeSortie.gpio, pin: g);
+    if (g != null) return Sortie(TypeSortie.gpio, pin: g);
     return null;
   }
 
@@ -307,7 +307,7 @@ class _Ctx {
     for (final r in l.rails) {
       final d = def(r.defId);
       if (d.estAiguillage) {
-        final liste = <Commande?>[];
+        final liste = <Sortie?>[];
         for (var e = 0; e < d.etats.length; e++) {
           PointElectrique? pt;
           for (final p in d.pointsElectriques) {
@@ -339,14 +339,14 @@ class _Ctx {
       final d = c.def;
       if (d == null) continue;
       if (d.categorie == 'relais') {
-        final voies = <int, Commande>{};
+        final voies = <int, Sortie>{};
         for (final b in d.broches) {
           final mm = RegExp(r'^IN(\d+)$').firstMatch(b.id);
           if (mm == null) continue;
           final pin = gpioDeBroche(c.id, b.id);
           if (pin != null) {
             voies[int.parse(mm.group(1)!)] =
-                Commande(TypeSortie.relais, pin: pin, actifBas: c.params['actif_bas'] != false);
+                Sortie(TypeSortie.relais, pin: pin, actifBas: c.params['actif_bas'] != false);
           }
         }
         if (voies.isNotEmpty) m.relais[c.id] = voies;

@@ -76,6 +76,9 @@ Color _dim(Color col, bool dim) => dim ? col.withAlpha((col.a * 255 * 0.3).round
 
 Color _avecAlpha(Color c, int alpha) => c.withAlpha(alpha);
 
+const Color _kPlus = Color(0xFFD93A2B);
+const Color _kMoins = Color(0xFF2B6FD9);
+
 class LayoutPainter extends CustomPainter {
   LayoutPainter(this.c, {this.lectureSeule = false}) : super(repaint: c);
   final EditorController c;
@@ -283,6 +286,8 @@ class LayoutPainter extends CustomPainter {
       canvas.drawPath(details ? dp.rails[pi] : dp.centres[pi], pRail);
     }
 
+    if (c.afficherCourant && !dim) _courant(canvas, r, d, px, visible);
+
     // Rail de détection / contact : petit losange au milieu.
     if (d.capteur != null && d.chemins.isNotEmpty) {
       final g = d.chemins.first.geom;
@@ -297,6 +302,36 @@ class LayoutPainter extends CustomPainter {
       canvas.drawPath(losange, Paint()..color = _dim(p.accent, dim));
     }
     canvas.restore();
+  }
+
+  /// V2 : file + (rouge) et file − (bleue) des segments alimentés ; derrière
+  /// une coupure simple, seule la file commune est colorée (l'autre reste
+  /// neutre tant qu'aucune alimentation ne la touche).
+  void _courant(Canvas canvas, RailInstance r, TrackDef d, double px, bool Function(int) visible) {
+    final trait = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.butt
+      ..strokeWidth = math.max(1.9, 1.5 * px);
+    for (var pi = 0; pi < d.chemins.length; pi++) {
+      if (!visible(pi)) continue;
+      final g = d.chemins[pi].geom;
+      final ts = c.topo.coupuresParChemin[cleChemin(r.id, pi)] ?? const <double>[];
+      final bornes = <double>[0, ...ts, g.length];
+      for (var k = 0; k < bornes.length - 1; k++) {
+        final ks = cleSegment(r.id, pi, k);
+        final gs = c.courant.gauche[ks], ds = c.courant.droite[ks];
+        if (gs == null && ds == null) continue;
+        final poses = g.samplePoses(bornes[k], bornes[k + 1]);
+        void file(bool gauche, bool plus) {
+          trait.color = plus ? _kPlus : _kMoins;
+          canvas.drawPath(
+              _polyligne(_decale(poses, gauche ? kEcartement / 2 : -kEcartement / 2)), trait);
+        }
+
+        if (gs != null) file(true, gs);
+        if (ds != null) file(false, ds);
+      }
+    }
   }
 
   void _connecteursLibres(Canvas canvas, double px) {
