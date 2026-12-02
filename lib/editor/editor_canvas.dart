@@ -118,9 +118,12 @@ class _EditorCanvasState extends State<EditorCanvas> {
     final lecture = widget.lectureSeule;
     return LayoutBuilder(builder: (context, cons) {
       c.definirTaille(cons.biggest);
-      final dessin = CustomPaint(
-        painter: LayoutPainter(c, lectureSeule: lecture),
-        size: Size.infinite,
+      // ClipRect : le plan ne déborde jamais sur les barres voisines.
+      final dessin = ClipRect(
+        child: CustomPaint(
+          painter: LayoutPainter(c, lectureSeule: lecture),
+          size: Size.infinite,
+        ),
       );
       final gestes = lecture
           ? GestureDetector(

@@ -1,9 +1,12 @@
 // Modèle du réseau (projet). Tout est en millimètres / degrés.
-// Format V1.2 : version_format "1.2" ; migration des fichiers V1 dans
+// Format V2.0 : version_format "2.0" (V1.2 : "1.2") ; migration des fichiers V1 dans
 // migration.dart (appelée par Layout.fromJson).
 import '../version.dart';
+import 'cablage.dart';
 import 'geometry.dart';
 import 'migration.dart';
+import 'programme.dart';
+import 'trains.dart';
 
 double _d(dynamic v, [double def = 0]) => v is num ? v.toDouble() : def;
 int? _i(dynamic v) => v is num ? v.toInt() : null;
@@ -57,6 +60,8 @@ class RailInstance {
   String? coeur; // surcharge : isolant | metal ; null = valeur du catalogue
   Commande? commande;
   String notes; // V1.2 : texte libre
+  /// V2 : réglages libres (ex. « ms_par_pas » d'une plaque tournante).
+  final Map<String, dynamic> params;
 
   RailInstance({
     required this.id,
@@ -71,7 +76,9 @@ class RailInstance {
     this.coeur,
     this.commande,
     this.notes = '',
-  }) : altitudes = altitudes ?? {};
+    Map<String, dynamic>? params,
+  })  : altitudes = altitudes ?? {},
+        params = params ?? {};
 
   Pose get pose => Pose(x, y, cap);
 
@@ -88,6 +95,7 @@ class RailInstance {
         'coeur': coeur,
         'commande': commande?.toJson(),
         'notes': notes,
+        if (params.isNotEmpty) 'params': params,
       };
 
   factory RailInstance.fromJson(Map<String, dynamic> j) {
@@ -109,6 +117,7 @@ class RailInstance {
       coeur: j['coeur'] as String?,
       commande: j['commande'] is Map ? Commande.fromJson(_m(j['commande'])) : null,
       notes: (j['notes'] as String?) ?? '',
+      params: _m(j['params']),
     );
   }
 }
@@ -148,11 +157,16 @@ class Coupure {
   final String id;
   Emplacement pos;
   String type; // double (2 files isolées) | simple (1 file, retour commun)
-  Coupure(this.id, this.pos, {this.type = 'double'});
-  Map<String, dynamic> toJson() => {'id': id, 'type': type, ...pos.toJson()};
+  /// V2 : file coupée d'une coupure simple, vue dans le sens du chemin
+  /// (à une jonction : dans le sens sortant du rail) — gauche | droite.
+  String file;
+  Coupure(this.id, this.pos, {this.type = 'double', this.file = 'gauche'});
+  Map<String, dynamic> toJson() =>
+      {'id': id, 'type': type, if (type == 'simple') 'file': file, ...pos.toJson()};
   factory Coupure.fromJson(Map<String, dynamic> j) => Coupure(
       j['id'] as String, Emplacement.fromJson(j),
-      type: (j['type'] as String?) ?? 'double');
+      type: (j['type'] as String?) ?? 'double',
+      file: j['file'] == 'droite' ? 'droite' : 'gauche');
 }
 
 class Alimentation {
@@ -160,12 +174,22 @@ class Alimentation {
   Emplacement pos;
   String? interfaceId;
   int? sortie; // canal / sortie de l'interface
-  Alimentation(this.id, this.pos, {this.interfaceId, this.sortie});
-  Map<String, dynamic> toJson() =>
-      {'id': id, 'interface': interfaceId, 'sortie': sortie, ...pos.toJson()};
+  /// V2 : polarité — « g » : la file gauche (dans le sens du chemin) est le +,
+  /// « d » : la file droite est le +.
+  String polarite;
+  Alimentation(this.id, this.pos, {this.interfaceId, this.sortie, this.polarite = 'g'});
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'interface': interfaceId,
+        'sortie': sortie,
+        'polarite': polarite,
+        ...pos.toJson()
+      };
   factory Alimentation.fromJson(Map<String, dynamic> j) => Alimentation(
       j['id'] as String, Emplacement.fromJson(j),
-      interfaceId: j['interface'] as String?, sortie: _i(j['sortie']));
+      interfaceId: j['interface'] as String?,
+      sortie: _i(j['sortie']),
+      polarite: j['polarite'] == 'd' ? 'd' : 'g');
 }
 
 class InterfaceArduino {
@@ -246,6 +270,12 @@ class Layout {
   final Map<String, int> compteurs;
   double tensionMinV, tensionMaxV;
 
+  /// V2.
+  Cablage cablage;
+  final List<Programme> programmes;
+  final List<TrainSimple> trains;
+  final List<TagNfc> tags;
+
   Layout({
     required this.id,
     required this.nom,
@@ -262,7 +292,15 @@ class Layout {
     Map<String, int>? compteurs,
     this.tensionMinV = 10,
     this.tensionMaxV = 16,
-  })  : modifie = modifie ?? DateTime.now(),
+    Cablage? cablage,
+    List<Programme>? programmes,
+    List<TrainSimple>? trains,
+    List<TagNfc>? tags,
+  })  : cablage = cablage ?? Cablage(),
+        programmes = programmes ?? [],
+        trains = trains ?? [],
+        tags = tags ?? [],
+        modifie = modifie ?? DateTime.now(),
         niveaux = niveaux ?? [Niveau(0, 'Niveau 0', 0)],
         support = support ?? [],
         rails = rails ?? [],
@@ -310,6 +348,10 @@ class Layout {
         'capteurs': <dynamic>[],
         'definitions': definitionsSecours,
         'compteurs': compteurs,
+        'cablage': cablage.toJson(),
+        'programmes': programmes.map((e) => e.toJson()).toList(),
+        'trains': trains.map((e) => e.toJson()).toList(),
+        'tags_nfc': tags.map((e) => e.toJson()).toList(),
       };
 
   factory Layout.fromJson(Map<String, dynamic> source) {
@@ -344,6 +386,10 @@ class Layout {
       compteurs: comp,
       tensionMinV: _d(elec['min'], 10),
       tensionMaxV: _d(elec['max'], 16),
+      cablage: Cablage.fromJson(j['cablage']),
+      programmes: _l(j['programmes']).map((e) => Programme.fromJson(_m(e))).toList(),
+      trains: lireTrains(j['trains']),
+      tags: lireTags(j['tags_nfc']),
     );
   }
 }

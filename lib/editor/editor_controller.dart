@@ -1016,13 +1016,13 @@ class EditorController extends ChangeNotifier {
         final nr = correspondance[c.pos.rail];
         if (nr == null) continue;
         final id = _nouvelId('coupure', 'C', (x) => _marqueur(x) != null);
-        layout.coupures.add(Coupure(id, copie(c.pos, nr), type: c.type));
+        layout.coupures.add(Coupure(id, copie(c.pos, nr), type: c.type, file: c.file));
       }
       for (final a in List<Alimentation>.of(layout.alimentations)) {
         final nr = correspondance[a.pos.rail];
         if (nr == null) continue;
         final id = _nouvelId('alimentation', 'A', (x) => _marqueur(x) != null);
-        layout.alimentations.add(Alimentation(id, copie(a.pos, nr)));
+        layout.alimentations.add(Alimentation(id, copie(a.pos, nr), polarite: a.polarite));
       }
       selection
         ..clear()

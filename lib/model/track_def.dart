@@ -2,6 +2,7 @@
 import 'dart:math' as math;
 import 'dart:ui' show Offset, Rect;
 
+import 'electrique.dart';
 import 'geometry.dart';
 
 class ConnectorDef {
@@ -106,6 +107,8 @@ class TrackDef {
   final List<ConnectorDef> connecteurs;
   final List<String> nomsEtats;
   final List<List<int>> etats; // chemins actifs pour chaque état
+  /// V2 : points électriques déclarés (null = points par défaut, approximatifs).
+  final List<PointElectrique>? electriqueDef;
   final Map<String, dynamic> json;
 
   TrackDef._({
@@ -131,8 +134,98 @@ class TrackDef {
     required this.connecteurs,
     required this.nomsEtats,
     required this.etats,
+    required this.electriqueDef,
     required this.json,
   });
+
+  /// Points électriques effectifs : ceux du catalogue, sinon des points par
+  /// défaut placés approximativement selon le type de pièce.
+  late final List<PointElectrique> pointsElectriques =
+      electriqueDef ?? pointsElectriquesParDefaut();
+
+  bool get electriqueParDefaut => electriqueDef == null;
+
+  PointElectrique? pointElectrique(String id) {
+    for (final p in pointsElectriques) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
+
+  /// Points par défaut : aiguillage = commun + une bobine par position ;
+  /// plaque tournante = pont (2 rails), moteur (2 fils), contact d'index ;
+  /// rail détecteur = signal + commun ; rail d'alimentation = 2 rails.
+  List<PointElectrique> pointsElectriquesParDefaut() {
+    final res = <PointElectrique>[];
+    final pl = plaque;
+    if (pl != null) {
+      final c = pl.centre;
+      final r = pl.rayonFosse;
+      res
+        ..add(PointElectrique(id: 'pg', role: 'rail_g', nom: 'Pont rail G', x: c.dx - 8, y: c.dy))
+        ..add(PointElectrique(id: 'pd', role: 'rail_d', nom: 'Pont rail D', x: c.dx + 8, y: c.dy))
+        ..add(PointElectrique(
+            id: 'pm1', role: 'plaque_moteur', nom: 'Moteur 1', x: c.dx - 10, y: c.dy + r + 14))
+        ..add(PointElectrique(
+            id: 'pm2', role: 'plaque_moteur', nom: 'Moteur 2', x: c.dx + 10, y: c.dy + r + 14))
+        ..add(PointElectrique(
+            id: 'pidx', role: 'plaque_entree', nom: 'Contact d\'index', x: c.dx + 30, y: c.dy + r + 14));
+      return res;
+    }
+    if (chemins.isEmpty) return res;
+    final g0 = chemins.first.geom;
+    if (estAiguillage) {
+      // Boîtier moteur le long du tronc commun, du côté opposé à la déviation.
+      var cote = 1.0; // +1 = à droite du sens de parcours
+      for (final ch in chemins.skip(1)) {
+        if (ch.geom.kind == PathKind.courbe) {
+          cote = ch.geom.gauche ? 1.0 : -1.0;
+          break;
+        }
+      }
+      if (chemins.first.geom.kind == PathKind.courbe) {
+        cote = chemins.first.geom.gauche ? 1.0 : -1.0;
+      }
+      final n = etats.length;
+      final base = math.min(g0.length * 0.3, 60.0);
+      Pose pose(double t) => g0.poseAt(t.clamp(0.0, g0.length).toDouble());
+      Offset decal(double t) {
+        final ps = pose(t);
+        return ps.offset - ps.normaleGauche * (28.0 * cote);
+      }
+
+      final oc = decal(base);
+      res.add(PointElectrique(id: 'mc', role: 'moteur_commun', nom: 'Commun', x: oc.dx, y: oc.dy));
+      for (var e = 0; e < n; e++) {
+        final o = decal(base + 9.0 * (e + 1));
+        res.add(PointElectrique(
+            id: 'm$e',
+            role: 'moteur_pos',
+            nom: 'Bobine ${e < nomsEtats.length ? nomsEtats[e] : 'position ${e + 1}'}',
+            x: o.dx,
+            y: o.dy,
+            etat: e));
+      }
+      return res;
+    }
+    final mi = g0.poseAt(g0.length / 2);
+    Offset decaler(double d) => mi.offset + mi.normaleGauche * d;
+    if (capteur != null) {
+      final a = decaler(-24), b = decaler(-34);
+      res
+        ..add(PointElectrique(id: 'ds', role: 'detecteur_signal', nom: 'Signal', x: a.dx, y: a.dy))
+        ..add(PointElectrique(id: 'dc', role: 'detecteur_commun', nom: 'Commun', x: b.dx, y: b.dy));
+    }
+    if (alimentation) {
+      final a = decaler(kEcartement / 2 + 6), b = decaler(-kEcartement / 2 - 6);
+      res
+        ..add(PointElectrique(
+            id: 'g', role: 'rail_g', nom: 'Rail gauche', x: a.dx, y: a.dy, chemin: 0))
+        ..add(PointElectrique(
+            id: 'd', role: 'rail_d', nom: 'Rail droit', x: b.dx, y: b.dy, chemin: 0));
+    }
+    return res;
+  }
 
   bool get estAiguillage => etats.length > 1 && plaque == null;
   bool get estPlaque => plaque != null;
@@ -420,6 +513,7 @@ class TrackDef {
       connecteurs: cons,
       nomsEtats: nomsF,
       etats: etatsF,
+      electriqueDef: lirePointsElectriques(j['electrique'], id),
       json: j,
     );
   }

@@ -1,6 +1,8 @@
 // Migration des fichiers JSON (projets et catalogues) vers le format courant.
 // V1   : projet {format: "reseau-jouef", version: 1, rails_custom, …}
 //        catalogue {format: "catalogue-rails", version: 1}
+// V2.0 : projet + cablage, programmes, trains, tags_nfc ; alimentation.polarite,
+//        coupure.file ; catalogue : types avec section « electrique ».
 // V1.2 : projet {format: "reseau-jouef", version_format: "1.2", …}
 //        rails[].notes ajouté ; rails_custom fusionné dans definitions.
 //        catalogue {format: "catalogue-rails", version_format: "1.2"}
@@ -43,6 +45,16 @@ Map<String, dynamic> migrerProjet(Map<String, dynamic> source) {
     j.remove('rails_custom');
     j.remove('version');
     j['migre_depuis'] = v;
+  }
+  if (comparerVersions(v, '2.0') < 0) {
+    // 1.2 -> 2.0 : câblage, programmes, trains et tags NFC (vides) ;
+    // alimentations (polarité) et coupures (file coupée) prennent leurs
+    // valeurs par défaut à la lecture.
+    j.putIfAbsent('cablage', () => {'composants': <dynamic>[], 'fils': <dynamic>[]});
+    j.putIfAbsent('programmes', () => <dynamic>[]);
+    j.putIfAbsent('trains', () => <dynamic>[]);
+    j.putIfAbsent('tags_nfc', () => <dynamic>[]);
+    j.putIfAbsent('migre_depuis', () => v);
   }
   j['version_format'] = kVersionFormat;
   return j;

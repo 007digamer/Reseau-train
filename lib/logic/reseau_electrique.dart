@@ -1,0 +1,370 @@
+// V2 — Réseau électrique déduit du câblage : nœuds (bornes reliées par des
+// fils), puis « matériel » : pour chaque section, aiguillage, plaque
+// tournante, détecteur, relais et lumière, quelles broches de quelle carte
+// Arduino le commandent. Sert à la validation, à la simulation et à
+// l'export de code Arduino.
+import '../model/cablage.dart';
+import '../model/composants.dart';
+import '../model/electrique.dart';
+import '../model/layout.dart';
+import '../model/track_def.dart';
+import 'topology.dart';
+
+/// Broche physique d'une carte (numéro Arduino / GPIO).
+class PinCarte {
+  final String carteId;
+  final String broche; // « D22 », « A0 »
+  final int numero;
+  final bool pwm;
+  const PinCarte(this.carteId, this.broche, this.numero, this.pwm);
+  @override
+  String toString() => '$carteId:$broche';
+}
+
+/// Numéro Arduino d'une broche « Dn » / « An » d'une carte.
+int? numeroBroche(String typeCarte, String broche) {
+  final m = RegExp(r'^([DA])(\d+)$').firstMatch(broche);
+  if (m == null) return null;
+  final n = int.parse(m.group(2)!);
+  if (m.group(1) == 'D') return n;
+  return switch (typeCarte) {
+    'arduino_uno' => 14 + n,
+    'arduino_mega' => 54 + n,
+    _ => null,
+  };
+}
+
+enum TypeSortie { gpio, relais, l298n }
+
+/// Façon de mettre une charge sous tension : une broche, un relais ou une
+/// sortie de pont en H.
+class Commande {
+  final TypeSortie type;
+  final PinCarte? pin; // gpio / relais : la broche ; l298n : INa
+  final PinCarte? pin2; // l298n : INb
+  final PinCarte? en; // l298n : ENx (null = strap sur la carte)
+  final bool actifBas; // relais : module actif à l'état bas
+  final bool inverse; // relais : charge câblée sur NC (sous tension relais relâché)
+  final bool sortieHaute; // l298n : la charge est sur OUT1/OUT3 (sinon OUT2/OUT4)
+  const Commande(this.type,
+      {this.pin,
+      this.pin2,
+      this.en,
+      this.actifBas = false,
+      this.inverse = false,
+      this.sortieHaute = true});
+}
+
+/// Alimentation d'une section par un canal L298N (vitesse + sens) ou un relais.
+class SourceSection {
+  final String sectionId;
+  final String alimId;
+  final TypeSortie type; // l298n | relais
+  final PinCarte? in1, in2, en; // l298n
+  final PinCarte? relais; // relais (marche/arrêt)
+  final bool relaisActifBas;
+  /// l298n : en marche avant (polarité dessinée), IN1/IN2 valent
+  /// (avantIn1, !avantIn1).
+  final bool avantIn1;
+  const SourceSection(this.sectionId, this.alimId, this.type,
+      {this.in1,
+      this.in2,
+      this.en,
+      this.relais,
+      this.relaisActifBas = false,
+      this.avantIn1 = true});
+}
+
+class MoteurPlaque {
+  final String railId;
+  final PinCarte? in1, in2, en;
+  final int nbEtats;
+  final int msParPas;
+  const MoteurPlaque(this.railId, this.in1, this.in2, this.en, this.nbEtats, this.msParPas);
+}
+
+class Materiel {
+  final Map<String, SourceSection> sections = {}; // par id de section
+  final Map<String, List<Commande?>> aiguillages = {}; // rail -> état -> commande
+  final Map<String, MoteurPlaque> plaques = {};
+  final Map<String, PinCarte> detecteurs = {}; // rail détecteur -> broche
+  final Map<String, Map<int, Commande>> relais = {}; // composant -> voie -> commande
+  final Map<String, Commande> lumieres = {}; // composant -> commande
+  final List<String> problemes = [];
+  final Set<String> cartesUtilisees = {};
+}
+
+class Reseau {
+  final Cablage cablage;
+  final Map<String, int> _net = {};
+  final Map<int, List<Borne>> _membres = {};
+
+  Reseau(this.cablage, {required bool Function(Borne) existe}) {
+    final p = <String, String>{};
+    String find(String x) {
+      var r = x;
+      while ((p[r] ?? r) != r) {
+        r = p[r]!;
+      }
+      var y = x;
+      while ((p[y] ?? y) != y) {
+        final n = p[y]!;
+        p[y] = r;
+        y = n;
+      }
+      return r;
+    }
+
+    void unir(String a, String b) {
+      final ra = find(a), rb = find(b);
+      if (ra != rb) p[ra] = rb;
+    }
+
+    final tous = <Borne>[];
+    for (final c in cablage.composants) {
+      final d = c.def;
+      if (d == null) continue;
+      String? premiereMasse;
+      for (final b in d.broches) {
+        final bo = Borne.composant(c.id, b.id);
+        tous.add(bo);
+        p.putIfAbsent(bo.cle, () => bo.cle);
+        // Les masses d'un même composant sont reliées entre elles.
+        if (b.type == 'gnd') {
+          if (premiereMasse == null) {
+            premiereMasse = bo.cle;
+          } else {
+            unir(premiereMasse, bo.cle);
+          }
+        }
+      }
+    }
+    final vus = <String>{};
+    for (final f in cablage.fils) {
+      if (!existe(f.a) || !existe(f.b)) continue;
+      for (final b in [f.a, f.b]) {
+        if (vus.add(b.cle)) tous.add(b);
+        p.putIfAbsent(b.cle, () => b.cle);
+      }
+      unir(f.a.cle, f.b.cle);
+    }
+    final ids = <String, int>{};
+    for (final b in tous) {
+      final r = find(b.cle);
+      final id = ids.putIfAbsent(r, () => ids.length);
+      if (_net.containsKey(b.cle)) continue;
+      _net[b.cle] = id;
+      _membres.putIfAbsent(id, () => []).add(b);
+    }
+  }
+
+  int? net(Borne b) => _net[b.cle];
+  List<Borne> membres(Borne b) {
+    final n = _net[b.cle];
+    return n == null ? const [] : (_membres[n] ?? const []);
+  }
+
+  /// Nombre de fils branchés sur une borne.
+  int nbFils(Borne b) => cablage.filsDe(b).length;
+}
+
+/// Une borne existe-t-elle dans ce plan ?
+bool Function(Borne) existeBorne(Layout l, DefResolver def) {
+  return (Borne b) {
+    switch (b.genre) {
+      case GenreBorne.composant:
+        final c = l.cablage.composant(b.element);
+        return c?.def?.broche(b.broche) != null;
+      case GenreBorne.rail:
+        for (final r in l.rails) {
+          if (r.id == b.element) return def(r.defId).pointElectrique(b.broche) != null;
+        }
+        return false;
+      case GenreBorne.alimentation:
+        return l.alimentations.any((a) => a.id == b.element) &&
+            (b.broche == 'g' || b.broche == 'd');
+    }
+  };
+}
+
+class _Ctx {
+  _Ctx(this.l, this.def, this.topo, this.res, this.carte);
+  final Layout l;
+  final DefResolver def;
+  final Topologie topo;
+  final Reseau res;
+  final String? carte; // carte cible : seules ses broches comptent
+  final Materiel m = Materiel();
+
+  ComposantInstance? comp(String id) => l.cablage.composant(id);
+
+  PinCarte? gpioDe(Borne b) {
+    for (final x in res.membres(b)) {
+      if (x.genre != GenreBorne.composant) continue;
+      final c = comp(x.element);
+      final d = c?.def;
+      if (c == null || d == null || !d.estCarte) continue;
+      final br = d.broche(x.broche);
+      if (br == null || br.type != 'gpio') continue;
+      if (carte != null && c.id != carte) continue;
+      final n = numeroBroche(c.type, x.broche);
+      if (n == null) continue;
+      m.cartesUtilisees.add(c.id);
+      return PinCarte(c.id, x.broche, n, br.pwm);
+    }
+    return null;
+  }
+
+  PinCarte? gpioDeBroche(String compId, String broche) =>
+      gpioDe(Borne.composant(compId, broche));
+
+  /// Sortie qui pilote les bornes d'un nœud (relais, pont en H, broche).
+  Commande? commandeDuNet(Borne b) {
+    // 1. Contact de relais : NO (sous tension si relais collé) / NC.
+    for (final x in res.membres(b)) {
+      if (x.genre != GenreBorne.composant) continue;
+      final c = comp(x.element);
+      final d = c?.def;
+      if (c == null || d == null || d.categorie != 'relais') continue;
+      final mm = RegExp(r'^(NO|NC)(\d+)$').firstMatch(x.broche);
+      if (mm == null) continue;
+      final pin = gpioDeBroche(c.id, 'IN${mm.group(2)}');
+      if (pin == null) continue;
+      return Commande(TypeSortie.relais,
+          pin: pin,
+          actifBas: c.params['actif_bas'] != false,
+          inverse: mm.group(1) == 'NC');
+    }
+    // 2. Sortie de L298N.
+    for (final x in res.membres(b)) {
+      if (x.genre != GenreBorne.composant) continue;
+      final c = comp(x.element);
+      if (c == null || c.type != 'l298n') continue;
+      final mm = RegExp(r'^OUT([1-4])$').firstMatch(x.broche);
+      if (mm == null) continue;
+      final k = int.parse(mm.group(1)!);
+      final a = k <= 2 ? 'IN1' : 'IN3', bb = k <= 2 ? 'IN2' : 'IN4';
+      final en = k <= 2 ? 'ENA' : 'ENB';
+      return Commande(TypeSortie.l298n,
+          pin: gpioDeBroche(c.id, a),
+          pin2: gpioDeBroche(c.id, bb),
+          en: gpioDeBroche(c.id, en),
+          sortieHaute: k == 1 || k == 3);
+    }
+    // 3. Broche numérique directe (LED…).
+    final g = gpioDe(b);
+    if (g != null) return Commande(TypeSortie.gpio, pin: g);
+    return null;
+  }
+
+  /// Canal de L298N relié à une paire de bornes (g, d) ; true = la borne
+  /// [plus] est sur OUT1/OUT3.
+  ({PinCarte? in1, PinCarte? in2, PinCarte? en, bool avantIn1})? canalL298(
+      Borne plus, Borne moins) {
+    for (final x in res.membres(plus)) {
+      if (x.genre != GenreBorne.composant) continue;
+      final c = comp(x.element);
+      if (c == null || c.type != 'l298n') continue;
+      final mm = RegExp(r'^OUT([1-4])$').firstMatch(x.broche);
+      if (mm == null) continue;
+      final k = int.parse(mm.group(1)!);
+      final a = k <= 2 ? 'IN1' : 'IN3', bb = k <= 2 ? 'IN2' : 'IN4';
+      final en = k <= 2 ? 'ENA' : 'ENB';
+      return (
+        in1: gpioDeBroche(c.id, a),
+        in2: gpioDeBroche(c.id, bb),
+        en: gpioDeBroche(c.id, en),
+        avantIn1: k == 1 || k == 3,
+      );
+    }
+    return null;
+  }
+
+  void construire() {
+    // Sections.
+    for (final a in l.alimentations) {
+      final sid = topo.sectionParAlim[a.id];
+      if (sid == null || m.sections.containsKey(sid)) continue;
+      final plus = Borne.alimentation(a.id, a.polarite == 'd' ? 'd' : 'g');
+      final moins = Borne.alimentation(a.id, a.polarite == 'd' ? 'g' : 'd');
+      final cl = canalL298(plus, moins);
+      if (cl != null) {
+        if (cl.in1 == null || cl.in2 == null) {
+          m.problemes.add('Alimentation ${a.id} : IN1/IN2 du L298N non reliées à la carte');
+          continue;
+        }
+        m.sections[sid] = SourceSection(sid, a.id, TypeSortie.l298n,
+            in1: cl.in1, in2: cl.in2, en: cl.en, avantIn1: cl.avantIn1);
+        continue;
+      }
+      final cm = commandeDuNet(plus);
+      if (cm != null && cm.type == TypeSortie.relais) {
+        m.sections[sid] = SourceSection(sid, a.id, TypeSortie.relais,
+            relais: cm.pin, relaisActifBas: cm.actifBas);
+      }
+    }
+    // Aiguillages, plaques, détecteurs.
+    for (final r in l.rails) {
+      final d = def(r.defId);
+      if (d.estAiguillage) {
+        final liste = <Commande?>[];
+        for (var e = 0; e < d.etats.length; e++) {
+          PointElectrique? pt;
+          for (final p in d.pointsElectriques) {
+            if (p.role == 'moteur_pos' && p.etat == e) pt = p;
+          }
+          liste.add(pt == null ? null : commandeDuNet(Borne.rail(r.id, pt.id)));
+        }
+        if (liste.any((c) => c != null)) m.aiguillages[r.id] = liste;
+      }
+      if (d.estPlaque) {
+        final mo = d.pointsElectriques.where((p) => p.role == 'plaque_moteur').toList();
+        if (mo.length >= 2) {
+          final cl = canalL298(Borne.rail(r.id, mo[0].id), Borne.rail(r.id, mo[1].id));
+          if (cl != null) {
+            final ms = r.params['ms_par_pas'];
+            m.plaques[r.id] = MoteurPlaque(r.id, cl.in1, cl.in2, cl.en, d.etats.length,
+                ms is num ? ms.toInt() : 1500);
+          }
+        }
+      }
+      for (final p in d.pointsElectriques) {
+        if (p.role != 'detecteur_signal') continue;
+        final g = gpioDe(Borne.rail(r.id, p.id));
+        if (g != null) m.detecteurs[r.id] = g;
+      }
+    }
+    // Relais et lumières.
+    for (final c in l.cablage.composants) {
+      final d = c.def;
+      if (d == null) continue;
+      if (d.categorie == 'relais') {
+        final voies = <int, Commande>{};
+        for (final b in d.broches) {
+          final mm = RegExp(r'^IN(\d+)$').firstMatch(b.id);
+          if (mm == null) continue;
+          final pin = gpioDeBroche(c.id, b.id);
+          if (pin != null) {
+            voies[int.parse(mm.group(1)!)] =
+                Commande(TypeSortie.relais, pin: pin, actifBas: c.params['actif_bas'] != false);
+          }
+        }
+        if (voies.isNotEmpty) m.relais[c.id] = voies;
+      }
+      if (c.type == 'led' || c.type == 'ampoule') {
+        final borne = Borne.composant(c.id, c.type == 'led' ? 'A' : 'B1');
+        final cm = commandeDuNet(borne);
+        if (cm != null) m.lumieres[c.id] = cm;
+      }
+    }
+  }
+}
+
+/// Déduit le matériel commandable du câblage. [carte] : id de la carte cible
+/// (null = n'importe laquelle).
+Materiel deduireMateriel(Layout l, DefResolver def, Topologie topo, {String? carte}) {
+  final res = Reseau(l.cablage, existe: existeBorne(l, def));
+  final ctx = _Ctx(l, def, topo, res, carte);
+  ctx.construire();
+  return ctx.m;
+}
