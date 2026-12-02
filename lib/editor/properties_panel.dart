@@ -552,6 +552,8 @@ class _Rail extends StatelessWidget {
       Row(children: [
         _BoutonIcone(Ic.retourner, 'Retourner (changer l\'extrémité accrochée)',
             () => c.retournerRail(r.id)),
+        _BoutonIcone(Ic.regle, 'Raccorder les altitudes aux voisins (rampe)',
+            () => c.raccorderAltitudes()),
         _BoutonIcone(Ic.dupliquer, 'Dupliquer (Ctrl+D)', c.dupliquerSelection),
         const Spacer(),
         _BoutonIcone(Ic.poubelle, 'Supprimer (Suppr)', c.supprimer, couleur: p.danger),
@@ -682,6 +684,8 @@ class _Groupe extends StatelessWidget {
       const SizedBox(height: 10),
       Row(children: [
         _BoutonIcone(Ic.retourner, 'Demi-tour (180°)', () => c.tournerSelection(180)),
+        _BoutonIcone(Ic.regle, 'Raccorder les altitudes aux voisins (rampe)',
+            () => c.raccorderAltitudes()),
         _BoutonIcone(Ic.dupliquer, 'Dupliquer (Ctrl+D)', c.dupliquerSelection),
         const Spacer(),
         _BoutonIcone(Ic.poubelle, 'Supprimer (Suppr)', c.supprimer, couleur: p.danger),

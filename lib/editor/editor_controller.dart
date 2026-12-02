@@ -1106,6 +1106,125 @@ class EditorController extends ChangeNotifier {
     });
   }
 
+  /// V2 : applique une modification annulable (éditeurs de câblage, blocs…).
+  void appliquer(void Function() modification, {String? fusion}) =>
+      _commit(modification, fusion: fusion);
+
+  /// V2 : raccorde en altitude les rails sélectionnés à leurs voisins non
+  /// sélectionnés. Une chaîne simple de rails (droits / courbes) entre deux
+  /// voisins d'altitudes différentes devient une rampe régulière (altitude
+  /// interpolée selon la longueur) ; sinon chaque extrémité raccordée prend
+  /// l'altitude du voisin (le rail est décalé d'autant s'il n'a qu'un côté
+  /// raccordé). Retourne le nombre de rails modifiés.
+  int raccorderAltitudes() {
+    final ids = selection.toList();
+    if (ids.isEmpty) return 0;
+    final sel = {for (final i in ids) i};
+    var modifies = 0;
+
+    double? zVoisin(RailInstance r, int conn) {
+      final part = topo.partenaire[cleConn(r.id, conn)];
+      if (part == null || sel.contains(part.rail)) return null;
+      final v = rail(part.rail);
+      return v == null ? null : altitudeConnecteur(layout, v, part.conn);
+    }
+
+    // Tentative « chaîne simple ».
+    final simples = <RailInstance>[];
+    for (final i in ids) {
+      final r = rail(i);
+      if (r == null) continue;
+      final d = def(r.defId);
+      if (d.connecteurs.length == 2 && d.chemins.length == 1 && d.chemins.first.vers >= 0) {
+        simples.add(r);
+      }
+    }
+    if (simples.length == ids.length && simples.length >= 1) {
+      // Ordonner : extrémité de départ = rail dont un connecteur n'est pas
+      // relié à un autre rail sélectionné.
+      String? voisinSel(RailInstance r, int conn) {
+        final part = topo.partenaire[cleConn(r.id, conn)];
+        return part != null && sel.contains(part.rail) ? part.rail : null;
+      }
+
+      RailInstance? debut;
+      for (final r in simples) {
+        final ch = def(r.defId).chemins.first;
+        if (voisinSel(r, ch.de) == null || voisinSel(r, ch.vers) == null) {
+          debut = r;
+          break;
+        }
+      }
+      if (debut != null) {
+        final ordre = <(RailInstance, int, int)>[]; // rail, connecteur d'entrée, de sortie
+        var cur = debut;
+        var entree = def(cur.defId).chemins.first.de;
+        if (voisinSel(cur, entree) != null) entree = def(cur.defId).chemins.first.vers;
+        final vus = <String>{};
+        while (vus.add(cur.id)) {
+          final ch = def(cur.defId).chemins.first;
+          final sortie = entree == ch.de ? ch.vers : ch.de;
+          ordre.add((cur, entree, sortie));
+          final part = topo.partenaire[cleConn(cur.id, sortie)];
+          if (part == null || !sel.contains(part.rail)) break;
+          final suivant = rail(part.rail);
+          if (suivant == null || vus.contains(suivant.id)) break;
+          cur = suivant;
+          entree = part.conn;
+        }
+        if (ordre.length == ids.length) {
+          final z0 = zVoisin(ordre.first.$1, ordre.first.$2);
+          final z1 = zVoisin(ordre.last.$1, ordre.last.$3);
+          final za = z0 ?? z1, zb = z1 ?? z0;
+          if (za == null || zb == null) return 0;
+          var total = 0.0;
+          for (final o in ordre) {
+            total += def(o.$1.defId).chemins.first.geom.length;
+          }
+          _commit(() {
+            var cum = 0.0;
+            for (final o in ordre) {
+              final l = def(o.$1.defId).chemins.first.geom.length;
+              final f0 = total <= 0 ? 0.0 : cum / total;
+              cum += l;
+              final f1 = total <= 0 ? 1.0 : cum / total;
+              o.$1.altitudes[o.$2] = za + (zb - za) * f0;
+              o.$1.altitudes[o.$3] = za + (zb - za) * f1;
+              modifies++;
+            }
+          });
+          return modifies;
+        }
+      }
+    }
+
+    // Cas général : chaque extrémité raccordée prend l'altitude du voisin.
+    _commit(() {
+      for (final i in ids) {
+        final r = rail(i);
+        if (r == null) continue;
+        final d = def(r.defId);
+        final cibles = <int, double>{};
+        for (final cn in d.connecteurs) {
+          final z = zVoisin(r, cn.id);
+          if (z != null) cibles[cn.id] = z;
+        }
+        if (cibles.isEmpty) continue;
+        if (cibles.length == 1) {
+          final e = cibles.entries.first;
+          final delta = e.value - altitudeConnecteur(layout, r, e.key);
+          for (final cn in d.connecteurs) {
+            r.altitudes[cn.id] = altitudeConnecteur(layout, r, cn.id) + delta;
+          }
+        } else {
+          cibles.forEach((k, z) => r.altitudes[k] = z);
+        }
+        modifies++;
+      }
+    });
+    return modifies;
+  }
+
   /// Plaque tournante : rotation indexée d'un cran (+1 / -1).
   void tournerPlaque(String id, int sens) {
     final r = rail(id);
