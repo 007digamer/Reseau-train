@@ -1,10 +1,8 @@
 // V2 — Validation du câblage : compatibilité des types de broches, courts-
 // circuits évidents, broches requises non reliées, matériel non commandable.
 import '../model/cablage.dart';
-import '../model/composants.dart';
 import '../model/electrique.dart';
 import '../model/layout.dart';
-import '../model/track_def.dart';
 import 'reseau_electrique.dart';
 import 'topology.dart';
 

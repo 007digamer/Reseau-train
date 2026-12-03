@@ -9,6 +9,7 @@ import '../editor/catalogue_panel.dart';
 import '../editor/dialogs.dart';
 import '../editor/layout_painter.dart';
 import '../model/catalogue.dart';
+import '../model/electrique.dart';
 import '../model/track_def.dart';
 import '../services/storage.dart';
 import '../theme/icones.dart';
@@ -576,6 +577,151 @@ class _CatalogueEditorScreenState extends State<CatalogueEditorScreen> {
     ]);
   }
 
+  // ---------------------------------------------------------- V2 : points électriques
+  List<Widget> _pointsElectriques(Map<String, dynamic> j) {
+    final p = Pal.of(context);
+    final liste = j['electrique'];
+    final pts = liste is List ? liste.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList() : null;
+    void ecrire(List<Map<String, dynamic>> l) => _modifier((x) => x['electrique'] = l);
+    return [
+      const SizedBox(height: 14),
+      Text('Points de connexion électriques', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.texte)),
+      const SizedBox(height: 2),
+      Text(
+          'Où brancher les fils (rails, bobines, signal de détecteur…). Position dans le repère de la '
+          'pièce (mm). « Approx. » = non mesuré ; modifiable plus tard.',
+          style: TextStyle(fontSize: 12, color: p.texteFaible)),
+      const SizedBox(height: 6),
+      if (pts == null) ...[
+        Text('Points par défaut (placement approximatif) utilisés.', style: TextStyle(fontSize: 12, color: p.texteDoux)),
+        const SizedBox(height: 4),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton(
+            onPressed: () {
+              try {
+                final d = TrackDef.fromJson(Map<String, dynamic>.from(j));
+                ecrire([for (final e in d.pointsElectriques) e.toJson()]);
+              } catch (e) {
+                _message('Points par défaut impossibles : $e');
+              }
+            },
+            child: const Text('Personnaliser les points'),
+          ),
+        ),
+      ] else ...[
+        for (var i = 0; i < pts.length; i++)
+          Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              border: Border.all(color: p.bordure),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Expanded(
+                  child: TextFormField(
+                    key: ValueKey('$_selId|$_revision|pe$i|nom'),
+                    initialValue: '${pts[i]['nom'] ?? pts[i]['id']}',
+                    style: const TextStyle(fontSize: 13),
+                    decoration: decoChamp(context, label: 'Nom (id : ${pts[i]['id']})'),
+                    onChanged: (v) {
+                      pts[i]['nom'] = v;
+                      ecrire(pts);
+                    },
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Supprimer ce point',
+                  onPressed: () {
+                    pts.removeAt(i);
+                    ecrire(pts);
+                    setState(() => _revision++);
+                  },
+                  icon: IconeFine(Ic.poubelle, taille: 16, couleur: p.danger),
+                ),
+              ]),
+              const SizedBox(height: 6),
+              _choix('Rôle', '${pts[i]['role'] ?? 'autre'}', [
+                for (final e in kRolesElectriques.entries) (e.key, e.value),
+              ], (v) {
+                if (v == null) return;
+                pts[i]['role'] = v;
+                if (v != 'moteur_pos') pts[i].remove('etat');
+                ecrire(pts);
+              }),
+              const SizedBox(height: 6),
+              Wrap(spacing: 10, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                NumField(
+                    key: ValueKey('$_selId|$_revision|pe$i|x'),
+                    label: 'x',
+                    suffixe: 'mm',
+                    value: (pts[i]['x'] as num?)?.toDouble() ?? 0,
+                    largeur: 90,
+                    onChanged: (v) {
+                      pts[i]['x'] = v ?? 0;
+                      ecrire(pts);
+                    }),
+                NumField(
+                    key: ValueKey('$_selId|$_revision|pe$i|y'),
+                    label: 'y',
+                    suffixe: 'mm',
+                    value: (pts[i]['y'] as num?)?.toDouble() ?? 0,
+                    largeur: 90,
+                    onChanged: (v) {
+                      pts[i]['y'] = v ?? 0;
+                      ecrire(pts);
+                    }),
+                if (pts[i]['role'] == 'moteur_pos')
+                  NumField(
+                      key: ValueKey('$_selId|$_revision|pe$i|etat'),
+                      label: 'Position commandée',
+                      entier: true,
+                      value: (pts[i]['etat'] as num?)?.toDouble() ?? 0,
+                      largeur: 120,
+                      onChanged: (v) {
+                        pts[i]['etat'] = (v ?? 0).round();
+                        ecrire(pts);
+                      }),
+                FilterChip(
+                  label: const Text('approx.', style: TextStyle(fontSize: 12)),
+                  selected: pts[i]['approx'] != false,
+                  onSelected: (v) {
+                    pts[i]['approx'] = v;
+                    ecrire(pts);
+                  },
+                ),
+              ]),
+            ]),
+          ),
+        Row(children: [
+          OutlinedButton.icon(
+            onPressed: () {
+              var n = 1;
+              while (pts.any((e) => e['id'] == 'p$n')) {
+                n++;
+              }
+              pts.add({'id': 'p$n', 'role': 'autre', 'nom': 'Point $n', 'x': 0, 'y': 0, 'approx': true});
+              ecrire(pts);
+              setState(() => _revision++);
+            },
+            icon: const IconeFine(Ic.plus, taille: 16),
+            label: const Text('Ajouter un point'),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            onPressed: () {
+              _modifier((x) => x.remove('electrique'));
+              setState(() => _revision++);
+            },
+            child: const Text('Revenir aux points par défaut'),
+          ),
+        ]),
+      ],
+    ];
+  }
+
   Widget _rubrique(String t) => Padding(
         padding: const EdgeInsets.only(top: 22, bottom: 10),
         child: Text(t.toUpperCase(),
@@ -708,6 +854,7 @@ class _CatalogueEditorScreenState extends State<CatalogueEditorScreen> {
         title: const Text('Rail d\'alimentation (raccordement)'),
         onChanged: (v) => _modifier((x) => v == true ? x['alimentation'] = true : x.remove('alimentation')),
       ),
+      ..._pointsElectriques(j),
       _rubrique('Fiabilité'),
       CheckboxListTile(
         contentPadding: EdgeInsets.zero,

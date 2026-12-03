@@ -183,7 +183,7 @@ class _ProjetScreenState extends State<ProjetScreen> {
                 simulation
                     ? SimulationView(c: c, onQuitter: () => _changerOnglet(0))
                     : const SizedBox.shrink(),
-                const InfosView(),
+                InfosView(c: c),
               ]),
             ),
           ]),

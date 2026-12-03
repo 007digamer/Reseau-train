@@ -10,7 +10,6 @@
 // compris à travers une coupure simple (une seule file coupée : l'autre file,
 // commune, continue de conduire et reste affichée avec son signe).
 import '../model/layout.dart';
-import '../model/track_def.dart';
 import 'topology.dart';
 
 /// Identité d'une file : composante géométrique + bit de parité.

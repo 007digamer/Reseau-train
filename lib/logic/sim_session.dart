@@ -9,7 +9,6 @@ import '../editor/editor_controller.dart';
 import '../model/programme.dart';
 import '../model/trains.dart';
 import 'sim_engine.dart';
-import 'topology.dart';
 import 'trains_estimation.dart';
 
 class SimSession extends ChangeNotifier {

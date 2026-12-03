@@ -406,7 +406,7 @@ class _BlocsViewState extends State<BlocsView> {
     );
   }
 
-  Widget _slotW(List<Bloc> liste, int index, {bool visible = true}) {
+  Widget _slotW(List<Bloc> liste, int index) {
     final p = Pal.of(context);
     final actif = _slot != null && _slot!.egal(_Slot(liste, index));
     return DragTarget<_Charge>(

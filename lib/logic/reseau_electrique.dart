@@ -4,10 +4,8 @@
 // Arduino le commandent. Sert à la validation, à la simulation et à
 // l'export de code Arduino.
 import '../model/cablage.dart';
-import '../model/composants.dart';
 import '../model/electrique.dart';
 import '../model/layout.dart';
-import '../model/track_def.dart';
 import 'topology.dart';
 
 /// Broche physique d'une carte (numéro Arduino / GPIO).

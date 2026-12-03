@@ -12,7 +12,6 @@ import '../editor/dialogs.dart';
 import '../editor/editor_controller.dart';
 import '../editor/layout_painter.dart' show cheminsDe;
 import '../logic/cablage_validation.dart';
-import '../logic/reseau_electrique.dart';
 import '../model/cablage.dart';
 import '../model/composants.dart';
 import '../model/electrique.dart';
@@ -20,7 +19,6 @@ import '../model/geometry.dart';
 import '../model/layout.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
-import '../widgets/num_field.dart';
 
 class _BorneVue {
   final Borne borne;
@@ -91,11 +89,9 @@ class _CablageViewState extends State<CablageView> {
   }
 
   Offset _versMonde(Offset e) => (e - _pan) / _echelle;
-  Offset _versEcran(Offset m) => m * _echelle + _pan;
 
   // ------------------------------------------------------------ bornes
   List<_BorneVue> _bornes() {
-    final p = Pal.of(context);
     final res = <_BorneVue>[];
     for (final k in c.layout.cablage.composants) {
       final d = k.def;

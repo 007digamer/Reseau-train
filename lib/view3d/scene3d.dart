@@ -11,8 +11,6 @@ import 'package:flutter/material.dart';
 import '../logic/topology.dart';
 import '../model/geometry.dart';
 import '../model/layout.dart';
-import '../model/track_def.dart';
-import '../model/trains.dart';
 
 /// Maillage : triangles (x, y, z monde ; z = altitude × exagération).
 class Maillage {
