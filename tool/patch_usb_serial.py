@@ -17,6 +17,8 @@ gradle = os.path.join(racine, 'android', 'build.gradle')
 manifest = os.path.join(racine, 'android', 'src', 'main', 'AndroidManifest.xml')
 s = open(gradle, encoding='utf-8').read()
 s = s.replace('jcenter()', 'mavenCentral()')
+s = re.sub(r'compileSdkVersion\s+\d+', 'compileSdkVersion 36', s)
+s = re.sub(r'minSdkVersion\s+\d+', 'minSdkVersion 21', s)
 i = s.find('buildscript')
 if i >= 0:
     j = s.find('{', i)
