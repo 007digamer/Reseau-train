@@ -12,7 +12,6 @@ dependencies:
   path_provider: ^2.1.4
   file_picker: ^10.1.0
   usb_serial: ^0.5.2
-  flutter_libserialport: ^0.4.0
 
 dev_dependencies:
   flutter_test:

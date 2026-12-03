@@ -1,11 +1,10 @@
-// V2 — Transport série USB : Android (usb_serial) et ordinateur
-// (flutter_libserialport : Windows, Linux, macOS).
+// V2 — Transport série USB : Android (usb_serial) et Windows (PowerShell,
+// sans plugin natif).
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter_libserialport/flutter_libserialport.dart';
 import 'package:usb_serial/usb_serial.dart';
 
 import 'nfc.dart';
@@ -56,42 +55,56 @@ class _TransportAndroid implements TransportSerie {
   }
 }
 
+/// Windows : lecture du port COM via PowerShell / .NET (System.IO.Ports),
+/// sans plugin natif. Les lignes reçues sont relayées sur la sortie standard.
 class _TransportBureau implements TransportSerie {
-  SerialPort? _port;
-  SerialPortReader? _lecteur;
-  StreamSubscription<Uint8List>? _abo;
+  Process? _proc;
+  StreamSubscription<String>? _abo;
   final _ctl = StreamController<String>.broadcast();
 
   @override
   Future<List<PortSerie>> lister() async {
-    final noms = SerialPort.availablePorts;
-    final res = <PortSerie>[];
-    for (final n in noms) {
-      final p = SerialPort(n);
-      final desc = p.description ?? p.productName ?? '';
-      p.dispose();
-      res.add(PortSerie(n, desc.isEmpty ? n : '$n — $desc'));
-    }
-    return res;
+    if (!Platform.isWindows) return [];
+    final r = await Process.run('powershell', [
+      '-NoProfile',
+      '-Command',
+      r"[System.IO.Ports.SerialPort]::GetPortNames() | Sort-Object"
+    ]);
+    return [
+      for (final l in const LineSplitter().convert('${r.stdout}'))
+        if (RegExp(r'^COM\d+$').hasMatch(l.trim())) PortSerie(l.trim(), l.trim()),
+    ];
   }
 
   @override
   Future<void> ouvrir(PortSerie p, int baud) async {
     await fermer();
-    final port = SerialPort(p.id);
-    if (!port.openRead()) {
-      final e = SerialPort.lastError;
-      port.dispose();
-      throw 'Ouverture impossible : ${e?.message ?? p.id}';
-    }
-    port.config = SerialPortConfig()
-      ..baudRate = baud
-      ..bits = 8
-      ..parity = SerialPortParity.none
-      ..stopBits = 1;
-    _port = port;
-    _lecteur = SerialPortReader(port);
-    _abo = _lecteur!.stream.listen((d) => _ctl.add(utf8.decode(d, allowMalformed: true)));
+    if (!Platform.isWindows) throw 'Port série : Windows et Android uniquement';
+    if (!RegExp(r'^COM\d+$').hasMatch(p.id)) throw 'Nom de port invalide';
+    final script = "\$p = New-Object System.IO.Ports.SerialPort '${p.id}',$baud,'None',8,'one'; "
+        "\$p.DtrEnable = \$true; \$p.NewLine = \"`n\"; \$p.Open(); "
+        "[Console]::Out.WriteLine('@@OPEN'); [Console]::Out.Flush(); "
+        "while (\$true) { \$l = \$p.ReadLine(); [Console]::Out.WriteLine(\$l); [Console]::Out.Flush() }";
+    final proc = await Process.start('powershell', ['-NoProfile', '-Command', script]);
+    _proc = proc;
+    final ouvert = Completer<void>();
+    final err = StringBuffer();
+    proc.stderr.transform(utf8.decoder).listen(err.write);
+    proc.exitCode.then((_) {
+      if (!ouvert.isCompleted) {
+        ouvert.completeError('Ouverture impossible : ${err.toString().trim().split('\n').first}');
+      }
+    });
+    _abo = proc.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((l) {
+      if (l.trim() == '@@OPEN') {
+        if (!ouvert.isCompleted) ouvert.complete();
+      } else {
+        _ctl.add('$l\n');
+      }
+    });
+    await ouvert.future.timeout(const Duration(seconds: 8), onTimeout: () {
+      throw 'Ouverture du port trop longue';
+    });
   }
 
   @override
@@ -101,10 +114,7 @@ class _TransportBureau implements TransportSerie {
   Future<void> fermer() async {
     await _abo?.cancel();
     _abo = null;
-    _lecteur?.close();
-    _lecteur = null;
-    _port?.close();
-    _port?.dispose();
-    _port = null;
+    _proc?.kill();
+    _proc = null;
   }
 }
