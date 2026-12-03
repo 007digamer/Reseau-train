@@ -1,4 +1,4 @@
-# Réseaux — conception de réseaux Jouef HO (V1.2)
+# Réseaux — conception de réseaux Jouef HO (V2)
 
 Flutter 3 (Dart 3) · Android 11+ (Galaxy Tab S5e, paysage) et Windows.
 
@@ -36,7 +36,10 @@ Flutter 3 (Dart 3) · Android 11+ (Galaxy Tab S5e, paysage) et Windows.
 - **Vue** : outil « déplacer la vue » ou 2 doigts ; PC : molette = zoom, clic droit/milieu glissé = déplacer.
 - **Clavier** : Ctrl+Z / Ctrl+Y, Suppr, R / Maj+R (±15°), [ ] (±1°), flèches (±1 mm, Maj ±10 mm), Ctrl+A, Ctrl+D, Échap.
 - **Coupures / alimentations** : outils ciseaux et éclair, toucher une jonction ou un rail ; glisser un marqueur pour le déplacer.
-- **Simulation** : plein écran sans barre ; sortie par le rond en haut à gauche, Échap ou retour. **Infos** : fiche train par tag NFC (à venir).
+- **Simulation** : plein écran ; colonne d'icônes à gauche : quitter (ou Échap), **plan 2D**, **3D**, **câblage**, **programmes par blocs**.
+- **Courant (+ / −)** : bouton « ± » de la barre d'outils Conception. Chaque alimentation a une **polarité** (rail gauche + ou droit +, vu dans le sens du chemin). Rail + en rouge, rail − en bleu. Avec une **coupure simple** (une seule file coupée, choix gauche/droite dans le panneau), la file commune qui continue reste colorée avec son signe.
+- **Rampes** : sélectionner un ou plusieurs rails (chaîne) puis « Raccorder les altitudes aux voisins » : l'altitude est reprise du voisin, et une chaîne entre deux voisins d'altitudes différentes devient une rampe régulière.
+- **Infos** : configurateur NFC (PN532 sur Arduino, USB série), tags ↔ trains.
 - Sauvegarde automatique (2 s) ; menu ⋮ : export/import JSON, support, niveaux, interfaces, liste des pièces, éditeur du catalogue, thème clair/sombre.
 
 ## Corriger les cotes du catalogue
@@ -58,3 +61,11 @@ Forme libre (pièce spéciale, TJD…) : remplacer `gabarit` par `chemins` :
   "etats": [[0], [1, 2]], "noms_etats": ["droit", "dévié"] }
 ```
 Repère local : x vers la droite, y vers le bas, cap en degrés (horaire). Les extrémités qui coïncident (±0,5 mm) deviennent un même connecteur.
+
+## V2 : 3D, câblage, programmes, NFC
+- **3D** (Simulation > cube) : 1 doigt / souris = orbite (bouton « main » : déplacer), 2 doigts ou molette = zoom / déplacement, `×n` = exagération verticale (pentes), flèches = recentrer. Ponts (piles), tunnels (translucides), talus sous les voies en altitude.
+- **Câblage** (Simulation > fil) : + ajoute un composant (Arduino Mega/Uno, ESP32, L298N, relais 1/2/4 voies, LED, ampoule, alim 12 V, composant personnalisé). Toucher une broche puis une autre = fil. Toucher un rail = liste de ses points électriques (bobines d'aiguillage, signal de détecteur, entrées de plaque…) ; toucher un marqueur d'alimentation = rail gauche / droit. Glisser l'en-tête d'un composant pour le déplacer. Triangle ⚠ = vérification (courts-circuits, 12 V sur E/S, broches requises non reliées, matériel non commandable).
+- **Catalogue > Électrique > Points de connexion** : positions (mm, repère de la pièce), rôle, « approx. » ; par défaut un placement approximatif est utilisé.
+- **Programmes** (Simulation > blocs) : palette par catégories ; toucher un emplacement « + » puis un bloc, ou maintenir un bloc pour le glisser. Toucher un paramètre pour le modifier ; toucher le libellé d'un bloc pour le sélectionner (dupliquer / supprimer). « Exécuter » simule (tension des sections, aiguillages, détecteurs à toucher pour simuler un train) ; « Code Arduino » exporte un `.ino` non bloquant (protothreads).
+- **Trains (aperçu)** : un train simplifié suit les détecteurs franchis ; sa vitesse est estimée entre deux déclenchements (distance mesurée sur la voie). Rendu en 3D (bloc coloré) ; modèle prêt pour un affichage plus riche.
+- **NFC** : voir `Infos`. Croquis de test PN532 (I2C, bibliothèque Adafruit PN532) fourni dans l'appli ; l'appli lit les lignes `UID:xxxxxxxx` sur le port série (Android : OTG + câble USB ; Windows : port COM).

@@ -1,4 +1,4 @@
-# Réseaux — dossier de conception (V1.2)
+# Réseaux — dossier de conception (V2)
 
 V1.2 : multi-sélection, positionnement précis, propriétés des rails posés, éditeur du catalogue (fichier utilisateur séparé), catalogue étendu (voie Jouef/Hornby actuelle, plaque tournante, rail de contact), Infos = fiche train NFC (à venir), Simulation plein écran, nouveau thème clair/sombre centralisé dans `lib/theme/theme.dart`. Format JSON `version_format: "1.2"`, migration automatique des fichiers V1 (`lib/model/migration.dart`).
 
@@ -87,3 +87,12 @@ Emplacement = {rail, connecteur}     ├─ alimentations[] {id A1, interface, s
 3. Onglet Infos : lecture d'un tag NFC → fiche du train (la liste des pièces est passée dans le menu ⋮).
 4. Simulation : parcours du `graphe` (arêtes actives selon l'état des aiguillages), trains virtuels, protocole série (USB) / UDP (Wi-Fi) vers Uno/Mega/ESP32 : commande `SECTION id PWM sens`, `AIG id position`.
 5. Rails détecteurs (`capteurs`), puis rendu 3D de la simulation à partir des altitudes.
+
+## 7. V2 (format 2.0)
+Ajouts au JSON (migration automatique 1.2 → 2.0, ancien contenu intact) : `cablage {composants, fils}`, `programmes [{id, nom, carte, scripts[{blocs}]}]`, `trains`, `tags_nfc`, `Alimentation.polarite` (`g`/`d`), `Coupure.file` (`gauche`/`droite`, coupure simple), `RailInstance.params`, catalogue `electrique` (points de connexion).
+- **Courant** (`logic/courant.dart`) : identité géométrique des files par parité de connecteurs ; graphe (segment, file) coupé aux coupures (double : deux files ; simple : la file choisie) ; chaque alimentation impose + / − ; conflits signalés.
+- **Câblage** : bornes = broche de composant / point électrique de rail / borne g|d d'alimentation. `reseau_electrique.dart` déduit le matériel (sections → canal L298N, bobines → relais / pont en H / E/S, détecteurs → entrées, plaques → moteur). `cablage_validation.dart` : matrice de compatibilité des types de broches, courts-circuits directs et par nœud, broches requises.
+- **Simulation** (`sim_engine.dart`) : scripts = coroutines (générateurs Dart) reprises à chaque pas ; mêmes sémantiques que le code généré (script déclenché non relancé tant qu'il tourne). `arduino_codegen.dart` : protothreads (switch/`__LINE__`), détecteurs INPUT_PULLUP actifs bas, front montant / descendant, L298N (EN = vitesse, IN1/IN2 = sens), relais actif bas par défaut.
+- **3D** (`view3d/`) : maillage de triangles projeté en perspective, tri des triangles, un `drawVertices` ; aucune dépendance.
+- **NFC** : PN532 sur Arduino, protocole texte `OK:` / `ERR:` / `UID:`. `usb_serial` (Android), `flutter_libserialport` (ordinateur).
+- **Limites connues** : pas de pilotage temps réel de l'Arduino depuis l'appli (exports seulement) ; trains = aperçu ; plaque tournante commandée en durée (pas de capteur de position) ; boucles de retournement signalées comme court-circuit si non isolées.
