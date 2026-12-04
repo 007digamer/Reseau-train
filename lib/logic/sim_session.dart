@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../editor/editor_controller.dart';
 import '../model/programme.dart';
 import '../model/trains.dart';
+import '../view3d/projection.dart';
 import 'sim_engine.dart';
 import 'trains_estimation.dart';
 
@@ -18,6 +19,10 @@ class SimSession extends ChangeNotifier {
   SimEngine? moteur;
   Programme? programme;
   double vitesse = 1; // facteur de temps
+
+  /// Vue 3D : conservée quand on bascule 2D / 3D ou plein écran.
+  final Camera3D camera3d = Camera3D();
+  double exagerationZ = 1;
   Timer? _minuterie;
   DateTime _dernier = DateTime.now();
   final Map<String, EstimateurTrain> estimateurs = {};
