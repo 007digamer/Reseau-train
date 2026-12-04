@@ -1069,12 +1069,16 @@ class _CablageViewState extends State<CablageView> {
         if (k.def?.estCarte ?? false) _note(p, 'Carte cible des programmes (export Arduino).'),
         const SizedBox(height: 8),
         Row(children: [
-          OutlinedButton.icon(
-            onPressed: () => _pivoter(k.id),
-            icon: const IconeFine(Ic.tournerD, taille: 18),
-            label: const Text('Pivoter 90°'),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: () => _pivoter(k.id),
+                icon: const IconeFine(Ic.tournerD, taille: 18),
+                label: const Text('Pivoter 90°', overflow: TextOverflow.ellipsis),
+              ),
+            ),
           ),
-          const Spacer(),
           IconButton(
               tooltip: 'Supprimer le composant et ses fils',
               onPressed: () => _supprimerComposant(k.id),

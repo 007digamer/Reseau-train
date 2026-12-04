@@ -34,6 +34,7 @@ double aimanterValeur(double v, [Iterable<double> reperes = const []]) {
 }
 
 bool _horizontal(Offset d) => d.dx.abs() >= d.dy.abs();
+double _produit(Offset a, Offset b) => a.dx * b.dx + a.dy * b.dy;
 bool _aligne(Offset a, Offset b) => (a.dx - b.dx).abs() < _eps || (a.dy - b.dy).abs() < _eps;
 
 /// Polyligne orthogonale de a vers b, passant par les [points].
@@ -70,7 +71,12 @@ List<Offset> _auto(BoutFil a, BoutFil b) {
       }
     } else {
       final horizontalDabord = ha ?? (hb == null ? true : !hb);
-      milieu.add(horizontalDabord ? Offset(sb.dx, sa.dy) : Offset(sa.dx, sb.dy));
+      final h = Offset(sb.dx, sa.dy), v = Offset(sa.dx, sb.dy);
+      // Le coin qui ne fait revenir sur aucune des deux sorties.
+      bool bon(Offset c) =>
+          (da == null || _produit(c - sa, da) >= -_eps) && (db == null || _produit(c - sb, db) >= -_eps);
+      final choix = horizontalDabord ? [h, v] : [v, h];
+      milieu.add(choix.firstWhere(bon, orElse: () => choix.first));
     }
   }
   return [a.p, sa, ...milieu, sb, b.p];
@@ -96,16 +102,24 @@ List<Offset> _parPoints(BoutFil a, BoutFil b, List<Offset> points) {
   for (var i = 1; i < etapes.length; i++) {
     final p = res.last, q = etapes[i];
     if (!_aligne(p, q)) {
-      var hd = horizontal;
-      if (i == etapes.length - 1 && b.dir != null) {
-        hd = !_horizontal(b.dir!); // arriver dans l'axe de la broche
-      } else if (res.length > 1) {
-        // Ne pas revenir sur ses pas.
+      final arrivee = i == etapes.length - 1 ? b.dir : null;
+      var hd = arrivee == null ? horizontal : !_horizontal(arrivee); // arriver dans l'axe
+      var retour = false;
+      if (res.length > 1) {
         final avant = p - res[res.length - 2];
         final suite = hd ? Offset(q.dx - p.dx, 0) : Offset(0, q.dy - p.dy);
-        if (avant.dx * suite.dx + avant.dy * suite.dy < -_eps) hd = !hd;
+        retour = _produit(avant, suite) < -_eps;
       }
-      res.add(hd ? Offset(q.dx, p.dy) : Offset(p.dx, q.dy));
+      if (retour && arrivee != null) {
+        // Ne pas revenir sur ses pas : on rejoint la broche par sa sortie.
+        final s = q + arrivee * kSortieBroche;
+        res.addAll(_horizontal(arrivee)
+            ? [Offset(s.dx, p.dy), Offset(s.dx, q.dy)]
+            : [Offset(p.dx, s.dy), Offset(q.dx, s.dy)]);
+      } else {
+        if (retour) hd = !hd;
+        res.add(hd ? Offset(q.dx, p.dy) : Offset(p.dx, q.dy));
+      }
     }
     final d = q - res.last;
     if (d.distance > _eps) horizontal = _horizontal(d);
@@ -115,7 +129,9 @@ List<Offset> _parPoints(BoutFil a, BoutFil b, List<Offset> points) {
 }
 
 /// Retire les points confondus et les points au milieu d'une ligne droite.
-List<Offset> simplifier(List<Offset> pts) {
+/// [retours] : retire aussi les allers-retours (sinon ils sont conservés pour
+/// que le fil passe bien par les coudes posés).
+List<Offset> simplifier(List<Offset> pts, {bool retours = false}) {
   final res = <Offset>[];
   for (final p in pts) {
     if (res.isNotEmpty && (res.last - p).distance < _eps) continue;
@@ -124,6 +140,7 @@ List<Offset> simplifier(List<Offset> pts) {
       final colX = (a.dx - b.dx).abs() < _eps && (b.dx - p.dx).abs() < _eps;
       final colY = (a.dy - b.dy).abs() < _eps && (b.dy - p.dy).abs() < _eps;
       if (!colX && !colY) break;
+      if (!retours && _produit(b - a, p - b) < 0) break;
       res.removeLast();
     }
     if (res.isNotEmpty && (res.last - p).distance < _eps) continue;
@@ -188,7 +205,7 @@ List<Offset> deplacerSegment(List<Offset> trace, int index, Offset delta) {
 
 /// Nettoie les coudes après un déplacement de segment.
 List<Offset> nettoyerCoudes(BoutFil a, BoutFil b, List<Offset> points) {
-  final t = simplifier([a.p, ...points, b.p]);
+  final t = simplifier([a.p, ...points, b.p], retours: true);
   return t.length <= 2 ? <Offset>[] : t.sublist(1, t.length - 1);
 }
 

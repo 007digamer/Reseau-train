@@ -47,8 +47,8 @@ void main() {
       expect(segmentProche(t, p).$2, lessThan(0.01));
     }
     final auto = tracerFil(a, b);
-    final (pts, k) = insererCoude(a, b, [], const Offset(105, 50));
-    expect(pts[k], const Offset(105, 50));
+    final (pts, k) = insererCoude(a, b, [], const Offset(98, 50));
+    expect(pts[k], const Offset(98, 50));
     expect(tracerFil(a, b, pts), auto);
   });
 
