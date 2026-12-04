@@ -9,15 +9,20 @@ import '../logic/sim_session.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
 import '../view3d/vue3d.dart';
+import 'panneau_pilotage.dart';
 
 enum ModeSimulation { plan, vue3d, cablage, blocs }
 
-/// Onglet Simulation, plein écran : colonne d'icônes à gauche (quitter, plan
-/// 2D, 3D, câblage, programmes), contenu plein écran à droite. Échap ou retour
-/// pour quitter. Le moteur de programmes (blocs) tourne dans [SimSession].
+/// Onglet Simulation. Par défaut en plein écran (plan ou 3D seuls, trois
+/// boutons flottants : 2D/3D, quitter le plein écran, pilotage). Hors plein
+/// écran : colonne d'icônes à gauche (câblage et programmes compris).
+/// Le moteur de programmes et les commandes vivent dans [SimSession].
 class SimulationView extends StatefulWidget {
-  const SimulationView({super.key, required this.c, required this.onQuitter});
+  const SimulationView(
+      {super.key, required this.c, required this.plein, required this.onPlein, required this.onQuitter});
   final EditorController c;
+  final bool plein;
+  final ValueChanged<bool> onPlein;
   final VoidCallback onQuitter;
 
   @override
@@ -28,6 +33,7 @@ class _SimulationViewState extends State<SimulationView> {
   final FocusNode _focus = FocusNode(debugLabel: 'simulation');
   late final SimSession _session = SimSession(widget.c);
   ModeSimulation _mode = ModeSimulation.plan;
+  bool _panneau = false;
 
   @override
   void initState() {
@@ -36,6 +42,30 @@ class _SimulationViewState extends State<SimulationView> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _focus.requestFocus();
     });
+    _cadrerPlan();
+  }
+
+  @override
+  void didUpdateWidget(SimulationView old) {
+    super.didUpdateWidget(old);
+    if (old.plein != widget.plein) {
+      if (widget.plein && (_mode == ModeSimulation.cablage || _mode == ModeSimulation.blocs)) {
+        _mode = ModeSimulation.plan;
+      }
+      _cadrerPlan();
+    }
+  }
+
+  /// Le plan 2D montre tout le réseau quand la zone de dessin change.
+  void _cadrerPlan() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _mode == ModeSimulation.plan) widget.c.ajusterVue();
+    });
+  }
+
+  void _choisir(ModeSimulation m) {
+    setState(() => _mode = m);
+    _cadrerPlan();
   }
 
   @override
@@ -67,13 +97,34 @@ class _SimulationViewState extends State<SimulationView> {
     );
   }
 
+  Widget _flottant(Pal p, Key cle, Ic i, String aide, VoidCallback onTap, {bool actif = false}) => Tooltip(
+        message: aide,
+        child: Material(
+          key: cle,
+          color: actif ? p.accentDoux : p.surface.withAlpha(0xD0),
+          shape: CircleBorder(side: BorderSide(color: actif ? p.accent : p.bordureForte)),
+          elevation: 3,
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: SizedBox(
+              width: 52,
+              height: 52,
+              child: Center(child: IconeFine(i, taille: 24, couleur: actif ? p.accent : p.texte)),
+            ),
+          ),
+        ),
+      );
+
   Widget _contenu() {
     final c = widget.c;
     switch (_mode) {
       case ModeSimulation.plan:
-        return EditorCanvas(c: c, lectureSeule: true);
+        return ListenableBuilder(
+            listenable: _session,
+            builder: (context, _) => EditorCanvas(c: c, lectureSeule: true));
       case ModeSimulation.vue3d:
-        return Vue3D(c: c, session: _session);
+        return Vue3D(c: c, session: _session, epuree: widget.plein);
       case ModeSimulation.cablage:
         return CablageView(c: c);
       case ModeSimulation.blocs:
@@ -81,44 +132,85 @@ class _SimulationViewState extends State<SimulationView> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final p = Pal.of(context);
-    return CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.escape): widget.onQuitter},
-      child: Focus(
-        focusNode: _focus,
-        child: Row(children: [
-          Container(
-            width: 54,
-            color: p.fond,
-            padding: const EdgeInsets.only(top: 10),
+  Widget _zone() => Stack(children: [
+        Positioned.fill(child: ClipRect(child: _contenu())),
+        if (_panneau)
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            child: PanneauPilotage(session: _session, onFermer: () => setState(() => _panneau = false)),
+          ),
+      ]);
+
+  Widget _pleinEcran(Pal p) {
+    final en3d = _mode == ModeSimulation.vue3d;
+    return Stack(children: [
+      Positioned.fill(child: _zone()),
+      Positioned(
+        left: _panneau ? kLargeurPanneau + 12 : 12,
+        top: 12,
+        child: _flottant(p, const ValueKey('flottant-pilotage'), _panneau ? Ic.chevronG : Ic.options,
+            'Pilotage des appareils', () => setState(() => _panneau = !_panneau),
+            actif: _panneau),
+      ),
+      Positioned(
+        right: 12,
+        top: 12,
+        child: Column(children: [
+          _flottant(p, const ValueKey('flottant-vue'), en3d ? Ic.plan2d : Ic.cube,
+              en3d ? 'Passer en 2D' : 'Passer en 3D',
+              () => _choisir(en3d ? ModeSimulation.plan : ModeSimulation.vue3d)),
+          const SizedBox(height: 10),
+          _flottant(p, const ValueKey('flottant-quitter'), Ic.reduire, 'Quitter le plein écran',
+              () => widget.onPlein(false)),
+        ]),
+      ),
+    ]);
+  }
+
+  Widget _fenetre(Pal p) => Row(children: [
+        Container(
+          width: 54,
+          color: p.fond,
+          padding: const EdgeInsets.only(top: 10),
+          child: SingleChildScrollView(
             child: Column(children: [
-              _bouton(p, Ic.reduire, 'Quitter la simulation (Échap)', widget.onQuitter),
+              _bouton(p, Ic.ajuster, 'Plein écran', () => widget.onPlein(true)),
               const SizedBox(height: 8),
-              _bouton(p, Ic.plan2d, 'Plan (vue de dessus)', () => setState(() => _mode = ModeSimulation.plan),
+              _bouton(p, Ic.plan2d, 'Plan (vue de dessus)', () => _choisir(ModeSimulation.plan),
                   actif: _mode == ModeSimulation.plan),
-              _bouton(p, Ic.cube, 'Vue 3D (altitudes, ponts, tunnels)',
-                  () => setState(() => _mode = ModeSimulation.vue3d),
+              _bouton(p, Ic.cube, 'Vue 3D (altitudes, ponts, tunnels)', () => _choisir(ModeSimulation.vue3d),
                   actif: _mode == ModeSimulation.vue3d),
-              _bouton(p, Ic.fil, 'Câblage (vue de dessus)', () => setState(() => _mode = ModeSimulation.cablage),
+              _bouton(p, Ic.fil, 'Câblage (vue de dessus)', () => _choisir(ModeSimulation.cablage),
                   actif: _mode == ModeSimulation.cablage),
-              _bouton(p, Ic.blocs, 'Programmes par blocs', () => setState(() => _mode = ModeSimulation.blocs),
+              _bouton(p, Ic.blocs, 'Programmes par blocs', () => _choisir(ModeSimulation.blocs),
                   actif: _mode == ModeSimulation.blocs),
-              const Spacer(),
+              const SizedBox(height: 8),
+              _bouton(p, Ic.options, 'Pilotage des appareils', () => setState(() => _panneau = !_panneau),
+                  actif: _panneau),
               ListenableBuilder(
                 listenable: _session,
                 builder: (context, _) => _session.actif
                     ? _bouton(p, Ic.arret, 'Arrêter le programme', _session.arreter, couleur: p.danger)
                     : const SizedBox.shrink(),
               ),
-              const SizedBox(height: 4),
             ]),
           ),
-          VerticalDivider(width: 1, color: p.bordure),
-          Expanded(child: ClipRect(child: _contenu())),
-        ]),
-      ),
+        ),
+        VerticalDivider(width: 1, color: p.bordure),
+        Expanded(child: _zone()),
+      ]);
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Pal.of(context);
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () =>
+            widget.plein ? widget.onPlein(false) : widget.onQuitter(),
+      },
+      child: Focus(focusNode: _focus, child: widget.plein ? _pleinEcran(p) : _fenetre(p)),
     );
   }
 }

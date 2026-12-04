@@ -14,6 +14,8 @@ import 'package:reseau_jouef/model/cablage.dart';
 import 'package:reseau_jouef/model/catalogue.dart';
 import 'package:reseau_jouef/model/layout.dart';
 import 'package:reseau_jouef/model/programme.dart';
+import 'package:reseau_jouef/screens/simulation_view.dart';
+import 'package:reseau_jouef/view3d/vue3d.dart';
 import 'package:reseau_jouef/theme/theme.dart';
 
 EditorController controleur(Layout l) => EditorController(
@@ -109,6 +111,43 @@ void main() {
     final liste = find.byKey(const ValueKey('palette-blocs'));
     expect(liste, findsOneWidget);
     expect(find.descendant(of: liste, matching: find.byType(Tooltip)), findsNWidgets(kBlocs.length));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('simulation plein écran : trois boutons, 2D/3D, panneau de pilotage', (t) async {
+    final c = controleur(Layout.nouveau('t', 't'));
+    var plein = true;
+    await afficher(
+        t,
+        StatefulBuilder(
+            builder: (context, maj) => SimulationView(
+                c: c, plein: plein, onPlein: (v) => maj(() => plein = v), onQuitter: () {})));
+    const cles = ['flottant-pilotage', 'flottant-vue', 'flottant-quitter'];
+    for (final k in cles) {
+      expect(find.byKey(ValueKey(k)), findsOneWidget);
+    }
+    expect(find.byType(IconButton), findsNothing);
+
+    await t.tap(find.byKey(const ValueKey('flottant-vue')));
+    await t.pumpAndSettle();
+    expect(find.byType(Vue3D), findsOneWidget);
+    expect(find.byTooltip('Recentrer'), findsNothing);
+    // Les gestes orbitent toujours.
+    await t.dragFrom(const Offset(600, 400), const Offset(150, 0));
+    await t.pumpAndSettle();
+
+    await t.tap(find.byKey(const ValueKey('flottant-pilotage')));
+    await t.pumpAndSettle();
+    expect(find.text('TOUT ARRÊTER'), findsOneWidget);
+    await t.tap(find.byTooltip('Replier'));
+    await t.pumpAndSettle();
+    expect(find.text('TOUT ARRÊTER'), findsNothing);
+
+    await t.tap(find.byKey(const ValueKey('flottant-quitter')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('flottant-quitter')), findsNothing);
+    expect(find.byTooltip('Plein écran'), findsOneWidget);
+    expect(find.byType(Vue3D), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 }

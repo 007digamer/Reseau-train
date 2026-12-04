@@ -19,10 +19,12 @@ jobs:
           cache: true
       - run: flutter create --platforms=android,windows --org fr.antoine --project-name reseau_jouef .
       - run: flutter pub get
+      - run: dart run tool/nommer_app.dart
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test
       - run: python3 tool/patch_usb_serial.py
       - run: flutter build apk --release
+      - run: grep -q 'android.permission.INTERNET' android/app/src/main/AndroidManifest.xml
       - uses: actions/upload-artifact@v4
         with:
           name: reseau_jouef-android-apk
@@ -38,8 +40,42 @@ jobs:
           cache: true
       - run: flutter create --platforms=android,windows --org fr.antoine --project-name reseau_jouef .
       - run: flutter pub get
+      - run: dart run tool/nommer_app.dart
       - run: flutter build windows --release
       - uses: actions/upload-artifact@v4
         with:
           name: reseau_jouef-windows
           path: build/windows/x64/runner/Release
+
+  croquis:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter create --platforms=android --org fr.antoine --project-name reseau_jouef .
+      - run: flutter pub get
+      - run: flutter test test/firmware_test.dart
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Installer les cartes et bibliothèques
+        run: |
+          ESP=https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index --additional-urls $ESP
+          arduino-cli core install arduino:avr
+          arduino-cli core install esp32:esp32 --additional-urls $ESP
+          arduino-cli lib install "Adafruit PN532" "Adafruit BusIO"
+      - name: Compiler les croquis générés
+        run: |
+          set -e
+          for d in build/croquis/*/; do
+            n=$(basename "$d")
+            case "$n" in
+              mega_*) carte=arduino:avr:mega ;;
+              uno_*) carte=arduino:avr:uno ;;
+              esp32_*) carte=esp32:esp32:esp32 ;;
+            esac
+            echo "== $n ($carte)"
+            arduino-cli compile --fqbn "$carte" "$d"
+          done

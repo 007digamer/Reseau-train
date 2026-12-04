@@ -129,6 +129,7 @@ class _EditorCanvasState extends State<EditorCanvas> {
           ? GestureDetector(
               key: _cle,
               behavior: HitTestBehavior.opaque,
+              onDoubleTap: c.ajusterVue,
               onScaleStart: (d) {
                 if (!_panSouris) _vueDebut(d);
               },

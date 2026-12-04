@@ -1,0 +1,201 @@
+// Pilotage : protocole, croquis générés (écrits dans build/croquis pour être
+// compilés par la CI), liaison et session de commande.
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reseau_jouef/editor/editor_controller.dart';
+import 'package:reseau_jouef/logic/arduino_codegen.dart';
+import 'package:reseau_jouef/logic/firmware.dart';
+import 'package:reseau_jouef/logic/protocole.dart';
+import 'package:reseau_jouef/logic/sim_session.dart';
+import 'package:reseau_jouef/logic/topology.dart';
+import 'package:reseau_jouef/model/cablage.dart';
+import 'package:reseau_jouef/model/catalogue.dart';
+import 'package:reseau_jouef/model/layout.dart';
+import 'package:reseau_jouef/model/programme.dart';
+import 'package:reseau_jouef/model/track_def.dart';
+import 'package:reseau_jouef/services/liaison.dart';
+import 'package:reseau_jouef/services/nfc.dart';
+
+final aig = TrackDef.fromJson(
+    {'id': 'a', 'gabarit': 'aiguillage', 'longueur': 222, 'rayon': 600, 'angle': 15, 'cote': 'gauche'});
+final droit = TrackDef.fromJson({'id': 'd', 'gabarit': 'droit', 'longueur': 300});
+TrackDef resoudre(String id) => id == 'a' ? aig : (id == 'd' ? droit : TrackDef.inconnu(id));
+
+Borne c(String k, String p) => Borne.composant(k, p);
+
+/// Un aiguillage sur relais en 16 V alternatif, une section sur L298N, une
+/// lampe, un relais libre et trois boutons. [pins] adapte les broches à la carte.
+Layout plan(String carte, Map<String, String> pins) {
+  final l = Layout(id: 't', nom: 't');
+  l.rails
+    ..add(RailInstance(id: 'R1', defId: 'a'))
+    ..add(RailInstance(id: 'R2', defId: 'd', x: 1000));
+  l.alimentations.add(Alimentation('A1', const Emplacement.surRail('R2', 0, 150)));
+  l.cablage.composants.addAll([
+    ComposantInstance(id: 'M', type: carte, nom: 'Carte'),
+    ComposantInstance(id: 'K', type: 'relais_4', nom: 'Relais'),
+    ComposantInstance(id: 'P', type: 'l298n', nom: 'Pont'),
+    ComposantInstance(id: 'AC', type: 'alim_16vac', nom: 'AC'),
+    ComposantInstance(id: 'L', type: 'led', nom: 'Feu'),
+    ComposantInstance(id: 'B1', type: 'bouton', nom: 'B1', params: {'cible': 'aig:R1', 'etat': 1}),
+    ComposantInstance(id: 'B2', type: 'bouton', nom: 'B2', params: {'cible': 'lum:L'}),
+    ComposantInstance(id: 'B3', type: 'bouton', nom: 'B3', params: {'cible': 'rel:K/3'}),
+  ]);
+  final pts = aig.pointsElectriques;
+  final commun = pts.firstWhere((p) => p.role == 'moteur_commun').id;
+  final bobines = pts.where((p) => p.role == 'moteur_pos').map((p) => p.id).toList();
+  final gnd = c('M', 'GND');
+  var n = 0;
+  void f(Borne a, Borne b) => l.cablage.fils.add(Fil('W${++n}', a, b));
+  f(c('AC', 'AC1'), c('K', 'COM1'));
+  f(c('AC', 'AC1'), c('K', 'COM2'));
+  f(c('K', 'NO1'), Borne.rail('R1', bobines[0]));
+  f(c('K', 'NO2'), Borne.rail('R1', bobines[1]));
+  f(c('AC', 'AC2'), Borne.rail('R1', commun));
+  f(c('M', pins['in1']!), c('K', 'IN1'));
+  f(c('M', pins['in2']!), c('K', 'IN2'));
+  f(c('M', pins['in3']!), c('K', 'IN3'));
+  f(c('M', pins['a']!), c('P', 'IN1'));
+  f(c('M', pins['b']!), c('P', 'IN2'));
+  f(c('M', pins['en']!), c('P', 'ENA'));
+  f(c('P', 'OUT1'), const Borne.alimentation('A1', 'g'));
+  f(c('P', 'OUT2'), const Borne.alimentation('A1', 'd'));
+  f(c('M', pins['led']!), c('L', 'A'));
+  f(gnd, c('L', 'K'));
+  for (final (i, b) in ['B1', 'B2', 'B3'].indexed) {
+    f(c('M', pins['btn$i']!), c(b, 'A'));
+    f(gnd, c(b, 'B'));
+  }
+  return l;
+}
+
+const brochesAvr = {
+  'in1': 'D4', 'in2': 'D5', 'in3': 'D6', 'a': 'D7', 'b': 'D8', 'en': 'D9', 'led': 'D10',
+  'btn0': 'D11', 'btn1': 'D12', 'btn2': 'D13'
+};
+const brochesEsp = {
+  'in1': 'D16', 'in2': 'D17', 'in3': 'D18', 'a': 'D19', 'b': 'D23', 'en': 'D25', 'led': 'D26',
+  'btn0': 'D27', 'btn1': 'D32', 'btn2': 'D33'
+};
+
+void ecrire(String nom, String code) {
+  final d = Directory('build/croquis/$nom')..createSync(recursive: true);
+  File('${d.path}/$nom.ino').writeAsStringSync(code);
+}
+
+class FauxTransport implements TransportSerie {
+  final envoye = <String>[];
+  final ctl = StreamController<String>.broadcast(sync: true);
+  @override
+  Future<List<PortSerie>> lister() async => const [PortSerie('0', 'Carte test')];
+  @override
+  Future<void> ouvrir(PortSerie p, int baud) async {}
+  @override
+  Stream<String> get texte => ctl.stream;
+  @override
+  Future<void> ecrire(String t) async => envoye.add(t.trim());
+  @override
+  Future<void> fermer() async {}
+}
+
+void main() {
+  test('protocole : commandes et messages', () {
+    expect(cmdSection('S1', 140, false), 'SEC S1 100 R');
+    expect(cmdRelais('K1', 2, true), 'REL K1 2 1');
+    final a = lireMessage('ETAT AIG R5 1');
+    expect((a.type, a.id, a.valeur), (TypeMessage.aiguillage, 'R5', 1));
+    final r = lireMessage('ETAT REL K1 2 0');
+    expect((r.type, r.voie, r.valeur), (TypeMessage.relais, 2, 0));
+    expect(lireMessage('UID:04:a2:b3:c4').id, '04A2B3C4');
+    expect(lireMessage('LIBRE').type, TypeMessage.libre);
+    expect(lireMessage('PRET Reseaux 3').type, TypeMessage.pret);
+    expect(lireMessage('ETAT AIG x').type, TypeMessage.autre);
+  });
+
+  test('croquis de pilotage pour Mega, Uno et ESP32', () {
+    for (final (carte, nom, pins) in [
+      ('arduino_mega', 'mega', brochesAvr),
+      ('arduino_uno', 'uno', brochesAvr),
+      ('esp32', 'esp32', brochesEsp),
+    ]) {
+      final l = plan(carte, pins);
+      final topo = calculerTopologie(l, resoudre);
+      for (final nfc in [false, true]) {
+        final r = genererFirmware(l, resoudre, topo, nfc: nfc);
+        expect(r.code, contains('const int NB_AIG = 1;'), reason: r.code);
+        expect(r.code, contains('const int NB_SEC = 1;'));
+        expect(r.code, contains('const int NB_BTN = 3;'));
+        expect(r.code, contains('demanderAiguillage(0, 1);'));
+        expect(r.code, contains('CHIEN_DE_GARDE_MS = 3000'));
+        expect(r.code.contains('WiFi.softAP'), carte == 'esp32');
+        expect(r.code.contains('Adafruit_PN532'), nfc);
+        // Les voies d'aiguillage ne sont pas des relais libres.
+        expect(r.code, contains('ID_REL[] = {"K/3"}'));
+        ecrire('${nom}_pilotage${nfc ? '_nfc' : ''}', r.code);
+      }
+      // Réseau sans câblage : le croquis doit rester compilable.
+      final vide = Layout(id: 'v', nom: 'v')
+        ..cablage.composants.add(ComposantInstance(id: 'M', type: carte, nom: 'Carte'));
+      ecrire('${nom}_vide', genererFirmware(vide, resoudre, calculerTopologie(vide, resoudre)).code);
+    }
+    ecrire('mega_testnfc', croquisNfc());
+  });
+
+  test('export d\'un programme par blocs (compilé par la CI)', () {
+    final l = plan('arduino_mega', brochesAvr);
+    final topo = calculerTopologie(l, resoudre);
+    final p = Programme(id: 'P1', nom: 'Essai', scripts: [
+      Script(blocs: [
+        Bloc.nouveau('demarrage'),
+        Bloc.nouveau('aiguillage')..p['aig'] = 'R1',
+        Bloc.nouveau('lumiere')..p['lum'] = 'L',
+        Bloc.nouveau('section_tension')..p['section'] = topo.sectionParAlim['A1'],
+      ])
+    ]);
+    ecrire('mega_programme', genererArduino(l, resoudre, topo, p).code);
+  });
+
+  test('liaison et session : commandes envoyées, boutons physiques reçus', () async {
+    final faux = FauxTransport();
+    final liaison = Liaison(fabrique: (_) => faux, periode: const Duration(hours: 1));
+    final l = plan('arduino_mega', brochesAvr);
+    l.definitionsSecours
+      ..['a'] = aig.json
+      ..['d'] = droit.json;
+    final ctl = EditorController(
+        catalogue: Catalogue.construire(File('assets/catalogue/catalogue.json').readAsStringSync(), null),
+        layout: l);
+    final s = SimSession(ctl, liaison: liaison);
+
+    expect(liaison.envoyer('X'), isFalse);
+    await liaison.connecter();
+    faux.ctl.add('PRET Reseaux 3\n');
+    expect(liaison.prete, isTrue);
+    expect(faux.envoye, contains('STOP'));
+    expect(faux.envoye.any((x) => x.startsWith('AIG')), isFalse, reason: 'pas d\'impulsion à la connexion');
+
+    s.commanderAiguillage('R1', 1);
+    s.commanderSection('S1', pct: 40, avant: false);
+    s.commanderLumiere('L', true);
+    await Future<void>.delayed(Duration.zero);
+    expect(faux.envoye, containsAll(['AIG R1 1', 'SEC S1 40 R', 'LUM L 1']));
+    expect(ctl.rail('R1')!.etat, 1);
+
+    final avant = faux.envoye.length;
+    faux.ctl.add('ETAT AIG R1 0\nETAT LUM L 0\n');
+    await Future<void>.delayed(Duration.zero);
+    expect(ctl.rail('R1')!.etat, 0);
+    expect(s.lumiere('L'), isFalse);
+    expect(faux.envoye.length, avant, reason: 'les états reçus ne sont pas renvoyés');
+
+    s.toutArreter();
+    expect(faux.envoye.last, 'STOP');
+    expect(s.section('S1').pct, 0);
+
+    s.dispose();
+    await liaison.deconnecter();
+    expect(liaison.prete, isFalse);
+  });
+}

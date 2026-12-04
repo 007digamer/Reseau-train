@@ -26,6 +26,12 @@ void main() {
   // Android : libellé sous l'icône.
   remplacer('android/app/src/main/AndroidManifest.xml',
       RegExp(r'android:label="[^"]*"'), 'android:label="$nom"');
+  // Android : accès réseau (liaison Wi-Fi avec l'ESP32).
+  final manifeste = File('android/app/src/main/AndroidManifest.xml');
+  if (manifeste.existsSync() && !manifeste.readAsStringSync().contains('android.permission.INTERNET')) {
+    remplacer(manifeste.path, RegExp(r'<application'),
+        '<uses-permission android:name="android.permission.INTERNET"/>\n    <application');
+  }
   // Windows : titre de la fenêtre (échappement é pour le source C++).
   remplacer('windows/runner/main.cpp', RegExp(r'L"reseau_jouef"'), r'L"Réseaux"');
   // Windows : description du fichier .exe.

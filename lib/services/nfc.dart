@@ -48,6 +48,7 @@ abstract class TransportSerie {
   Future<List<PortSerie>> lister();
   Future<void> ouvrir(PortSerie p, int baud);
   Stream<String> get texte;
+  Future<void> ecrire(String texte);
   Future<void> fermer();
 }
 

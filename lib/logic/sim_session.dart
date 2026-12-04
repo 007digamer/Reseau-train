@@ -1,6 +1,6 @@
-// V2 — Session de simulation partagée par les vues (plan, 3D, câblage,
-// blocs) : moteur de programme, horloge, état des sections / détecteurs et
-// estimation des trains (aperçu).
+// Session de simulation partagée par les vues (plan, 3D, câblage, blocs) :
+// moteur de programme, commandes manuelles (aiguillages, traction, lampes,
+// relais, plaques), recopie vers la carte réelle et estimation des trains.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -8,13 +8,22 @@ import 'package:flutter/material.dart';
 import '../editor/editor_controller.dart';
 import '../model/programme.dart';
 import '../model/trains.dart';
+import '../services/liaison.dart';
 import '../view3d/projection.dart';
+import 'protocole.dart';
+import 'reseau_electrique.dart';
 import 'sim_engine.dart';
 import 'trains_estimation.dart';
 
 class SimSession extends ChangeNotifier {
-  SimSession(this.c);
+  SimSession(this.c, {Liaison? liaison}) : liaison = liaison ?? Liaison.instance {
+    this.liaison.addListener(_surLiaison);
+    _abo = this.liaison.messages.listen(_surMessage);
+    _etaitPrete = this.liaison.prete;
+  }
+
   final EditorController c;
+  final Liaison liaison;
 
   SimEngine? moteur;
   Programme? programme;
@@ -27,25 +36,127 @@ class SimSession extends ChangeNotifier {
   DateTime _dernier = DateTime.now();
   final Map<String, EstimateurTrain> estimateurs = {};
 
+  StreamSubscription<MessageCarte>? _abo;
+  bool _etaitPrete = false;
+
+  // Commandes manuelles (hors programme).
+  final Map<String, TensionSection> _sections = {};
+  final Map<String, bool> _lumieres = {};
+  final Map<String, bool> _relais = {}; // « K1/2 »
+
+  // Dernier état du moteur déjà recopié vers le plan et la carte.
+  final Map<String, int> _vuAig = {}, _vuPlq = {};
+  final Map<String, String> _vuSec = {};
+  final Map<String, bool> _vuLum = {}, _vuRel = {};
+
   bool get actif => moteur != null;
 
+  // ------------------------------------------------------------ états
+  int etatRail(String id) => moteur?.aiguillages[id] ?? moteur?.plaques[id] ?? c.rail(id)?.etat ?? 0;
+
+  TensionSection section(String id) =>
+      (moteur?.sections ?? _sections).putIfAbsent(id, () => TensionSection(0, true));
+
+  bool lumiere(String comp) => (moteur?.lumieres ?? _lumieres)[comp] ?? false;
+  bool relais(String comp, int voie) => (moteur?.relais ?? _relais)['$comp/$voie'] ?? false;
+
+  // ------------------------------------------------------------ commandes
+  void commanderAiguillage(String rail, int etat) {
+    moteur?.aiguillages[rail] = etat;
+    _vuAig[rail] = etat;
+    c.reglerEtatRail(rail, etat);
+    liaison.envoyer(cmdAiguillage(rail, etat));
+    notifyListeners();
+  }
+
+  void commanderPlaque(String rail, int voie) {
+    moteur?.plaques[rail] = voie;
+    _vuPlq[rail] = voie;
+    c.reglerEtatRail(rail, voie);
+    liaison.envoyer(cmdPlaque(rail, voie));
+    notifyListeners();
+  }
+
+  void commanderSection(String id, {double? pct, bool? avant}) {
+    final s = section(id);
+    if (pct != null) s.pct = pct.clamp(0, 100).toDouble();
+    if (avant != null) s.avant = avant;
+    _vuSec[id] = '${s.pct.round()}/${s.avant}';
+    liaison.envoyer(cmdSection(id, s.pct.round(), s.avant));
+    notifyListeners();
+  }
+
+  void commanderLumiere(String comp, bool on) {
+    (moteur?.lumieres ?? _lumieres)[comp] = on;
+    _lumieres[comp] = on;
+    _vuLum[comp] = on;
+    liaison.envoyer(cmdLumiere(comp, on));
+    notifyListeners();
+  }
+
+  void commanderRelais(String comp, int voie, bool on) {
+    final cle = '$comp/$voie';
+    (moteur?.relais ?? _relais)[cle] = on;
+    _relais[cle] = on;
+    _vuRel[cle] = on;
+    liaison.envoyer(cmdRelais(comp, voie, on));
+    notifyListeners();
+  }
+
+  /// Arrêt d'urgence : programme stoppé, traction coupée partout.
+  void toutArreter() {
+    _minuterie?.cancel();
+    _minuterie = null;
+    moteur = null;
+    for (final s in _sections.values) {
+      s.pct = 0;
+    }
+    _vuSec.clear();
+    liaison.envoyer('STOP');
+    notifyListeners();
+  }
+
+  // ------------------------------------------------------------ programme
   void demarrer(Programme p) {
     arreter();
     programme = p;
     final m = SimEngine(c.layout, c.def, c.topo, p);
+    // Le programme part de l'état courant.
+    m.lumieres.addAll(_lumieres);
+    m.relais.addAll(_relais);
+    _vuAig
+      ..clear()
+      ..addAll(m.aiguillages);
+    _vuPlq
+      ..clear()
+      ..addAll(m.plaques);
+    _vuLum
+      ..clear()
+      ..addAll(m.lumieres);
+    _vuRel
+      ..clear()
+      ..addAll(m.relais);
+    _vuSec.clear();
     moteur = m;
     estimateurs.clear();
     m.ecouteurs.add(_surDetecteur);
     m.demarrer();
+    _synchroniser();
     _dernier = DateTime.now();
     _minuterie = Timer.periodic(const Duration(milliseconds: 50), (_) => _tic());
     notifyListeners();
   }
 
   void arreter() {
+    if (moteur == null) return;
     _minuterie?.cancel();
     _minuterie = null;
+    _lumieres.addAll(moteur!.lumieres);
+    _relais.addAll(moteur!.relais);
     moteur = null;
+    // Arrêter un programme coupe la traction.
+    _sections.clear();
+    liaison.envoyer('STOP');
     notifyListeners();
   }
 
@@ -56,12 +167,94 @@ class SimSession extends ChangeNotifier {
     final dt = now.difference(_dernier).inMicroseconds / 1e6 * vitesse;
     _dernier = now;
     m.avancer(dt);
+    _synchroniser();
+    notifyListeners();
+  }
+
+  /// Recopie les changements décidés par le programme vers le plan et la carte.
+  void _synchroniser() {
+    final m = moteur;
+    if (m == null) return;
+    m.aiguillages.forEach((k, v) {
+      if (_vuAig[k] == v) return;
+      _vuAig[k] = v;
+      c.reglerEtatRail(k, v);
+      liaison.envoyer(cmdAiguillage(k, v));
+    });
+    m.plaques.forEach((k, v) {
+      if (_vuPlq[k] == v) return;
+      _vuPlq[k] = v;
+      c.reglerEtatRail(k, v);
+      liaison.envoyer(cmdPlaque(k, v));
+    });
+    m.sections.forEach((k, v) {
+      final s = '${v.pct.round()}/${v.avant}';
+      if (_vuSec[k] == s || (_vuSec[k] == null && v.pct == 0)) return;
+      _vuSec[k] = s;
+      liaison.envoyer(cmdSection(k, v.pct.round(), v.avant));
+    });
+    m.lumieres.forEach((k, v) {
+      if (_vuLum[k] == v) return;
+      _vuLum[k] = v;
+      liaison.envoyer(cmdLumiere(k, v));
+    });
+    m.relais.forEach((k, v) {
+      if (_vuRel[k] == v) return;
+      _vuRel[k] = v;
+      final i = k.indexOf('/');
+      final voie = int.tryParse(k.substring(i + 1));
+      if (i > 0 && voie != null) liaison.envoyer(cmdRelais(k.substring(0, i), voie, v));
+    });
+  }
+
+  // ------------------------------------------------------------ carte
+  void _surLiaison() {
+    if (liaison.prete && !_etaitPrete) {
+      // La liaison vient d'envoyer STOP : traction à zéro ; on rétablit les
+      // lampes et relais (jamais d'impulsion d'aiguillage à la connexion).
+      for (final s in (moteur?.sections ?? _sections).values) {
+        s.pct = 0;
+      }
+      _vuSec.clear();
+      for (final e in (moteur?.lumieres ?? _lumieres).entries) {
+        if (e.value) liaison.envoyer(cmdLumiere(e.key, true));
+      }
+      for (final e in (moteur?.relais ?? _relais).entries) {
+        final i = e.key.indexOf('/');
+        final voie = int.tryParse(e.key.substring(i + 1));
+        if (e.value && i > 0 && voie != null) {
+          liaison.envoyer(cmdRelais(e.key.substring(0, i), voie, true));
+        }
+      }
+    }
+    _etaitPrete = liaison.prete;
+    notifyListeners();
+  }
+
+  /// États annoncés par la carte (boutons physiques) : jamais renvoyés.
+  void _surMessage(MessageCarte m) {
+    switch (m.type) {
+      case TypeMessage.aiguillage:
+        moteur?.aiguillages[m.id] = m.valeur;
+        _vuAig[m.id] = m.valeur;
+        c.reglerEtatRail(m.id, m.valeur);
+      case TypeMessage.lumiere:
+        moteur?.lumieres[m.id] = m.valeur != 0;
+        _lumieres[m.id] = _vuLum[m.id] = m.valeur != 0;
+      case TypeMessage.relais:
+        final k = '${m.id}/${m.voie}';
+        moteur?.relais[k] = m.valeur != 0;
+        _relais[k] = _vuRel[k] = m.valeur != 0;
+      default:
+        return;
+    }
     notifyListeners();
   }
 
   /// Bascule un détecteur à la main (test de programme).
   void basculerDetecteur(String rail) {
     moteur?.basculerDetecteur(rail);
+    _synchroniser();
     notifyListeners();
   }
 
@@ -80,22 +273,29 @@ class SimSession extends ChangeNotifier {
     }
   }
 
-  /// Couleur d'un segment de voie pour les vues : couleur de section ;
-  /// pendant la simulation, section sous tension plus vive, hors tension grisée.
+  /// Couleur d'un segment de voie pour les vues : couleur de section ; dès
+  /// que la traction est utilisée, section sous tension vive, hors tension grisée.
   Color couleurSegment(String ks) {
     final sid = c.topo.sectionParSegment[ks];
     final base = c.couleurSection(sid);
-    final neutre = const Color(0xFFB5AFA3);
-    final m = moteur;
-    if (m == null) return Color.lerp(neutre, base, 0.55)!;
-    final pct = (sid == null ? null : m.sections[sid]?.pct) ?? 0;
+    const neutre = Color(0xFFB5AFA3);
+    final sections = moteur?.sections ?? _sections;
+    if (moteur == null && !sections.values.any((s) => s.pct > 0)) return Color.lerp(neutre, base, 0.55)!;
+    final pct = (sid == null ? null : sections[sid]?.pct) ?? 0;
     if (pct <= 0) return Color.lerp(neutre, base, 0.2)!;
-    return Color.lerp(base, Colors.white, 0.0)!.withAlpha(255);
+    return base.withAlpha(255);
   }
 
   @override
   void dispose() {
+    // En quittant la simulation, on ne laisse pas rouler sans commande.
+    if (moteur != null || _sections.values.any((s) => s.pct > 0)) liaison.envoyer('STOP');
     _minuterie?.cancel();
+    _abo?.cancel();
+    liaison.removeListener(_surLiaison);
     super.dispose();
   }
 }
+
+/// Matériel commandable du plan courant.
+Materiel materielDe(EditorController c) => deduireMateriel(c.layout, c.def, c.topo);

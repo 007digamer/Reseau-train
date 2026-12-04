@@ -47,6 +47,9 @@ class _TransportAndroid implements TransportSerie {
   Stream<String> get texte => _ctl.stream;
 
   @override
+  Future<void> ecrire(String t) async => _port?.write(Uint8List.fromList(utf8.encode(t)));
+
+  @override
   Future<void> fermer() async {
     await _abo?.cancel();
     _abo = null;
@@ -55,8 +58,9 @@ class _TransportAndroid implements TransportSerie {
   }
 }
 
-/// Windows : lecture du port COM via PowerShell / .NET (System.IO.Ports),
-/// sans plugin natif. Les lignes reçues sont relayées sur la sortie standard.
+/// Windows : port COM via PowerShell / .NET (System.IO.Ports), sans plugin
+/// natif. Les lignes reçues sont relayées sur la sortie standard ; les lignes
+/// à envoyer arrivent sur l'entrée standard.
 class _TransportBureau implements TransportSerie {
   Process? _proc;
   StreamSubscription<String>? _abo;
@@ -84,7 +88,14 @@ class _TransportBureau implements TransportSerie {
     final script = "\$p = New-Object System.IO.Ports.SerialPort '${p.id}',$baud,'None',8,'one'; "
         "\$p.DtrEnable = \$true; \$p.NewLine = \"`n\"; \$p.Open(); "
         "[Console]::Out.WriteLine('@@OPEN'); [Console]::Out.Flush(); "
-        "while (\$true) { \$l = \$p.ReadLine(); [Console]::Out.WriteLine(\$l); [Console]::Out.Flush() }";
+        "\$r = New-Object System.IO.StreamReader([Console]::OpenStandardInput()); "
+        "\$t = \$r.ReadLineAsync(); \$b = ''; "
+        "while (\$true) { "
+        "if (\$t.IsCompleted) { if (\$t.Result -eq \$null) { break }; \$p.WriteLine(\$t.Result); \$t = \$r.ReadLineAsync() }; "
+        "\$b += \$p.ReadExisting(); "
+        "while ((\$i = \$b.IndexOf(\"`n\")) -ge 0) { [Console]::Out.WriteLine(\$b.Substring(0, \$i).TrimEnd(\"`r\")); \$b = \$b.Substring(\$i + 1) }; "
+        "[Console]::Out.Flush(); Start-Sleep -Milliseconds 20 }; "
+        "\$p.Close()";
     final proc = await Process.start('powershell', ['-NoProfile', '-Command', script]);
     _proc = proc;
     final ouvert = Completer<void>();
@@ -109,6 +120,12 @@ class _TransportBureau implements TransportSerie {
 
   @override
   Stream<String> get texte => _ctl.stream;
+
+  @override
+  Future<void> ecrire(String t) async {
+    _proc?.stdin.write(t);
+    await _proc?.stdin.flush();
+  }
 
   @override
   Future<void> fermer() async {

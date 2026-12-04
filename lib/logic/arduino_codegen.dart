@@ -17,6 +17,36 @@ String _id(String s) => s.replaceAll(RegExp(r'[^A-Za-z0-9_]'), '_');
 
 String _pin(PinCarte p) => p.broche.startsWith('A') ? p.broche : '${p.numero}';
 
+/// Nom d'une broche dans un croquis.
+String nomBrocheArduino(PinCarte p) => _pin(p);
+
+/// Niveau logique à écrire sur l'entrée d'un module relais.
+String niveauRelaisArduino(Sortie s, bool actif) => actif != s.actifBas ? 'HIGH' : 'LOW';
+
+/// Instructions C++ qui mettent une sortie à l'état « actif » ou « repos ».
+List<String> instructionsSortie(Sortie s, bool actif) {
+  switch (s.type) {
+    case TypeSortie.gpio:
+      return ['digitalWrite(${_pin(s.pin!)}, ${actif ? 'HIGH' : 'LOW'});'];
+    case TypeSortie.relais:
+      return ['digitalWrite(${_pin(s.pin!)}, ${niveauRelaisArduino(s, s.inverse ? !actif : actif)});'];
+    case TypeSortie.l298n:
+      if (s.pin == null || s.pin2 == null) return ['// sortie L298N non reliée'];
+      final h = s.sortieHaute;
+      return [
+        if (actif) ...[
+          'digitalWrite(${_pin(s.pin!)}, ${h ? 'HIGH' : 'LOW'});',
+          'digitalWrite(${_pin(s.pin2!)}, ${h ? 'LOW' : 'HIGH'});',
+          if (s.en != null) 'digitalWrite(${_pin(s.en!)}, HIGH);',
+        ] else ...[
+          'digitalWrite(${_pin(s.pin!)}, LOW);',
+          'digitalWrite(${_pin(s.pin2!)}, LOW);',
+          if (s.en != null) 'digitalWrite(${_pin(s.en!)}, LOW);',
+        ],
+      ];
+  }
+}
+
 String _num(double v) {
   final s = v.toStringAsFixed(3);
   return s.replaceFirst(RegExp(r'\.?0+$'), '');
@@ -67,36 +97,6 @@ class _Gen {
         return 'v_${_id('${c['var']}')} $op ${_num(c.nombre('val'))}';
     }
     return 'false';
-  }
-
-  String niveauRelais(Sortie s, bool actif) {
-    final haut = actif != s.actifBas;
-    return haut ? 'HIGH' : 'LOW';
-  }
-
-  /// Instructions C++ qui mettent une sortie à l'état « actif » ou « repos ».
-  List<String> ecrireSortie(Sortie s, bool actif) {
-    switch (s.type) {
-      case TypeSortie.gpio:
-        return ['digitalWrite(${_pin(s.pin!)}, ${actif ? 'HIGH' : 'LOW'});'];
-      case TypeSortie.relais:
-        final a = s.inverse ? !actif : actif;
-        return ['digitalWrite(${_pin(s.pin!)}, ${niveauRelais(s, a)});'];
-      case TypeSortie.l298n:
-        if (s.pin == null || s.pin2 == null) return ['// sortie L298N non reliée'];
-        final h = s.sortieHaute;
-        return [
-          if (actif) ...[
-            'digitalWrite(${_pin(s.pin!)}, ${h ? 'HIGH' : 'LOW'});',
-            'digitalWrite(${_pin(s.pin2!)}, ${h ? 'LOW' : 'HIGH'});',
-            if (s.en != null) 'digitalWrite(${_pin(s.en!)}, HIGH);',
-          ] else ...[
-            'digitalWrite(${_pin(s.pin!)}, LOW);',
-            'digitalWrite(${_pin(s.pin2!)}, LOW);',
-            if (s.en != null) 'digitalWrite(${_pin(s.en!)}, LOW);',
-          ],
-        ];
-    }
   }
 
   void emet(StringBuffer o, List<Bloc> blocs, int ind) {
@@ -160,7 +160,7 @@ class _Gen {
             warn.add('Relais $c voie $n non câblé (ignoré).');
             w('// relais $c voie $n non câblé');
           } else {
-            w('digitalWrite(${_pin(s.pin!)}, ${niveauRelais(s, b['etat'] == true)});');
+            w('digitalWrite(${_pin(s.pin!)}, ${niveauRelaisArduino(s, b['etat'] == true)});');
           }
         case 'lumiere':
           final c = '${b['lum']}';
@@ -169,7 +169,7 @@ class _Gen {
             warn.add('Lumière $c non câblée (ignorée).');
             w('// lumière $c non câblée');
           } else {
-            for (final x in ecrireSortie(s, b['etat'] == true)) {
+            for (final x in instructionsSortie(s, b['etat'] == true)) {
               w(x);
             }
           }
@@ -253,7 +253,7 @@ CodeArduino genererArduino(Layout l, DefResolver def, Topologie topo, Programme 
   }
 
   final o = StringBuffer();
-  o.writeln('// Généré par Réseaux V2 — programme « ${prog.nom} »');
+  o.writeln('// Généré par Réseaux V3 — programme « ${prog.nom} »');
   o.writeln('// Carte : ${carte?.nom ?? '(non définie)'} (${carte?.type ?? '?'})');
   o.writeln('// Les scripts sont des protothreads : aucun delay() bloquant.');
   for (final w in g.warn) {
@@ -330,7 +330,7 @@ typedef struct { uint16_t lc; uint32_t t; uint32_t d; } PT;
         final s = liste[e];
         if (s == null) continue;
         o.writeln('  if (e == $e) {');
-        for (final x in g.ecrireSortie(s, actif)) {
+        for (final x in instructionsSortie(s, actif)) {
           o.writeln('    $x');
         }
         o.writeln('  }');

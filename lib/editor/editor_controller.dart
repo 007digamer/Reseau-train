@@ -1110,6 +1110,15 @@ class EditorController extends ChangeNotifier {
   void appliquer(void Function() modification, {String? fusion}) =>
       _commit(modification, fusion: fusion);
 
+  /// Position d'un aiguillage ou d'une plaque manœuvré en simulation :
+  /// enregistrée avec le plan, sans étape d'annulation.
+  void reglerEtatRail(String id, int etat) {
+    final r = rail(id);
+    if (r == null || r.etat == etat) return;
+    r.etat = etat;
+    _apresModification();
+  }
+
   /// V2 : raccorde en altitude les rails sélectionnés à leurs voisins non
   /// sélectionnés. Une chaîne simple de rails (droits / courbes) entre deux
   /// voisins d'altitudes différentes devient une rampe régulière (altitude

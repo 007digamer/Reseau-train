@@ -7,6 +7,7 @@ import '../editor/dialogs.dart';
 import '../editor/editor_controller.dart';
 import '../model/catalogue.dart';
 import '../model/layout.dart';
+import '../services/plein_ecran.dart';
 import '../services/storage.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
@@ -30,10 +31,13 @@ class ProjetScreen extends StatefulWidget {
   State<ProjetScreen> createState() => _ProjetScreenState();
 }
 
-class _ProjetScreenState extends State<ProjetScreen> {
+class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver {
   late final EditorController c;
   Timer? _minuterie;
   int _onglet = 0; // 0 Conception · 1 Simulation · 2 Infos
+  bool _plein = true; // simulation en plein écran
+
+  bool get _immersif => _onglet == 1 && _plein;
 
   @override
   void initState() {
@@ -43,6 +47,18 @@ class _ProjetScreenState extends State<ProjetScreen> {
       _minuterie?.cancel();
       _minuterie = Timer(const Duration(seconds: 2), _sauver);
     };
+    WidgetsBinding.instance.addObserver(this);
+    // Les barres système réapparues (balayage, clavier) sont masquées à nouveau.
+    SystemChrome.setSystemUIChangeCallback((visibles) async {
+      if (!visibles) return;
+      await Future<void>.delayed(const Duration(seconds: 3));
+      if (mounted && _immersif) await reglerPleinEcran(true);
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _immersif) reglerPleinEcran(true);
   }
 
   Future<void> _sauver() async {
@@ -58,7 +74,9 @@ class _ProjetScreenState extends State<ProjetScreen> {
   @override
   void dispose() {
     if (_minuterie != null) _sauver();
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    WidgetsBinding.instance.removeObserver(this);
+    SystemChrome.setSystemUIChangeCallback(null);
+    reglerPleinEcran(false);
     c.dispose();
     super.dispose();
   }
@@ -70,10 +88,16 @@ class _ProjetScreenState extends State<ProjetScreen> {
 
   void _changerOnglet(int i) {
     if (i == _onglet) return;
-    // Simulation : plein écran (barres système masquées sur Android).
-    SystemChrome.setEnabledSystemUIMode(
-        i == 1 ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge);
-    setState(() => _onglet = i);
+    setState(() {
+      _onglet = i;
+      if (i == 1) _plein = true;
+    });
+    reglerPleinEcran(_immersif);
+  }
+
+  void _changerPlein(bool plein) {
+    setState(() => _plein = plein);
+    reglerPleinEcran(_immersif);
   }
 
   Future<void> _ouvrirEditeurCatalogue() async {
@@ -149,20 +173,26 @@ class _ProjetScreenState extends State<ProjetScreen> {
   Widget build(BuildContext context) {
     final p = Pal.of(context);
     final simulation = _onglet == 1;
+    final immersif = _immersif;
     return PopScope(
       canPop: !simulation,
       onPopInvokedWithResult: (fait, _) {
-        if (!fait && simulation) _changerOnglet(0);
+        if (fait || !simulation) return;
+        if (_plein) {
+          _changerPlein(false);
+        } else {
+          _changerOnglet(0);
+        }
       },
       child: Scaffold(
         backgroundColor: p.fond,
         body: SafeArea(
-          top: !simulation,
-          bottom: !simulation,
-          left: !simulation,
-          right: !simulation,
+          top: !immersif,
+          bottom: !immersif,
+          left: !immersif,
+          right: !immersif,
           child: Column(children: [
-            if (!simulation) ...[
+            if (!immersif) ...[
               _BarreHaut(
                 c: c,
                 onglet: _onglet,
@@ -176,12 +206,17 @@ class _ProjetScreenState extends State<ProjetScreen> {
               Divider(height: 1, color: p.bordure),
             ],
             Expanded(
+              key: const ValueKey('contenu'),
               child: IndexedStack(index: _onglet, children: [
                 ConceptionView(c: c, onEditeurCatalogue: _ouvrirEditeurCatalogue),
                 // La simulation n'est construite que lorsqu'elle est visible
                 // (elle partage la vue du contrôleur avec la conception).
                 simulation
-                    ? SimulationView(c: c, onQuitter: () => _changerOnglet(0))
+                    ? SimulationView(
+                        c: c,
+                        plein: _plein,
+                        onPlein: _changerPlein,
+                        onQuitter: () => _changerOnglet(0))
                     : const SizedBox.shrink(),
                 InfosView(c: c),
               ]),

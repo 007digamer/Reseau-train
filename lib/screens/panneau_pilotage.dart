@@ -1,0 +1,298 @@
+// Panneau repliable de la simulation : connexion à la carte et commande des
+// aiguillages, de la traction, des plaques, lampes, relais et programmes.
+import 'package:flutter/material.dart';
+
+import '../logic/firmware.dart';
+import '../logic/reseau_electrique.dart';
+import '../logic/sim_session.dart';
+import '../services/liaison.dart';
+import '../theme/icones.dart';
+import '../theme/theme.dart';
+import 'dialogue_firmware.dart';
+
+const double kLargeurPanneau = 330;
+
+class PanneauPilotage extends StatefulWidget {
+  const PanneauPilotage({super.key, required this.session, required this.onFermer});
+  final SimSession session;
+  final VoidCallback onFermer;
+
+  @override
+  State<PanneauPilotage> createState() => _PanneauPilotageState();
+}
+
+class _PanneauPilotageState extends State<PanneauPilotage> {
+  SimSession get s => widget.session;
+  Liaison get liaison => s.liaison;
+  late final TextEditingController _hote = TextEditingController(text: liaison.hote);
+  String? _prog;
+
+  @override
+  void initState() {
+    super.initState();
+    if (liaison.etat == EtatLiaison.coupee && liaison.mode == ModeLiaison.usb) {
+      liaison.actualiserPorts();
+    }
+  }
+
+  @override
+  void dispose() {
+    _hote.dispose();
+    super.dispose();
+  }
+
+  Widget _titre(Pal p, String t) => Padding(
+        padding: const EdgeInsets.only(top: 14, bottom: 6),
+        child: Text(t.toUpperCase(),
+            style: TextStyle(fontSize: 11, letterSpacing: 1, fontWeight: FontWeight.w700, color: p.texteFaible)),
+      );
+
+  Widget _nom(Pal p, String t, bool cable) => Row(children: [
+        Flexible(child: Text(t, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14))),
+        if (!cable) Text('  non câblé', style: TextStyle(fontSize: 11, color: p.texteFaible)),
+      ]);
+
+  Widget _choix(List<String> noms, int actuel, ValueChanged<int> onChoix) => Wrap(spacing: 6, runSpacing: 6, children: [
+        for (var i = 0; i < noms.length; i++)
+          ChoiceChip(label: Text(noms[i]), selected: i == actuel, onSelected: (_) => onChoix(i)),
+      ]);
+
+  Widget _connexion(Pal p) {
+    final coupee = liaison.etat == EtatLiaison.coupee;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: liaison.prete ? p.succes : (coupee ? p.texteFaible : p.attention)),
+        ),
+        const SizedBox(width: 8),
+        Expanded(child: Text(liaison.message, style: TextStyle(fontSize: 12, color: p.texteDoux))),
+      ]),
+      const SizedBox(height: 8),
+      SegmentedButton<ModeLiaison>(
+        segments: const [
+          ButtonSegment(value: ModeLiaison.usb, label: Text('USB')),
+          ButtonSegment(value: ModeLiaison.wifi, label: Text('Wi-Fi ESP32')),
+        ],
+        selected: {liaison.mode},
+        onSelectionChanged: coupee
+            ? (v) {
+                liaison.regler(() => liaison.mode = v.first);
+                if (v.first == ModeLiaison.usb) liaison.actualiserPorts();
+              }
+            : null,
+      ),
+      const SizedBox(height: 8),
+      if (liaison.mode == ModeLiaison.usb)
+        Row(children: [
+          Expanded(
+            child: DropdownButton<String>(
+              isExpanded: true,
+              value: liaison.ports.any((x) => x.nom == liaison.portUsb)
+                  ? liaison.portUsb
+                  : (liaison.ports.isEmpty ? null : liaison.ports.first.nom),
+              hint: const Text('Aucune carte USB'),
+              items: [
+                for (final nom in {for (final x in liaison.ports) x.nom})
+                  DropdownMenuItem(value: nom, child: Text(nom, overflow: TextOverflow.ellipsis))
+              ],
+              onChanged: coupee ? (v) => liaison.regler(() => liaison.portUsb = v) : null,
+            ),
+          ),
+          IconButton(
+              tooltip: 'Actualiser les ports',
+              onPressed: coupee ? liaison.actualiserPorts : null,
+              icon: const Icon(Icons.refresh)),
+        ])
+      else
+        TextField(
+          controller: _hote,
+          enabled: coupee,
+          decoration: decoChamp(context, label: 'Adresse de l\'ESP32'),
+          onChanged: (v) => liaison.hote = v.trim(),
+        ),
+      const SizedBox(height: 6),
+      SizedBox(
+        width: double.infinity,
+        child: coupee
+            ? FilledButton(
+                onPressed: () {
+                  liaison.sauver().catchError((Object _) {});
+                  liaison.connecter();
+                },
+                child: const Text('Connecter'))
+            : OutlinedButton(onPressed: liaison.deconnecter, child: const Text('Déconnecter')),
+      ),
+    ]);
+  }
+
+  List<Widget> _commandes(Pal p) {
+    final c = s.c;
+    final m = materielDe(c);
+    final reservees = brochesReservees(m);
+    final aigs = [for (final r in c.layout.rails) if (c.def(r.defId).estAiguillage) r];
+    final plaques = [for (final r in c.layout.rails) if (c.def(r.defId).estPlaque) r];
+    final sections = [for (final x in c.layout.sections) if (c.topo.sectionsAlimentees.contains(x.id)) x];
+    final lampes = [
+      for (final k in c.layout.cablage.composants)
+        if (k.type == 'led' || k.type == 'ampoule') k
+    ];
+    final voies = <(ComposantInstanceRef, int, bool)>[];
+    for (final k in c.layout.cablage.composants) {
+      final d = k.def;
+      if (d == null || d.categorie != 'relais') continue;
+      for (final b in d.broches) {
+        if (!b.id.startsWith('IN')) continue;
+        final n = int.parse(b.id.substring(2));
+        final sortie = m.relais[k.id]?[n];
+        // Les voies d'aiguillage ou de traction ne se commandent pas à la main.
+        if (sortie != null && reservees.contains(sortie.pin.toString())) continue;
+        voies.add((ComposantInstanceRef(k.id, k.nom), n, sortie != null));
+      }
+    }
+    final progs = c.layout.programmes;
+    final prog = progs.any((x) => x.id == _prog) ? _prog : (progs.isEmpty ? null : progs.first.id);
+
+    return [
+      if (aigs.isNotEmpty) _titre(p, 'Aiguillages'),
+      for (final r in aigs)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _nom(p, r.id, m.aiguillages.containsKey(r.id)),
+            _choix([
+              for (var e = 0; e < c.def(r.defId).etats.length; e++)
+                e < c.def(r.defId).nomsEtats.length ? c.def(r.defId).nomsEtats[e] : 'Position ${e + 1}'
+            ], s.etatRail(r.id), (e) => s.commanderAiguillage(r.id, e)),
+          ]),
+        ),
+      if (sections.isNotEmpty) _titre(p, 'Traction'),
+      for (final x in sections) _traction(p, x.id, x.nom, m.sections[x.id]),
+      if (plaques.isNotEmpty) _titre(p, 'Plaques tournantes'),
+      for (final r in plaques) ...[
+        _nom(p, r.id, m.plaques.containsKey(r.id)),
+        _choix([for (var e = 0; e < c.def(r.defId).etats.length; e++) 'Voie ${e + 1}'], s.etatRail(r.id),
+            (e) => s.commanderPlaque(r.id, e)),
+      ],
+      if (lampes.isNotEmpty) _titre(p, 'Lampes'),
+      for (final k in lampes)
+        SwitchListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          title: _nom(p, k.nom, m.lumieres.containsKey(k.id)),
+          value: s.lumiere(k.id),
+          onChanged: (v) => s.commanderLumiere(k.id, v),
+        ),
+      if (voies.isNotEmpty) _titre(p, 'Relais'),
+      for (final (k, n, cable) in voies)
+        SwitchListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          title: _nom(p, '${k.nom} · voie $n', cable),
+          value: s.relais(k.id, n),
+          onChanged: (v) => s.commanderRelais(k.id, n, v),
+        ),
+      if (progs.isNotEmpty) ...[
+        _titre(p, 'Programmes'),
+        Row(children: [
+          Expanded(
+            child: DropdownButton<String>(
+              isExpanded: true,
+              value: prog,
+              items: [for (final x in progs) DropdownMenuItem(value: x.id, child: Text(x.nom))],
+              onChanged: s.actif ? null : (v) => setState(() => _prog = v),
+            ),
+          ),
+          const SizedBox(width: 8),
+          s.actif
+              ? FilledButton(onPressed: s.arreter, child: const Text('Arrêter'))
+              : FilledButton(
+                  onPressed: () => s.demarrer(progs.firstWhere((x) => x.id == prog)),
+                  child: const Text('Lancer')),
+        ]),
+      ],
+      if (aigs.isEmpty && sections.isEmpty && plaques.isEmpty && lampes.isEmpty && voies.isEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 14),
+          child: Text('Aucun appareil à commander sur ce réseau.', style: TextStyle(color: p.texteFaible)),
+        ),
+    ];
+  }
+
+  Widget _traction(Pal p, String id, String nom, SourceSection? source) {
+    final etat = s.section(id);
+    final toutOuRien = source?.type == TypeSortie.relais;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(child: _nom(p, 'Section $nom', source != null)),
+        if (toutOuRien)
+          Switch(value: etat.pct > 0, onChanged: (v) => s.commanderSection(id, pct: v ? 100 : 0))
+        else ...[
+          Text('${etat.pct.round()} %', style: TextStyle(fontSize: 12, color: p.texteDoux)),
+          const SizedBox(width: 6),
+          OutlinedButton(
+              onPressed: () => s.commanderSection(id, avant: !etat.avant),
+              child: Text(etat.avant ? 'Avant ▶' : '◀ Arrière')),
+        ],
+      ]),
+      if (!toutOuRien)
+        Slider(
+          value: etat.pct.clamp(0, 100).toDouble(),
+          max: 100,
+          divisions: 20,
+          onChanged: (v) => s.commanderSection(id, pct: v),
+        ),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Pal.of(context);
+    return Material(
+      color: p.surface.withAlpha(0xF2),
+      elevation: 6,
+      child: SizedBox(
+        width: kLargeurPanneau,
+        child: ListenableBuilder(
+          listenable: Listenable.merge([s, liaison, s.c]),
+          builder: (context, _) => ListView(padding: const EdgeInsets.fromLTRB(14, 10, 14, 24), children: [
+            Row(children: [
+              Expanded(
+                  child: Text('Pilotage',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(fontFamily: kPoliceTitres))),
+              IconButton(tooltip: 'Replier', onPressed: widget.onFermer, icon: const IconeFine(Ic.chevronG)),
+            ]),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                    backgroundColor: p.danger, padding: const EdgeInsets.symmetric(vertical: 14)),
+                onPressed: s.toutArreter,
+                icon: const IconeFine(Ic.arret, couleur: Colors.white),
+                label: const Text('TOUT ARRÊTER', style: TextStyle(color: Colors.white)),
+              ),
+            ),
+            _titre(p, 'Carte'),
+            _connexion(p),
+            ..._commandes(p),
+            const SizedBox(height: 14),
+            TextButton.icon(
+              onPressed: () => dialogueFirmware(context, s.c),
+              icon: const IconeFine(Ic.puce),
+              label: const Text('Croquis à téléverser sur la carte…'),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// Référence légère à un module relais.
+class ComposantInstanceRef {
+  final String id, nom;
+  const ComposantInstanceRef(this.id, this.nom);
+}

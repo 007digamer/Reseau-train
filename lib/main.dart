@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'screens/projets_screen.dart';
+import 'services/liaison.dart';
+import 'services/plein_ecran.dart';
 import 'theme/theme.dart';
 import 'version.dart';
 
@@ -10,6 +12,8 @@ Future<void> main() async {
   await SystemChrome.setPreferredOrientations(
       [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
   await chargerModeTheme();
+  await preparerFenetre();
+  await Liaison.instance.charger().catchError((Object _) {});
   runApp(const ReseauxApp());
 }
 
