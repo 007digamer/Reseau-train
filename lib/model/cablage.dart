@@ -2,6 +2,8 @@
 // bornes. Une borne est une broche de composant, un point électrique d'un
 // rail posé (bobine d'aiguillage, entrée de plaque, signal de détecteur…) ou
 // une borne d'un point d'alimentation (rail gauche « g » / droit « d »).
+import 'dart:ui' show Offset, Rect;
+
 import 'composants.dart';
 
 double _d(dynamic v, [double def = 0]) => v is num ? v.toDouble() : def;
@@ -59,7 +61,8 @@ class ComposantInstance {
   final String id; // K1, K2…
   final String type; // arduino_mega, l298n, … ou perso
   String nom;
-  double x, y; // coin haut-gauche, mm (même repère que le plan)
+  double x, y; // coin haut-gauche (non tourné), mm, repère du plan
+  int rotation; // 0, 90, 180, 270 : autour du centre, sens horaire
   final Map<String, dynamic> params;
 
   ComposantInstance(
@@ -68,13 +71,51 @@ class ComposantInstance {
       required this.nom,
       this.x = 0,
       this.y = 0,
+      this.rotation = 0,
       Map<String, dynamic>? params})
       : params = params ?? {};
 
   ComposantDef? get def => definitionComposant(type, params);
 
-  Map<String, dynamic> toJson() =>
-      {'id': id, 'type': type, 'nom': nom, 'x': x, 'y': y, 'params': params};
+  Offset get _demi {
+    final d = def;
+    return d == null ? Offset.zero : Offset(d.largeur / 2, d.hauteur / 2);
+  }
+
+  Offset get centre => Offset(x, y) + _demi;
+
+  /// Point local (origine en haut à gauche, non tourné) → repère du plan.
+  Offset versMonde(Offset local) => centre + tournerQuart(local - _demi, rotation);
+
+  Offset versLocal(Offset monde) => tournerQuart(monde - centre, 360 - rotation) + _demi;
+
+  /// Rectangle occupé (rotation comprise).
+  Rect get emprise {
+    final d = _demi;
+    final h = rotation % 180 == 0 ? d : Offset(d.dy, d.dx);
+    return Rect.fromCenter(center: centre, width: h.dx * 2, height: h.dy * 2);
+  }
+
+  Offset? positionBroche(String broche) {
+    final p = def?.positionBroche(broche);
+    return p == null ? null : versMonde(Offset(p.$1, p.$2));
+  }
+
+  /// Direction (unitaire) dans laquelle un fil quitte la broche.
+  Offset? directionBroche(String broche) {
+    final b = def?.broche(broche);
+    return b == null ? null : tournerQuart(Offset(b.droite ? 1 : -1, 0), rotation);
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'type': type,
+        'nom': nom,
+        'x': x,
+        'y': y,
+        if (rotation != 0) 'rotation': rotation,
+        'params': params
+      };
 
   factory ComposantInstance.fromJson(Map<String, dynamic> j) => ComposantInstance(
         id: '${j['id']}',
@@ -82,6 +123,7 @@ class ComposantInstance {
         nom: (j['nom'] as String?) ?? '${j['id']}',
         x: _d(j['x']),
         y: _d(j['y']),
+        rotation: ((_d(j['rotation']) / 90).round() * 90) % 360,
         params: _m(j['params']),
       );
 }
@@ -96,25 +138,40 @@ const List<int> kCouleursFils = [
   0xFF8E44AD, // violet
   0xFFF1C40F, // jaune
   0xFF7F8C8D, // gris
+  kCouleurFilAc, // rose : 16 V alternatif
 ];
+
+/// Couleur par défaut des fils reliés à la source 16 V alternatif.
+const int kCouleurFilAc = 0xFFD81B60;
 
 class Fil {
   final String id; // W1…
   final Borne a;
   final Borne b;
   int couleur; // ARGB
-  Fil(this.id, this.a, this.b, {this.couleur = 0xFF2E86C1});
+  /// Coudes posés à la main (de a vers b), mm. Vide : tracé automatique.
+  List<Offset> points;
+  Fil(this.id, this.a, this.b, {this.couleur = 0xFF2E86C1, List<Offset>? points})
+      : points = points ?? [];
 
   bool touche(Borne x) => a == x || b == x;
 
-  Map<String, dynamic> toJson() =>
-      {'id': id, 'a': a.toJson(), 'b': b.toJson(), 'couleur': couleur};
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'a': a.toJson(),
+        'b': b.toJson(),
+        'couleur': couleur,
+        if (points.isNotEmpty) 'points': [for (final p in points) [p.dx, p.dy]],
+      };
 
   static Fil? fromJson(Map<String, dynamic> j) {
     final a = Borne.fromJson(j['a']), b = Borne.fromJson(j['b']);
     if (a == null || b == null) return null;
     final c = j['couleur'];
-    return Fil('${j['id']}', a, b, couleur: c is num ? c.toInt() : 0xFF2E86C1);
+    return Fil('${j['id']}', a, b, couleur: c is num ? c.toInt() : 0xFF2E86C1, points: [
+      for (final p in _l(j['points']))
+        if (p is List && p.length >= 2) Offset(_d(p[0]), _d(p[1]))
+    ]);
   }
 }
 
@@ -156,3 +213,11 @@ class Cablage {
     );
   }
 }
+
+/// Rotation exacte d'un vecteur par quarts de tour (sens horaire à l'écran).
+Offset tournerQuart(Offset v, int degres) => switch (degres % 360) {
+      90 => Offset(-v.dy, v.dx),
+      180 => Offset(-v.dx, -v.dy),
+      270 => Offset(v.dy, -v.dx),
+      _ => v,
+    };

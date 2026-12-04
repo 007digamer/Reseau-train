@@ -1,17 +1,28 @@
-// V2 — Mode câblage : vue de dessus (2D) du plan atténué, avec les composants
-// (Arduino, L298N, relais, lampes…) et les fils. Toucher une broche, puis une
-// autre, crée un fil. Toucher un rail ouvre la liste de ses points électriques
-// (bobines d'aiguillage, signal de détecteur, entrées de plaque…) ; toucher
-// un point d'alimentation permet de choisir son rail gauche ou droit.
+// Mode câblage : vue de dessus du plan atténué, avec les composants (Arduino,
+// L298N, relais, lampes, boutons, alimentations) et les fils.
+//
+// Gestes (doigt ou souris) :
+//  - toucher une broche puis une autre crée un fil ; les touchers dans le vide
+//    entre les deux posent des coudes ;
+//  - glisser un composant le déplace (ses fils suivent), « Pivoter » ou R le
+//    tourne de 90° ;
+//  - fil sélectionné : glisser un coude ou un segment ; appui long (ou double
+//    toucher) sur le fil : ajouter un coude ; appui long (ou clic droit) sur un
+//    coude : le retirer ;
+//  - glisser dans le vide : déplacer la vue ; deux doigts / molette : zoom.
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../editor/dialogs.dart';
 import '../editor/editor_controller.dart';
 import '../editor/layout_painter.dart' show cheminsDe;
 import '../logic/cablage_validation.dart';
+import '../logic/reseau_electrique.dart';
+import '../logic/routage.dart';
 import '../model/cablage.dart';
 import '../model/composants.dart';
 import '../model/electrique.dart';
@@ -19,6 +30,8 @@ import '../model/geometry.dart';
 import '../model/layout.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
+
+part 'cablage_painter.dart';
 
 class _BorneVue {
   final Borne borne;
@@ -28,19 +41,15 @@ class _BorneVue {
   const _BorneVue(this.borne, this.monde, this.type, this.libelle);
 }
 
-Color _couleurType(String t, Pal p) => switch (t) {
-      'gpio' => const Color(0xFF2E86C1),
-      'v5' || 'v3' || 'v12' || 'vin' || 'puissance' => const Color(0xFFC0392B),
-      'gnd' => const Color(0xFF444444),
-      'logique' || 'vcc' => const Color(0xFF8E44AD),
-      'sortie' || 'rail' => const Color(0xFFE67E22),
-      'contact' => const Color(0xFF16A085),
-      'charge' => const Color(0xFFF1C40F),
-      'bobine' || 'moteur' => const Color(0xFFE67E22),
-      'signal' => const Color(0xFF27AE60),
-      'commun' => const Color(0xFF444444),
-      _ => p.texteFaible,
-    };
+enum _Geste { aucun, attente, vue, composant, coude, segment, pincement, fini }
+
+/// Élément sous le doigt au début d'un geste.
+class _Prise {
+  final _Geste geste; // geste lancé si le doigt glisse
+  final String? comp;
+  final int index; // coude ou segment du fil sélectionné
+  const _Prise(this.geste, {this.comp, this.index = -1});
+}
 
 class CablageView extends StatefulWidget {
   const CablageView({super.key, required this.c});
@@ -56,16 +65,35 @@ class _CablageViewState extends State<CablageView> {
   bool _vueInitialisee = false;
   String? _compSel;
   String? _filSel;
+  int? _coudeSel;
   Borne? _debut;
+  final List<Offset> _coudesEnCours = [];
   bool _afficherPlan = true;
-  // Geste en cours.
-  String? _compDrag;
-  Offset? _dragOffset;
-  Offset? _origine;
-  double _echellePrec = 1;
   List<Probleme> _problemes = const [];
+  Size _taille = Size.zero;
+  final FocusNode _focus = FocusNode(debugLabel: 'cablage');
+
+  // Geste en cours.
+  final Map<int, Offset> _doigts = {};
+  _Geste _geste = _Geste.aucun;
+  _Prise _prise = const _Prise(_Geste.vue);
+  Offset _appui = Offset.zero; // écran
+  bool _clicDroit = false;
+  double _seuil = 8;
+  Timer? _appuiLong;
+  DateTime _dernierToucher = DateTime(0);
+  Offset _dernierPoint = Offset.zero;
+  double _ecartDoigts = 0;
+  Offset _milieuDoigts = Offset.zero;
+  double _zoomPave = 1;
+
+  // État avant le glissement (annulation en un seul pas).
+  Offset _origineComp = Offset.zero;
+  Map<String, List<Offset>> _origineFils = {};
+  List<Offset> _traceOrigine = const [];
 
   EditorController get c => widget.c;
+  Cablage get cab => c.layout.cablage;
 
   @override
   void initState() {
@@ -76,7 +104,9 @@ class _CablageViewState extends State<CablageView> {
 
   @override
   void dispose() {
+    _appuiLong?.cancel();
     c.removeListener(_maj);
+    _focus.dispose();
     super.dispose();
   }
 
@@ -90,17 +120,16 @@ class _CablageViewState extends State<CablageView> {
 
   Offset _versMonde(Offset e) => (e - _pan) / _echelle;
 
-  // ------------------------------------------------------------ bornes
+  // ------------------------------------------------------------ bornes et fils
   List<_BorneVue> _bornes() {
     final res = <_BorneVue>[];
-    for (final k in c.layout.cablage.composants) {
+    for (final k in cab.composants) {
       final d = k.def;
       if (d == null) continue;
       for (final b in d.broches) {
-        final pos = d.positionBroche(b.id);
+        final pos = k.positionBroche(b.id);
         if (pos == null) continue;
-        res.add(_BorneVue(Borne.composant(k.id, b.id), Offset(k.x + pos.$1, k.y + pos.$2), b.type,
-            '${k.nom}.${b.nom}'));
+        res.add(_BorneVue(Borne.composant(k.id, b.id), pos, b.type, '${k.nom}.${b.nom}'));
       }
     }
     for (final r in c.layout.rails) {
@@ -123,17 +152,17 @@ class _CablageViewState extends State<CablageView> {
   Offset _pointRail(RailInstance r, PointElectrique pt) =>
       rotateOffset(Offset(pt.x, pt.y), r.cap) + Offset(r.x, r.y);
 
-  Offset? _positionBorne(Borne b) {
+  BoutFil? _bout(Borne b) {
     switch (b.genre) {
       case GenreBorne.composant:
-        final k = c.layout.cablage.composant(b.element);
-        final pos = k?.def?.positionBroche(b.broche);
-        return k == null || pos == null ? null : Offset(k.x + pos.$1, k.y + pos.$2);
+        final k = cab.composant(b.element);
+        final p = k?.positionBroche(b.broche);
+        return p == null ? null : BoutFil(p, k!.directionBroche(b.broche));
       case GenreBorne.rail:
         for (final r in c.layout.rails) {
           if (r.id != b.element) continue;
           final pt = c.def(r.defId).pointElectrique(b.broche);
-          return pt == null ? null : _pointRail(r, pt);
+          return pt == null ? null : BoutFil(_pointRail(r, pt));
         }
         return null;
       case GenreBorne.alimentation:
@@ -141,10 +170,24 @@ class _CablageViewState extends State<CablageView> {
           if (a.id != b.element) continue;
           final pose = c.poseEmplacement(a.pos);
           if (pose == null) return null;
-          return pose.offset + pose.normaleGauche * (b.broche == 'g' ? 9 : -9);
+          return BoutFil(pose.offset + pose.normaleGauche * (b.broche == 'g' ? 9 : -9));
         }
         return null;
     }
+  }
+
+  Offset? _positionBorne(Borne b) => _bout(b)?.p;
+
+  List<Offset>? _trace(Fil f) {
+    final a = _bout(f.a), b = _bout(f.b);
+    return a == null || b == null ? null : tracerFil(a, b, f.points);
+  }
+
+  Fil? _fil(String? id) {
+    for (final f in cab.fils) {
+      if (f.id == id) return f;
+    }
+    return null;
   }
 
   // ------------------------------------------------------------ actions
@@ -156,26 +199,33 @@ class _CablageViewState extends State<CablageView> {
     return '$prefixe$n';
   }
 
+  void _selectionner({String? comp, String? fil}) => setState(() {
+        _compSel = comp;
+        _filSel = fil;
+        _coudeSel = null;
+      });
+
+  void _annulerFil() => setState(() {
+        _debut = null;
+        _coudesEnCours.clear();
+      });
+
   void _ajouterComposant(String type, {Map<String, dynamic>? params, String? nom}) {
     final d = definitionComposant(type, params ?? {});
     if (d == null) return;
     final centre = _versMonde(Offset(_taille.width / 2, _taille.height / 2));
-    final cab = c.layout.cablage;
     final id = _idLibre('K', (i) => cab.composant(i) != null);
     c.appliquer(() {
       cab.composants.add(ComposantInstance(
         id: id,
         type: type,
         nom: nom ?? '${d.nom.split(' ').first} ${cab.composants.where((k) => k.type == type).length + 1}',
-        x: (centre.dx - d.largeur / 2).roundToDouble(),
-        y: (centre.dy - d.hauteur / 2).roundToDouble(),
+        x: aimanterValeur(centre.dx - d.largeur / 2),
+        y: aimanterValeur(centre.dy - d.hauteur / 2),
         params: {...d.parametresDefaut, ...?params}..removeWhere((k, v) => v == null),
       ));
     });
-    setState(() {
-      _compSel = id;
-      _filSel = null;
-    });
+    _selectionner(comp: id);
   }
 
   Future<void> _paletteComposants() async {
@@ -189,7 +239,15 @@ class _CablageViewState extends State<CablageView> {
             SimpleDialogOption(
               onPressed: () => Navigator.pop(ctx, d.type),
               child: Row(children: [
-                IconeFine(d.estCarte ? Ic.puce : Ic.fil, couleur: p.texteDoux),
+                SizedBox(
+                  width: 20,
+                  child: d.categorie == 'alimentation'
+                      ? Text(d.type == 'alim_16vac' ? '~' : '=',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              fontSize: 20, fontWeight: FontWeight.bold, color: _couleurAlim(d.type)))
+                      : IconeFine(d.estCarte ? Ic.puce : Ic.fil, couleur: p.texteDoux),
+                ),
                 const SizedBox(width: 12),
                 Expanded(child: Text(d.nom)),
                 Text('${d.broches.length} broches',
@@ -255,28 +313,90 @@ class _CablageViewState extends State<CablageView> {
 
   void _supprimerComposant(String id) {
     c.appliquer(() {
-      final cab = c.layout.cablage;
       cab.composants.removeWhere((k) => k.id == id);
       cab.fils.removeWhere((f) =>
           (f.a.genre == GenreBorne.composant && f.a.element == id) ||
           (f.b.genre == GenreBorne.composant && f.b.element == id));
     });
-    setState(() => _compSel = null);
+    _selectionner();
   }
 
-  void _creerFil(Borne a, Borne b) {
-    final cab = c.layout.cablage;
+  void _pivoter(String id) {
+    final k = cab.composant(id);
+    final d = k?.def;
+    if (k == null || d == null) return;
+    // Les sorties de broche posées à la main ne suivent pas une rotation : on
+    // les retire, le tracé les recrée du bon côté.
+    final avant = {for (final b in d.broches) b.id: k.positionBroche(b.id)!};
+    c.appliquer(() {
+      for (final f in cab.fils) {
+        bool proche(Offset p, Borne b) =>
+            b.genre == GenreBorne.composant &&
+            b.element == id &&
+            avant[b.broche] != null &&
+            (p - avant[b.broche]!).distance <= kSortieBroche * 1.5;
+        while (f.points.isNotEmpty && proche(f.points.first, f.a)) {
+          f.points = f.points.sublist(1);
+        }
+        while (f.points.isNotEmpty && proche(f.points.last, f.b)) {
+          f.points = f.points.sublist(0, f.points.length - 1);
+        }
+      }
+      k.rotation = (k.rotation + 90) % 360;
+    });
+  }
+
+  int _couleurNouveauFil(Borne a, Borne b) {
+    final res = Reseau(cab, existe: existeBorne(c.layout, c.def));
+    for (final x in [a, b, ...res.membres(a), ...res.membres(b)]) {
+      if (typeBorne(c.layout, c.def, x) == 'ac') return kCouleurFilAc;
+    }
+    final n = kCouleursFils.length - 1; // la couleur « alternatif » est réservée
+    return kCouleursFils[cab.fils.length % n];
+  }
+
+  void _creerFil(Borne a, Borne b, List<Offset> coudes) {
     if (a == b) return;
     if (cab.fils.any((f) => (f.a == a && f.b == b) || (f.a == b && f.b == a))) {
       _message('Ces deux bornes sont déjà reliées.');
       return;
     }
     final id = _idLibre('W', (i) => cab.fils.any((f) => f.id == i));
-    final couleur = kCouleursFils[cab.fils.length % kCouleursFils.length];
-    c.appliquer(() => cab.fils.add(Fil(id, a, b, couleur: couleur)));
+    final couleur = _couleurNouveauFil(a, b);
+    c.appliquer(() => cab.fils.add(Fil(id, a, b, couleur: couleur, points: coudes)));
     final pb = verifierFil(c.layout, c.def, cab.fils.last);
     if (pb != null) _message(pb.texte);
-    setState(() => _filSel = id);
+    _selectionner(fil: id);
+  }
+
+  void _supprimerFil(String id) {
+    c.appliquer(() => cab.fils.removeWhere((f) => f.id == id));
+    _selectionner();
+  }
+
+  void _ajouterCoude(Fil f, Offset monde) {
+    final a = _bout(f.a), b = _bout(f.b);
+    final t = _trace(f);
+    if (a == null || b == null || t == null) return;
+    final (i, _) = segmentProche(t, monde);
+    // Projection sur le segment, pour ne pas déformer le fil à l'ajout.
+    final p = t[i], q = t[i + 1];
+    final surSegment = (p.dy - q.dy).abs() < 0.01
+        ? Offset(monde.dx.clamp(math.min(p.dx, q.dx), math.max(p.dx, q.dx)).toDouble(), p.dy)
+        : Offset(p.dx, monde.dy.clamp(math.min(p.dy, q.dy), math.max(p.dy, q.dy)).toDouble());
+    final (coudes, k) = insererCoude(a, b, f.points, surSegment);
+    c.appliquer(() => f.points = coudes);
+    setState(() {
+      _filSel = f.id;
+      _compSel = null;
+      _coudeSel = k;
+    });
+  }
+
+  void _retirerCoude(Fil f, int i) {
+    if (i < 0 || i >= f.points.length) return;
+    c.appliquer(() => f.points = [...f.points]..removeAt(i));
+    setState(() => _coudeSel = null);
   }
 
   void _message(String t) {
@@ -288,14 +408,16 @@ class _CablageViewState extends State<CablageView> {
     if (d == null) {
       setState(() {
         _debut = b;
+        _coudesEnCours.clear();
         _compSel = null;
         _filSel = null;
       });
     } else if (d == b) {
-      setState(() => _debut = null);
+      _annulerFil();
     } else {
-      setState(() => _debut = null);
-      _creerFil(d, b);
+      final coudes = [..._coudesEnCours];
+      _annulerFil();
+      _creerFil(d, b, coudes);
     }
   }
 
@@ -346,83 +468,354 @@ class _CablageViewState extends State<CablageView> {
   }
 
   // ------------------------------------------------------------ tests de position
-  Size _taille = Size.zero;
-
-  ComposantInstance? _composantEn(Offset monde, {bool entete = false}) {
-    final liste = c.layout.cablage.composants.reversed;
-    for (final k in liste) {
-      final d = k.def;
-      if (d == null) continue;
-      final r = Rect.fromLTWH(k.x, k.y, d.largeur, entete ? kEnteteComposant : d.hauteur);
-      if (r.contains(monde)) return k;
+  ComposantInstance? _composantEn(Offset monde, [double marge = 0]) {
+    for (final k in cab.composants.reversed) {
+      if (k.def != null && k.emprise.inflate(marge).contains(monde)) return k;
     }
     return null;
   }
 
-  _BorneVue? _borneEn(Offset monde, List<_BorneVue> bornes) {
-    final tol = math.max(7.0, 14 / _echelle);
+  _BorneVue? _borneEn(Offset monde) {
+    var tol = math.max(7.0, 16 / _echelle);
+    // Sur un composant, on laisse une zone centrale pour le sélectionner.
+    if (_composantEn(monde) != null) tol = math.min(tol, 18);
     _BorneVue? best;
-    var bd = tol;
-    for (final b in bornes) {
+    for (final b in _bornes()) {
       final d = (b.monde - monde).distance;
-      if (d < bd) {
-        bd = d;
+      if (d < tol) {
+        tol = d;
         best = b;
       }
     }
     return best;
   }
 
-  Path _cheminFil(Offset a, Offset b) {
-    final dx = math.max(30.0, (b.dx - a.dx).abs() * 0.5);
-    return Path()
-      ..moveTo(a.dx, a.dy)
-      ..cubicTo(a.dx + dx, a.dy, b.dx - dx, b.dy, b.dx, b.dy);
+  int _coudeEn(Offset monde) {
+    final f = _fil(_filSel);
+    if (f == null) return -1;
+    var tol = math.max(6.0, 18 / _echelle);
+    var best = -1;
+    for (var i = 0; i < f.points.length; i++) {
+      final d = (f.points[i] - monde).distance;
+      if (d < tol) {
+        tol = d;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  int _segmentEn(Offset monde) {
+    final f = _fil(_filSel);
+    final t = f == null ? null : _trace(f);
+    if (t == null) return -1;
+    final (i, d) = segmentProche(t, monde);
+    return d < math.max(5.0, 14 / _echelle) ? i : -1;
   }
 
   Fil? _filEn(Offset monde) {
-    final tol = math.max(5.0, 10 / _echelle);
-    for (final f in c.layout.cablage.fils.reversed) {
-      final a = _positionBorne(f.a), b = _positionBorne(f.b);
-      if (a == null || b == null) continue;
-      final dx = math.max(30.0, (b.dx - a.dx).abs() * 0.5);
-      for (var i = 0; i <= 24; i++) {
-        final t = i / 24, u = 1 - t;
-        final p0 = a, p1 = a + Offset(dx, 0), p2 = b - Offset(dx, 0), p3 = b;
-        final pt = p0 * (u * u * u) + p1 * (3 * u * u * t) + p2 * (3 * u * t * t) + p3 * (t * t * t);
-        if ((pt - monde).distance < tol) return f;
+    var tol = math.max(5.0, 12 / _echelle);
+    Fil? best;
+    for (final f in cab.fils.reversed) {
+      final t = _trace(f);
+      if (t == null) continue;
+      final (_, d) = segmentProche(t, monde);
+      if (d < tol) {
+        tol = d;
+        best = f;
       }
     }
-    return null;
+    return best;
   }
 
-  void _tap(Offset ecran) {
+  _Prise _saisir(Offset monde) {
+    if (_clicDroit || _debut != null) return const _Prise(_Geste.vue);
+    final coude = _coudeEn(monde);
+    if (coude >= 0) return _Prise(_Geste.coude, index: coude);
+    final dessus = _composantEn(monde);
+    if (dessus != null) return _Prise(_Geste.composant, comp: dessus.id);
+    final seg = _segmentEn(monde);
+    if (seg >= 0) return _Prise(_Geste.segment, index: seg);
+    final proche = _composantEn(monde, 8 / _echelle);
+    if (proche != null) return _Prise(_Geste.composant, comp: proche.id);
+    return const _Prise(_Geste.vue);
+  }
+
+  // ------------------------------------------------------------ gestes
+  void _descend(PointerDownEvent e) {
+    _focus.requestFocus();
+    _doigts[e.pointer] = e.localPosition;
+    if (_doigts.length >= 2) {
+      _appuiLong?.cancel();
+      _abandonner();
+      _geste = _Geste.pincement;
+      _memoriserPince();
+      return;
+    }
+    _appui = e.localPosition;
+    _clicDroit = e.kind == PointerDeviceKind.mouse &&
+        (e.buttons & (kSecondaryMouseButton | kMiddleMouseButton)) != 0;
+    _seuil = e.kind == PointerDeviceKind.mouse ? 3 : 8;
+    _prise = _saisir(_versMonde(e.localPosition));
+    _geste = _Geste.attente;
+    _appuiLong?.cancel();
+    if (!_clicDroit) _appuiLong = Timer(const Duration(milliseconds: 450), _longAppui);
+  }
+
+  void _bouge(PointerMoveEvent e) {
+    if (!_doigts.containsKey(e.pointer)) return;
+    _doigts[e.pointer] = e.localPosition;
+    if (_geste == _Geste.pincement) {
+      _pincer();
+      return;
+    }
+    if (_geste == _Geste.attente) {
+      if ((e.localPosition - _appui).distance < _seuil) return;
+      _appuiLong?.cancel();
+      _commencerGlisse();
+    }
+    final monde = _versMonde(e.localPosition);
+    final delta = monde - _versMonde(_appui);
+    switch (_geste) {
+      case _Geste.vue:
+        setState(() => _pan += e.localDelta);
+      case _Geste.composant:
+        setState(() => _glisserComposant(delta));
+      case _Geste.coude:
+        final f = _fil(_filSel);
+        if (f == null || _prise.index >= f.points.length) return;
+        final reperes = [
+          _traceOrigine.first,
+          _traceOrigine.last,
+          for (var i = 0; i < f.points.length; i++)
+            if (i != _prise.index) f.points[i]
+        ];
+        final cible = aimanter(_origineFils[f.id]![_prise.index] + delta, reperes);
+        setState(() => f.points = [...f.points]..[_prise.index] = cible);
+      case _Geste.segment:
+        final f = _fil(_filSel);
+        if (f == null) return;
+        setState(() => f.points = deplacerSegment(_traceOrigine, _prise.index, delta));
+      case _Geste.aucun || _Geste.attente || _Geste.pincement || _Geste.fini:
+        break;
+    }
+  }
+
+  void _commencerGlisse() {
+    _geste = _prise.geste;
+    _origineFils = {};
+    if (_geste == _Geste.composant) {
+      final k = cab.composant(_prise.comp!)!;
+      _origineComp = Offset(k.x, k.y);
+      for (final f in cab.fils) {
+        if (_touche(f.a, k.id) || _touche(f.b, k.id)) _origineFils[f.id] = [...f.points];
+      }
+      _selectionner(comp: k.id);
+    } else if (_geste == _Geste.coude || _geste == _Geste.segment) {
+      final f = _fil(_filSel)!;
+      _origineFils[f.id] = [...f.points];
+      _traceOrigine = _trace(f)!;
+      setState(() => _coudeSel = _geste == _Geste.coude ? _prise.index : null);
+    }
+  }
+
+  bool _touche(Borne b, String comp) => b.genre == GenreBorne.composant && b.element == comp;
+
+  void _glisserComposant(Offset delta) {
+    final k = cab.composant(_prise.comp!);
+    final d = k?.def;
+    if (k == null || d == null) return;
+    // Position et broches d'origine.
+    k.x = _origineComp.dx;
+    k.y = _origineComp.dy;
+    final avant = {for (final b in d.broches) b.id: k.positionBroche(b.id)!};
+    k.x = aimanterValeur(_origineComp.dx + delta.dx);
+    k.y = aimanterValeur(_origineComp.dy + delta.dy);
+    final depl = Offset(k.x, k.y) - _origineComp;
+    for (final f in cab.fils) {
+      final o = _origineFils[f.id];
+      if (o == null) continue;
+      final a = _touche(f.a, k.id), b = _touche(f.b, k.id);
+      if (a && b) {
+        f.points = [for (final p in o) p + depl];
+      } else if (a && avant[f.a.broche] != null) {
+        f.points = suivreBroche(o, avant[f.a.broche]!, k.positionBroche(f.a.broche)!);
+      } else if (b && avant[f.b.broche] != null) {
+        f.points = suivreBroche(o.reversed.toList(), avant[f.b.broche]!, k.positionBroche(f.b.broche)!)
+            .reversed
+            .toList();
+      }
+    }
+  }
+
+  /// Remet l'état d'avant le glissement en cours.
+  void _abandonner() {
+    if (_geste == _Geste.composant) {
+      final k = cab.composant(_prise.comp!);
+      if (k != null) {
+        k.x = _origineComp.dx;
+        k.y = _origineComp.dy;
+      }
+    }
+    if (_geste == _Geste.composant || _geste == _Geste.coude || _geste == _Geste.segment) {
+      for (final e in _origineFils.entries) {
+        _fil(e.key)?.points = [...e.value];
+      }
+      setState(() {});
+    }
+  }
+
+  /// Enregistre le résultat d'un glissement en un seul pas annulable.
+  void _enregistrerGlisse() {
+    final fils = <String, List<Offset>>{};
+    for (final id in _origineFils.keys) {
+      final f = _fil(id);
+      if (f == null) continue;
+      var pts = f.points;
+      if (_geste == _Geste.segment) {
+        final a = _bout(f.a), b = _bout(f.b);
+        if (a != null && b != null) pts = nettoyerCoudes(a, b, pts);
+      }
+      fils[id] = [...pts];
+    }
+    final k = _geste == _Geste.composant ? cab.composant(_prise.comp!) : null;
+    final pos = k == null ? null : Offset(k.x, k.y);
+    final inchange = (pos == null || pos == _origineComp) &&
+        fils.entries.every((e) => _memes(e.value, _origineFils[e.key]!));
+    _abandonner();
+    if (inchange) return;
+    c.appliquer(() {
+      if (k != null) {
+        k.x = pos!.dx;
+        k.y = pos.dy;
+      }
+      for (final e in fils.entries) {
+        _fil(e.key)?.points = e.value;
+      }
+    });
+  }
+
+  bool _memes(List<Offset> a, List<Offset> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  void _leve(PointerEvent e) {
+    if (_doigts.remove(e.pointer) == null) return;
+    _appuiLong?.cancel();
+    if (_geste == _Geste.pincement) {
+      if (_doigts.isEmpty) {
+        _geste = _Geste.aucun;
+      } else if (_doigts.length >= 2) {
+        _memoriserPince();
+      } else {
+        _geste = _Geste.fini;
+      }
+      return;
+    }
+    if (e is PointerCancelEvent) {
+      _abandonner();
+    } else if (_geste == _Geste.attente) {
+      if (_clicDroit) {
+        final f = _fil(_filSel);
+        final i = _coudeEn(_versMonde(_appui));
+        if (f != null && i >= 0) _retirerCoude(f, i);
+      } else {
+        _toucher(_appui);
+      }
+    } else {
+      if (_geste == _Geste.coude || _geste == _Geste.segment || _geste == _Geste.composant) {
+        if (_geste == _Geste.segment) setState(() => _coudeSel = null);
+        _enregistrerGlisse();
+      }
+    }
+    _geste = _Geste.aucun;
+  }
+
+  void _longAppui() {
+    if (!mounted || _geste != _Geste.attente || _debut != null) return;
+    final monde = _versMonde(_appui);
+    final sel = _fil(_filSel);
+    final coude = _coudeEn(monde);
+    if (sel != null && coude >= 0) {
+      _geste = _Geste.fini;
+      HapticFeedback.mediumImpact();
+      _retirerCoude(sel, coude);
+      return;
+    }
+    final f = _borneEn(monde) != null || _composantEn(monde) != null ? null : _filEn(monde);
+    if (f != null) {
+      _geste = _Geste.fini;
+      HapticFeedback.mediumImpact();
+      _ajouterCoude(f, monde);
+    }
+  }
+
+  void _memoriserPince() {
+    final p = _doigts.values.take(2).toList();
+    _ecartDoigts = (p[0] - p[1]).distance;
+    _milieuDoigts = (p[0] + p[1]) / 2;
+  }
+
+  void _pincer() {
+    if (_doigts.length < 2) return;
+    final p = _doigts.values.take(2).toList();
+    final ecart = (p[0] - p[1]).distance;
+    final milieu = (p[0] + p[1]) / 2;
+    setState(() {
+      _pan += milieu - _milieuDoigts;
+      if (_ecartDoigts > 10) _zoomer(ecart / _ecartDoigts, milieu);
+    });
+    _ecartDoigts = ecart;
+    _milieuDoigts = milieu;
+  }
+
+  void _zoomer(double f, Offset centre) {
+    final avant = _versMonde(centre);
+    _echelle = (_echelle * f).clamp(0.05, 8).toDouble();
+    _pan = centre - avant * _echelle;
+  }
+
+  void _toucher(Offset ecran) {
     final monde = _versMonde(ecran);
-    final bornes = _bornes();
-    final b = _borneEn(monde, bornes);
+    final maintenant = DateTime.now();
+    final doubleToucher = maintenant.difference(_dernierToucher) < const Duration(milliseconds: 320) &&
+        (ecran - _dernierPoint).distance < 24;
+    _dernierToucher = maintenant;
+    _dernierPoint = ecran;
+
+    if (_debut == null) {
+      final coude = _coudeEn(monde);
+      if (coude >= 0) {
+        setState(() => _coudeSel = coude);
+        return;
+      }
+    }
+    final b = _borneEn(monde);
     if (b != null) {
       _toucherBorne(b.borne);
       return;
     }
-    final k = _composantEn(monde);
-    if (k != null) {
-      setState(() {
-        _compSel = k.id;
-        _filSel = null;
-        _debut = null;
-      });
-      return;
+    if (_debut == null) {
+      final k = _composantEn(monde);
+      if (k != null) {
+        _selectionner(comp: k.id);
+        return;
+      }
+      final f = _filEn(monde);
+      if (f != null) {
+        if (doubleToucher && f.id == _filSel) {
+          _ajouterCoude(f, monde);
+        } else {
+          _selectionner(fil: f.id);
+        }
+        return;
+      }
     }
-    final f = _filEn(monde);
-    if (f != null) {
-      setState(() {
-        _filSel = f.id;
-        _compSel = null;
-        _debut = null;
-      });
-      return;
-    }
-    // Point d'alimentation puis rail.
+    // Point d'alimentation puis rail à points électriques.
     for (final a in c.layout.alimentations) {
       final pose = c.poseEmplacement(a.pos);
       if (pose != null && (pose.offset - monde).distance < math.max(14, 18 / _echelle)) {
@@ -431,35 +824,62 @@ class _CablageViewState extends State<CablageView> {
       }
     }
     final r = c.railSous(monde);
-    if (r != null && _afficherPlan) {
+    if (r != null && _afficherPlan && c.def(r.defId).pointsElectriques.isNotEmpty) {
       _choisirPointRail(r);
       return;
     }
-    setState(() {
-      _compSel = null;
-      _filSel = null;
-      _debut = null;
-    });
+    final d = _debut;
+    if (d != null) {
+      // Coude posé pendant le tirage d'un fil.
+      final reperes = [if (_positionBorne(d) != null) _positionBorne(d)!, ..._coudesEnCours];
+      setState(() => _coudesEnCours.add(aimanter(monde, reperes)));
+      return;
+    }
+    _selectionner();
+  }
+
+  KeyEventResult _clavier(FocusNode n, KeyEvent e) {
+    if (e is! KeyDownEvent || !n.hasPrimaryFocus) return KeyEventResult.ignored;
+    if (e.logicalKey == LogicalKeyboardKey.keyR && _compSel != null) {
+      _pivoter(_compSel!);
+    } else if (e.logicalKey == LogicalKeyboardKey.delete && (_filSel != null || _compSel != null)) {
+      final f = _fil(_filSel);
+      if (f != null && _coudeSel != null) {
+        _retirerCoude(f, _coudeSel!);
+      } else if (f != null) {
+        _supprimerFil(f.id);
+      } else {
+        _supprimerComposant(_compSel!);
+      }
+    } else if (e.logicalKey == LogicalKeyboardKey.escape && _debut != null) {
+      _annulerFil();
+    } else if (e.logicalKey == LogicalKeyboardKey.escape && (_filSel != null || _compSel != null)) {
+      _selectionner();
+    } else {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
   }
 
   void _ajusterVue() {
-    final cab = c.layout.cablage;
     Rect? b;
+    void inclure(Rect r) => b = b == null ? r : b!.expandToInclude(r);
     for (final k in cab.composants) {
-      final d = k.def;
-      if (d == null) continue;
-      final r = Rect.fromLTWH(k.x, k.y, d.largeur, d.hauteur);
-      b = b == null ? r : b.expandToInclude(r);
+      if (k.def != null) inclure(k.emprise);
+    }
+    for (final f in cab.fils) {
+      for (final p in f.points) {
+        inclure(Rect.fromCircle(center: p, radius: 4));
+      }
     }
     for (final s in c.layout.support) {
-      final r = Rect.fromLTWH(s.x, s.y, s.largeur, s.hauteur);
-      b = b == null ? r : b.expandToInclude(r);
+      inclure(Rect.fromLTWH(s.x, s.y, s.largeur, s.hauteur));
     }
-    b ??= const Rect.fromLTWH(0, 0, 1000, 600);
-    final e = math.min(_taille.width / (b.width + 60), _taille.height / (b.height + 60));
+    final r = b ?? const Rect.fromLTWH(0, 0, 1000, 600);
+    final e = math.min(_taille.width / (r.width + 60), _taille.height / (r.height + 60));
     setState(() {
       _echelle = e.clamp(0.05, 6).toDouble();
-      _pan = Offset(_taille.width / 2, _taille.height / 2) - b!.center * _echelle;
+      _pan = Offset(_taille.width / 2, _taille.height / 2) - r.center * _echelle;
     });
   }
 
@@ -477,126 +897,95 @@ class _CablageViewState extends State<CablageView> {
       }
       final erreurs = _problemes.where((x) => x.niveau == Gravite.erreur).length;
       final avert = _problemes.where((x) => x.niveau == Gravite.avertissement).length;
-      return Stack(children: [
-        Positioned.fill(
-          child: Listener(
-            onPointerSignal: (e) {
-              if (e is PointerScrollEvent) {
-                final avant = _versMonde(e.localPosition);
-                setState(() {
-                  _echelle = (_echelle * (e.scrollDelta.dy < 0 ? 1.12 : 1 / 1.12)).clamp(0.05, 8).toDouble();
-                  _pan = e.localPosition - avant * _echelle;
-                });
-              }
-            },
-            child: GestureDetector(
+      return Focus(
+        focusNode: _focus,
+        autofocus: true,
+        onKeyEvent: _clavier,
+        child: Stack(children: [
+          Positioned.fill(
+            child: Listener(
               behavior: HitTestBehavior.opaque,
-              onTapUp: (d) => _tap(d.localPosition),
-              onScaleStart: (d) {
-                _echellePrec = 1;
-                final m = _versMonde(d.localFocalPoint);
-                final k = d.pointerCount == 1 ? _composantEn(m, entete: true) : null;
-                _compDrag = k?.id;
-                _dragOffset = k == null ? null : m - Offset(k.x, k.y);
-                _origine = k == null ? null : Offset(k.x, k.y);
-                if (k != null) setState(() => _compSel = k.id);
-              },
-              onScaleUpdate: (d) {
-                setState(() {
-                  final cd = _compDrag;
-                  if (cd != null && d.pointerCount == 1) {
-                    final k = c.layout.cablage.composant(cd);
-                    if (k != null) {
-                      final m = _versMonde(d.localFocalPoint) - _dragOffset!;
-                      k.x = (m.dx / 5).round() * 5.0;
-                      k.y = (m.dy / 5).round() * 5.0;
-                    }
-                    return;
-                  }
-                  _pan += d.focalPointDelta;
-                  if (d.pointerCount >= 2 && _echellePrec > 0) {
-                    final f = d.scale / _echellePrec;
-                    final nouv = (_echelle * f).clamp(0.05, 8).toDouble();
-                    final avant = _versMonde(d.localFocalPoint);
-                    _echelle = nouv;
-                    _pan = d.localFocalPoint - avant * _echelle;
-                    _echellePrec = d.scale;
-                  }
-                });
-              },
-              onScaleEnd: (_) {
-                final cd = _compDrag;
-                final k = cd == null ? null : c.layout.cablage.composant(cd);
-                final o = _origine;
-                if (k != null && o != null && (k.x != o.dx || k.y != o.dy)) {
-                  // Position finale annulable : on rétablit l'origine puis on valide.
-                  final fx = k.x, fy = k.y;
-                  k.x = o.dx;
-                  k.y = o.dy;
-                  c.appliquer(() {
-                    k.x = fx;
-                    k.y = fy;
-                  });
+              onPointerDown: _descend,
+              onPointerMove: _bouge,
+              onPointerUp: _leve,
+              onPointerCancel: _leve,
+              onPointerPanZoomStart: (_) => _zoomPave = 1,
+              onPointerPanZoomUpdate: (e) => setState(() {
+                _pan += e.localPanDelta;
+                _zoomer(e.scale / _zoomPave, e.localPosition);
+                _zoomPave = e.scale;
+              }),
+              onPointerSignal: (e) {
+                if (e is PointerScrollEvent) {
+                  setState(() => _zoomer(e.scrollDelta.dy < 0 ? 1.12 : 1 / 1.12, e.localPosition));
                 }
-                _compDrag = null;
               },
-              child: CustomPaint(
-                size: Size.infinite,
-                painter: _PeintreCablage(this, p),
-              ),
+              child: CustomPaint(size: Size.infinite, painter: _PeintreCablage(this, p)),
             ),
           ),
-        ),
-        // Barre d'outils.
-        Positioned(
-          left: 10,
-          top: 10,
-          child: Container(
-            decoration: BoxDecoration(
-              color: p.surface.withAlpha(0xE0),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: p.bordure),
-            ),
-            padding: const EdgeInsets.all(4),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              _outil(p, Ic.plus, 'Ajouter un composant', _paletteComposants),
-              _outil(p, Ic.ajuster, 'Ajuster la vue', _ajusterVue),
-              _outil(p, Ic.calques, _afficherPlan ? 'Masquer le plan des voies' : 'Afficher le plan des voies',
-                  () => setState(() => _afficherPlan = !_afficherPlan),
-                  actif: _afficherPlan),
-              _outil(p, Ic.attention, 'Vérifier le câblage', _afficherProblemes,
-                  couleur: erreurs > 0 ? p.danger : (avert > 0 ? p.attention : null),
-                  badge: erreurs + avert),
-            ]),
-          ),
-        ),
-        if (_debut != null)
+          // Barre d'outils.
           Positioned(
-            left: 0,
-            right: 0,
-            bottom: 12,
-            child: Center(
-              child: Material(
-                color: p.accent,
-                borderRadius: BorderRadius.circular(20),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Text('Fil depuis ${_libelleBorne(_debut!)} — toucher l\'autre borne',
-                        style: TextStyle(color: p.surAccent, fontSize: 13)),
-                    const SizedBox(width: 8),
-                    InkWell(
-                        onTap: () => setState(() => _debut = null),
-                        child: Icon(Icons.close, size: 18, color: p.surAccent)),
-                  ]),
-                ),
+            left: 10,
+            top: 10,
+            child: Container(
+              decoration: BoxDecoration(
+                color: p.surface.withAlpha(0xE0),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: p.bordure),
               ),
+              padding: const EdgeInsets.all(4),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                _outil(p, Ic.plus, 'Ajouter un composant', _paletteComposants),
+                _outil(p, Ic.annuler, 'Annuler', c.peutAnnuler ? c.annuler : () {},
+                    couleur: c.peutAnnuler ? null : p.texteFaible),
+                _outil(p, Ic.retablir, 'Rétablir', c.peutRetablir ? c.retablir : () {},
+                    couleur: c.peutRetablir ? null : p.texteFaible),
+                _outil(p, Ic.ajuster, 'Ajuster la vue', _ajusterVue),
+                _outil(p, Ic.calques, _afficherPlan ? 'Masquer le plan des voies' : 'Afficher le plan des voies',
+                    () => setState(() => _afficherPlan = !_afficherPlan),
+                    actif: _afficherPlan),
+                _outil(p, Ic.attention, 'Vérifier le câblage', _afficherProblemes,
+                    couleur: erreurs > 0 ? p.danger : (avert > 0 ? p.attention : null),
+                    badge: erreurs + avert),
+              ]),
             ),
           ),
-        if (_compSel != null || _filSel != null) Positioned(right: 10, top: 10, child: _panneau(p)),
-      ]);
+          if (_debut != null) Positioned(left: 0, right: 0, bottom: 12, child: Center(child: _bandeauFil(p))),
+          if (cab.composant(_compSel ?? '') != null || _fil(_filSel) != null)
+            Positioned(
+              right: 10,
+              top: 10,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: math.max(100, box.maxHeight - 20)),
+                child: _panneau(p),
+              ),
+            ),
+        ]),
+      );
     });
   }
+
+  Widget _bandeauFil(Pal p) => Material(
+        color: p.accent,
+        borderRadius: BorderRadius.circular(20),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Flexible(
+              child: Text('Fil depuis ${_libelleBorne(_debut!)} — toucher l\'autre borne (le vide pose un coude)',
+                  style: TextStyle(color: p.surAccent, fontSize: 13)),
+            ),
+            if (_coudesEnCours.isNotEmpty) ...[
+              const SizedBox(width: 10),
+              InkWell(
+                  onTap: () => setState(() => _coudesEnCours.removeLast()),
+                  child: Icon(Icons.undo, size: 20, color: p.surAccent)),
+            ],
+            const SizedBox(width: 10),
+            InkWell(onTap: _annulerFil, child: Icon(Icons.close, size: 20, color: p.surAccent)),
+          ]),
+        ),
+      );
 
   String _libelleBorne(Borne b) {
     for (final x in _bornes()) {
@@ -636,252 +1025,173 @@ class _CablageViewState extends State<CablageView> {
   }
 
   Widget _panneau(Pal p) {
-    final cab = c.layout.cablage;
     final k = _compSel == null ? null : cab.composant(_compSel!);
-    Fil? fil;
-    for (final f in cab.fils) {
-      if (f.id == _filSel) fil = f;
-    }
+    final fil = _fil(_filSel);
     return Container(
-      width: 250,
+      width: 260,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: p.surface.withAlpha(0xF0),
+        color: p.surface.withAlpha(0xF4),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: p.bordure),
       ),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        if (k != null) ...[
-          Text(k.def?.nom ?? k.type, style: TextStyle(fontSize: 12, color: p.texteFaible)),
-          const SizedBox(height: 6),
-          TextFormField(
-            key: ValueKey('nom|${k.id}'),
-            initialValue: k.nom,
-            decoration: decoChamp(context, label: 'Nom'),
-            onFieldSubmitted: (v) {
-              if (v.trim().isNotEmpty && v != k.nom) c.appliquer(() => k.nom = v.trim());
-            },
-          ),
-          if (k.def?.categorie == 'relais')
-            SwitchListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Module actif à l\'état bas', style: TextStyle(fontSize: 13)),
-              value: k.params['actif_bas'] != false,
-              onChanged: (v) => c.appliquer(() => k.params['actif_bas'] = v),
-            ),
-          if (k.def?.estCarte ?? false)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text('Carte cible des programmes (export Arduino).',
-                  style: TextStyle(fontSize: 12, color: p.texteDoux)),
-            ),
-          const SizedBox(height: 8),
-          Row(children: [
-            if (k.type == 'perso')
-              TextButton(
-                  onPressed: () async {
-                    final r = await _dialoguePerso(k.params);
-                    if (r != null) {
-                      c.appliquer(() {
-                        k.params
-                          ..['nom'] = r['nom']
-                          ..['broches'] = r['broches'];
-                      });
-                    }
-                  },
-                  child: const Text('Broches…')),
-            const Spacer(),
-            IconButton(
-                tooltip: 'Supprimer le composant et ses fils',
-                onPressed: () => _supprimerComposant(k.id),
-                icon: IconeFine(Ic.poubelle, couleur: p.danger)),
-          ]),
-        ],
-        if (fil != null) ...[
-          Text('Fil ${fil.id}', style: TextStyle(fontSize: 12, color: p.texteFaible)),
-          const SizedBox(height: 4),
-          Text('${_libelleBorne(fil.a)}  →  ${_libelleBorne(fil.b)}', style: const TextStyle(fontSize: 13)),
-          const SizedBox(height: 8),
-          Wrap(spacing: 6, runSpacing: 6, children: [
-            for (final col in kCouleursFils)
-              GestureDetector(
-                onTap: () => c.appliquer(() => fil!.couleur = col),
-                child: Container(
-                  width: 24,
-                  height: 24,
-                  decoration: BoxDecoration(
-                    color: Color(col),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: fil.couleur == col ? p.texte : Colors.transparent, width: 2),
-                  ),
-                ),
-              ),
-          ]),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerRight,
-            child: IconButton(
-                tooltip: 'Supprimer le fil',
-                onPressed: () {
-                  c.appliquer(() => cab.fils.removeWhere((f) => f.id == fil!.id));
-                  setState(() => _filSel = null);
-                },
-                icon: IconeFine(Ic.poubelle, couleur: p.danger)),
-          ),
-        ],
-      ]),
+      child: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (k != null) ..._panneauComposant(p, k),
+          if (fil != null) ..._panneauFil(p, fil),
+        ]),
+      ),
     );
   }
-}
 
-class _PeintreCablage extends CustomPainter {
-  _PeintreCablage(this.s, this.p);
-  final _CablageViewState s;
-  final Pal p;
+  List<Widget> _panneauComposant(Pal p, ComposantInstance k) => [
+        Text(k.def?.nom ?? k.type, style: TextStyle(fontSize: 12, color: p.texteFaible)),
+        const SizedBox(height: 6),
+        TextFormField(
+          key: ValueKey('nom|${k.id}|${k.nom}'),
+          initialValue: k.nom,
+          decoration: decoChamp(context, label: 'Nom'),
+          onFieldSubmitted: (v) {
+            if (v.trim().isNotEmpty && v != k.nom) c.appliquer(() => k.nom = v.trim());
+          },
+        ),
+        if (k.def?.categorie == 'relais')
+          SwitchListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Module actif à l\'état bas', style: TextStyle(fontSize: 13)),
+            value: k.params['actif_bas'] != false,
+            onChanged: (v) => c.appliquer(() => k.params['actif_bas'] = v),
+          ),
+        if (k.type == 'bouton') ..._reglagesBouton(p, k),
+        if (k.type == 'alim_16vac')
+          _note(p, '16 V alternatif : uniquement vers les contacts de relais et les moteurs d\'aiguillage.'),
+        if (k.def?.estCarte ?? false) _note(p, 'Carte cible des programmes (export Arduino).'),
+        const SizedBox(height: 8),
+        Row(children: [
+          OutlinedButton.icon(
+            onPressed: () => _pivoter(k.id),
+            icon: const IconeFine(Ic.tournerD, taille: 18),
+            label: const Text('Pivoter 90°'),
+          ),
+          const Spacer(),
+          IconButton(
+              tooltip: 'Supprimer le composant et ses fils',
+              onPressed: () => _supprimerComposant(k.id),
+              icon: IconeFine(Ic.poubelle, couleur: p.danger)),
+        ]),
+        if (k.type == 'perso')
+          TextButton(
+              onPressed: () async {
+                final r = await _dialoguePerso(k.params);
+                if (r != null) {
+                  c.appliquer(() {
+                    k.params
+                      ..['nom'] = r['nom']
+                      ..['broches'] = r['broches'];
+                  });
+                }
+              },
+              child: const Text('Broches…')),
+      ];
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = s.c;
-    canvas.drawRect(Offset.zero & size, Paint()..color = p.canvas);
-    canvas.save();
-    canvas.translate(s._pan.dx, s._pan.dy);
-    canvas.scale(s._echelle);
-    final px = 1 / s._echelle;
+  Widget _note(Pal p, String t) => Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(t, style: TextStyle(fontSize: 12, color: p.texteDoux)),
+      );
 
-    if (s._afficherPlan) {
-      for (final r in c.layout.support) {
-        final rect = Rect.fromLTWH(r.x, r.y, r.largeur, r.hauteur);
-        canvas.drawRect(rect, Paint()..color = p.supportFond.withAlpha(0x80));
-        canvas.drawRect(rect, Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = px
-          ..color = p.supportBord);
-      }
-      for (final r in c.layout.rails) {
-        final dp = cheminsDe(c.def(r.defId));
-        canvas.save();
-        canvas.translate(r.x, r.y);
-        canvas.rotate(r.cap * kDegToRad);
-        final trait = Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = kLargeurBallast
-          ..color = p.ballastNeutre.withAlpha(0x55);
-        for (final path in dp.centres) {
-          canvas.drawPath(path, trait);
-        }
-        trait
-          ..strokeWidth = math.max(1.2, px)
-          ..color = p.railInactif;
-        for (final path in dp.centres) {
-          canvas.drawPath(path, trait);
-        }
-        canvas.restore();
+  List<Widget> _reglagesBouton(Pal p, ComposantInstance k) {
+    final cibles = ciblesBouton(c.layout, c.def);
+    final cible = cibles.any((x) => x.$1 == k.params['cible']) ? k.params['cible'] as String : null;
+    var etats = const <String>[];
+    if (cible != null && cible.startsWith('aig:')) {
+      final r = c.rail(cible.substring(4));
+      if (r != null) {
+        final d = c.def(r.defId);
+        etats = [
+          for (var e = 0; e < d.etats.length; e++)
+            e < d.nomsEtats.length ? d.nomsEtats[e] : 'position ${e + 1}'
+        ];
       }
     }
-
-    // Fils.
-    final cab = c.layout.cablage;
-    for (final f in cab.fils) {
-      final a = s._positionBorne(f.a), b = s._positionBorne(f.b);
-      if (a == null || b == null) continue;
-      final sel = f.id == s._filSel;
-      final path = s._cheminFil(a, b);
-      if (sel) {
-        canvas.drawPath(path, Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = math.max(5.0, 6 * px)
-          ..color = p.selection);
-      }
-      canvas.drawPath(path, Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = math.max(2.0, 2.2 * px)
-        ..strokeCap = StrokeCap.round
-        ..color = Color(f.couleur));
-    }
-
-    // Composants.
-    for (final k in cab.composants) {
-      final d = k.def;
-      if (d == null) continue;
-      final rect = RRect.fromRectAndRadius(Rect.fromLTWH(k.x, k.y, d.largeur, d.hauteur), const Radius.circular(5));
-      if (k.id == s._compSel) {
-        canvas.drawRRect(rect.inflate(3 * px), Paint()..color = p.selection);
-      }
-      canvas.drawRRect(rect, Paint()..color = p.surface);
-      canvas.drawRRect(rect, Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = math.max(1.5, 1.2 * px)
-        ..color = p.bordureForte);
-      _texte(canvas, k.nom, Offset(k.x + 6, k.y + 4), 10, p.texte, bold: true, largeurMax: d.largeur - 10);
-      _texte(canvas, d.nom, Offset(k.x + 6, k.y + 15), 6.5, p.texteFaible, largeurMax: d.largeur - 10);
-      for (final b in d.broches) {
-        final pos = d.positionBroche(b.id)!;
-        final o = Offset(k.x + pos.$1, k.y + pos.$2);
-        final cabl = cab.filsDe(Borne.composant(k.id, b.id)).isNotEmpty;
-        canvas.drawCircle(o, 3.2, Paint()
-          ..color = _couleurType(b.type, p)
-          ..style = cabl ? PaintingStyle.fill : PaintingStyle.stroke
-          ..strokeWidth = 1.2);
-        final etiquette = b.nom + (b.pwm ? '~' : '');
-        if (b.droite) {
-          _texte(canvas, etiquette, Offset(o.dx - 6, o.dy - 4.2), 7, p.texteDoux, droite: true);
-        } else {
-          _texte(canvas, etiquette, Offset(o.dx + 6, o.dy - 4.2), 7, p.texteDoux);
-        }
-      }
-    }
-
-    // Points électriques des rails, alimentations.
-    for (final b in s._bornes()) {
-      if (b.borne.genre == GenreBorne.composant) continue;
-      final cabl = cab.filsDe(b.borne).isNotEmpty;
-      final r = math.max(3.0, 4 * px);
-      canvas.drawCircle(b.monde, r, Paint()
-        ..color = _couleurType(b.type, p)
-        ..style = cabl ? PaintingStyle.fill : PaintingStyle.stroke
-        ..strokeWidth = math.max(1.0, px));
-    }
-    // Problèmes : halo rouge sur les bornes concernées.
-    for (final pb in s._problemes) {
-      if (pb.niveau == Gravite.info) continue;
-      for (final b in pb.bornes) {
-        final o = s._positionBorne(b);
-        if (o == null) continue;
-        canvas.drawCircle(o, 7, Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = math.max(1.5, 1.5 * px)
-          ..color = pb.niveau == Gravite.erreur ? p.danger : p.attention);
-      }
-    }
-    // Borne de départ d'un fil.
-    final d = s._debut;
-    if (d != null) {
-      final o = s._positionBorne(d);
-      if (o != null) {
-        canvas.drawCircle(o, 8, Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = math.max(2.0, 2 * px)
-          ..color = p.accent);
-      }
-    }
-    canvas.restore();
+    final etat = (k.params['etat'] as num?)?.toInt() ?? 0;
+    return [
+      const SizedBox(height: 8),
+      DropdownButtonFormField<String>(
+        key: ValueKey('cible|${k.id}|$cible'),
+        initialValue: cible,
+        isExpanded: true,
+        decoration: decoChamp(context, label: 'Action du bouton'),
+        items: [for (final x in cibles) DropdownMenuItem(value: x.$1, child: Text(x.$2))],
+        onChanged: (v) => c.appliquer(() {
+          k.params['cible'] = v;
+          k.params['etat'] = 0;
+        }),
+      ),
+      if (etats.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        DropdownButtonFormField<int>(
+          key: ValueKey('etat|${k.id}|$cible|$etat'),
+          initialValue: etat < etats.length ? etat : 0,
+          isExpanded: true,
+          decoration: decoChamp(context, label: 'Position demandée'),
+          items: [for (var e = 0; e < etats.length; e++) DropdownMenuItem(value: e, child: Text(etats[e]))],
+          onChanged: (v) => c.appliquer(() => k.params['etat'] = v ?? 0),
+        ),
+      ],
+      _note(p, 'Câbler une borne sur une E/S de la carte et l\'autre sur GND.'),
+    ];
   }
 
-  void _texte(Canvas canvas, String t, Offset o, double taille, Color col,
-      {bool bold = false, bool droite = false, double? largeurMax}) {
-    final tp = TextPainter(
-      text: TextSpan(
-          text: t,
-          style: TextStyle(fontSize: taille, color: col, fontWeight: bold ? FontWeight.w600 : FontWeight.w400)),
-      textDirection: TextDirection.ltr,
-      maxLines: 1,
-      ellipsis: '…',
-    )..layout(maxWidth: largeurMax ?? 200);
-    tp.paint(canvas, droite ? Offset(o.dx - tp.width, o.dy) : o);
-    tp.dispose();
-  }
-
-  @override
-  bool shouldRepaint(covariant _PeintreCablage o) => true;
+  List<Widget> _panneauFil(Pal p, Fil fil) => [
+        Text('Fil ${fil.id}', style: TextStyle(fontSize: 12, color: p.texteFaible)),
+        const SizedBox(height: 4),
+        Text('${_libelleBorne(fil.a)}  →  ${_libelleBorne(fil.b)}', style: const TextStyle(fontSize: 13)),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final col in kCouleursFils)
+            GestureDetector(
+              onTap: () => c.appliquer(() => fil.couleur = col),
+              child: Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: Color(col),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: fil.couleur == col ? p.texte : Colors.transparent, width: 3),
+                ),
+              ),
+            ),
+        ]),
+        _note(p, 'Glisser un coude ou un segment. Appui long : ajouter / retirer un coude.'),
+        Wrap(spacing: 4, children: [
+          TextButton(
+              onPressed: () {
+                final t = _trace(fil);
+                if (t == null) return;
+                var best = 0;
+                for (var i = 1; i + 1 < t.length; i++) {
+                  if ((t[i + 1] - t[i]).distance > (t[best + 1] - t[best]).distance) best = i;
+                }
+                _ajouterCoude(fil, (t[best] + t[best + 1]) / 2);
+              },
+              child: const Text('Ajouter un coude')),
+          if (_coudeSel != null && _coudeSel! < fil.points.length)
+            TextButton(onPressed: () => _retirerCoude(fil, _coudeSel!), child: const Text('Retirer le coude')),
+          if (fil.points.isNotEmpty)
+            TextButton(
+                onPressed: () {
+                  c.appliquer(() => fil.points = []);
+                  setState(() => _coudeSel = null);
+                },
+                child: const Text('Tracé automatique')),
+        ]),
+        Align(
+          alignment: Alignment.centerRight,
+          child: IconButton(
+              tooltip: 'Supprimer le fil',
+              onPressed: () => _supprimerFil(fil.id),
+              icon: IconeFine(Ic.poubelle, couleur: p.danger)),
+        ),
+      ];
 }

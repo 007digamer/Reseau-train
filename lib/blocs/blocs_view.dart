@@ -50,9 +50,9 @@ class BlocsView extends StatefulWidget {
 
 class _BlocsViewState extends State<BlocsView> {
   String? _progId;
-  String _cat = 'evenement';
   _Slot? _slot;
   Bloc? _sel;
+  final ScrollController _scrollPalette = ScrollController();
 
   EditorController get c => widget.c;
 
@@ -76,6 +76,7 @@ class _BlocsViewState extends State<BlocsView> {
   void dispose() {
     c.removeListener(_maj);
     widget.session.removeListener(_maj);
+    _scrollPalette.dispose();
     super.dispose();
   }
 
@@ -528,89 +529,86 @@ class _BlocsViewState extends State<BlocsView> {
   }
 
   // ------------------------------------------------------------ palette
+  /// Liste continue de tous les blocs ; la couleur indique la catégorie.
   Widget _palette(Programme p, Pal pal) {
-    final defs = kBlocs.where((d) => d.categorie == _cat).toList();
+    final defs = [
+      for (final k in kCategoriesBlocs) ...kBlocs.where((d) => d.categorie == k),
+    ];
     return Container(
       width: 220,
       decoration: BoxDecoration(color: pal.surface, border: Border(right: BorderSide(color: pal.bordure))),
       child: Column(children: [
-        SizedBox(
-          height: 66,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(6),
-            child: Wrap(spacing: 4, runSpacing: 4, children: [
-              for (final k in kCategoriesBlocs)
-                GestureDetector(
-                  onTap: () => setState(() => _cat = k),
-                  child: Tooltip(
-                    message: kLibellesCategoriesBlocs[k] ?? k,
-                    child: Container(
-                      width: 24,
-                      height: 24,
-                      decoration: BoxDecoration(
-                        color: _couleursCategories[k],
-                        shape: BoxShape.circle,
-                        border: Border.all(color: _cat == k ? pal.texte : Colors.transparent, width: 2),
-                      ),
-                    ),
-                  ),
-                ),
-            ]),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(kLibellesCategoriesBlocs[_cat] ?? '',
-                  style: TextStyle(fontSize: 12, color: pal.texteFaible))),
-        ),
-        Expanded(
-          child: ListView(padding: const EdgeInsets.all(8), children: [
-            for (final d in defs)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Tooltip(
-                  message: d.aide,
-                  child: LongPressDraggable<_Charge>(
-                    data: _Charge(Bloc.nouveau(d.type), null),
-                    feedback: Material(
-                      color: Colors.transparent,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        decoration: BoxDecoration(color: _couleurDe(d), borderRadius: BorderRadius.circular(6)),
-                        child: Text(d.libelle.replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) => '…'),
-                            style: const TextStyle(color: Colors.white)),
-                      ),
-                    ),
-                    child: GestureDetector(
-                      onTap: () => _toucherPalette(d, p),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                        decoration: BoxDecoration(
-                          color: _couleurDe(d),
-                          borderRadius: d.forme == FormeBloc.chapeau
-                              ? const BorderRadius.vertical(top: Radius.circular(14), bottom: Radius.circular(5))
-                              : (d.forme == FormeBloc.condition
-                                  ? BorderRadius.circular(14)
-                                  : BorderRadius.circular(5)),
-                        ),
-                        child: Text(
-                            d.libelle.replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) => '…'),
-                            style: const TextStyle(color: Colors.white, fontSize: 13)),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text('Toucher : insérer à l\'emplacement « + ».\nMaintenir : glisser dans un script.',
-                  style: TextStyle(fontSize: 11, color: pal.texteFaible)),
-            ),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: pal.bordure))),
+          child: Wrap(spacing: 8, runSpacing: 2, children: [
+            for (final k in kCategoriesBlocs)
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                Container(
+                    width: 9,
+                    height: 9,
+                    decoration: BoxDecoration(color: _couleursCategories[k], shape: BoxShape.circle)),
+                const SizedBox(width: 3),
+                Text(kLibellesCategoriesBlocs[k] ?? k, style: TextStyle(fontSize: 10, color: pal.texteDoux)),
+              ]),
           ]),
         ),
+        Expanded(
+          child: Scrollbar(
+            controller: _scrollPalette,
+            child: ListView(
+                key: const ValueKey('palette-blocs'),
+                controller: _scrollPalette,
+                padding: const EdgeInsets.all(8),
+                children: [
+                  for (final d in defs) _blocPalette(d, p),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text('Toucher : insérer à l\'emplacement « + ».\nMaintenir : glisser dans un script.',
+                        style: TextStyle(fontSize: 11, color: pal.texteFaible)),
+                  ),
+                ]),
+          ),
+        ),
       ]),
+    );
+  }
+
+  Widget _blocPalette(BlocDef d, Programme p) {
+    final texte = d.libelle.replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) => '…');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Tooltip(
+        message: d.aide,
+        child: LongPressDraggable<_Charge>(
+          data: _Charge(Bloc.nouveau(d.type), null),
+          feedback: Material(
+            color: Colors.transparent,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(color: _couleurDe(d), borderRadius: BorderRadius.circular(6)),
+              child: Text(texte, style: const TextStyle(color: Colors.white)),
+            ),
+          ),
+          child: GestureDetector(
+            onTap: () => _toucherPalette(d, p),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: _couleurDe(d),
+                borderRadius: d.forme == FormeBloc.chapeau
+                    ? const BorderRadius.vertical(top: Radius.circular(14), bottom: Radius.circular(5))
+                    : (d.forme == FormeBloc.condition
+                        ? BorderRadius.circular(14)
+                        : BorderRadius.circular(5)),
+              ),
+              child: Text(texte, style: const TextStyle(color: Colors.white, fontSize: 13)),
+            ),
+          ),
+        ),
+      ),
     );
   }
 

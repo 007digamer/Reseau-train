@@ -1,0 +1,114 @@
+// Tests d'interface : gestes du câblage (déplacement, rotation, fils) et
+// palette de blocs.
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reseau_jouef/blocs/blocs_view.dart';
+import 'package:reseau_jouef/cablage/cablage_view.dart';
+import 'package:reseau_jouef/editor/editor_controller.dart';
+import 'package:reseau_jouef/logic/routage.dart';
+import 'package:reseau_jouef/logic/sim_session.dart';
+import 'package:reseau_jouef/model/cablage.dart';
+import 'package:reseau_jouef/model/catalogue.dart';
+import 'package:reseau_jouef/model/layout.dart';
+import 'package:reseau_jouef/model/programme.dart';
+import 'package:reseau_jouef/theme/theme.dart';
+
+EditorController controleur(Layout l) => EditorController(
+    catalogue: Catalogue.construire(File('assets/catalogue/catalogue.json').readAsStringSync(), null),
+    layout: l);
+
+const taille = Size(1100, 700);
+
+Future<void> afficher(WidgetTester t, Widget w, [Size s = taille]) async {
+  t.view.physicalSize = s;
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.reset);
+  await t.pumpWidget(MaterialApp(theme: construireTheme(Brightness.light), home: Scaffold(body: w)));
+  await t.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('câblage : déplacer, annuler, pivoter, relier, déplacer un segment', (t) async {
+    final l = Layout(id: 't', nom: 't');
+    l.cablage.composants.addAll([
+      ComposantInstance(id: 'K1', type: 'arduino_mega', nom: 'Mega'),
+      ComposantInstance(id: 'K2', type: 'l298n', nom: 'Pont', x: 399),
+    ]);
+    final c = controleur(l);
+    await afficher(t, CablageView(c: c));
+    ComposantInstance k(String id) => c.layout.cablage.composant(id)!;
+
+    // Même calcul que « Ajuster la vue ».
+    final r = k('K1').emprise.expandToInclude(k('K2').emprise);
+    final e = math.min(taille.width / (r.width + 60), taille.height / (r.height + 60));
+    Offset ecran(Offset m) => Offset(taille.width / 2, taille.height / 2) + (m - r.center) * e;
+
+    // Glisser le corps (pas seulement l'en-tête) puis annuler.
+    final depart = k('K1').centre;
+    await t.dragFrom(ecran(depart), Offset(70 * e, 35 * e));
+    await t.pumpAndSettle();
+    expect(k('K1').x, closeTo(70, 7));
+    expect(k('K1').y, closeTo(35, 7));
+    c.annuler();
+    await t.pumpAndSettle();
+    expect(k('K1').x, 0);
+
+    // Relier deux broches.
+    await t.tapAt(ecran(k('K1').positionBroche('D22')!));
+    await t.pump(const Duration(milliseconds: 500));
+    await t.tapAt(ecran(k('K2').positionBroche('IN1')!));
+    await t.pump(const Duration(milliseconds: 500));
+    expect(c.layout.cablage.fils.length, 1);
+
+    // Déplacer le segment vertical du fil sélectionné.
+    List<Offset> trace() {
+      final f = c.layout.cablage.fils.single;
+      return tracerFil(
+          BoutFil(k('K1').positionBroche('D22')!, k('K1').directionBroche('D22')),
+          BoutFil(k('K2').positionBroche('IN1')!, k('K2').directionBroche('IN1')),
+          f.points);
+    }
+
+    final t0 = trace();
+    var i = 0;
+    for (var n = 0; n + 1 < t0.length; n++) {
+      if ((t0[n].dx - t0[n + 1].dx).abs() < 0.01) i = n;
+    }
+    final milieu = (t0[i] + t0[i + 1]) / 2;
+    await t.dragFrom(ecran(milieu), Offset(49 * e, 0));
+    await t.pumpAndSettle();
+    final f = c.layout.cablage.fils.single;
+    expect(f.points, isNotEmpty);
+    expect(trace().any((p) => (p.dx - (milieu.dx + 49)).abs() <= 7), isTrue, reason: '${trace()}');
+
+    // Le tracé manuel survit à la sauvegarde et suit le composant.
+    expect(Fil.fromJson(f.toJson())!.points, f.points);
+    await t.dragFrom(ecran(k('K2').centre), Offset(0, 70 * e));
+    await t.pumpAndSettle();
+    expect(trace().last, k('K2').positionBroche('IN1'));
+    expect(c.layout.cablage.fils.single.points, isNotEmpty);
+
+    // Rotation par le bouton.
+    await t.tapAt(ecran(k('K2').centre));
+    await t.pump(const Duration(milliseconds: 500));
+    await t.tap(find.text('Pivoter 90°'));
+    await t.pumpAndSettle();
+    expect(k('K2').rotation, 90);
+    expect(trace().last, k('K2').positionBroche('IN1'));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('blocs : une seule liste continue avec tous les blocs', (t) async {
+    final l = Layout.nouveau('t', 't')..programmes.add(Programme(id: 'P1', nom: 'Essai'));
+    final c = controleur(l);
+    final s = SimSession(c);
+    await afficher(t, BlocsView(c: c, session: s), const Size(1280, 4000));
+    final liste = find.byKey(const ValueKey('palette-blocs'));
+    expect(liste, findsOneWidget);
+    expect(find.descendant(of: liste, matching: find.byType(Tooltip)), findsNWidgets(kBlocs.length));
+    expect(t.takeException(), isNull);
+  });
+}

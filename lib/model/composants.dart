@@ -9,11 +9,12 @@
 /// alimentation externe ; logique : entrée de commande d'un module (IN, EN) ;
 /// vcc : alimentation logique d'un module (5 V) ; puissance : entrée de
 /// puissance d'un module (+12 V) ; sortie : sortie de puissance (OUT) ;
-/// contact : contact de relais (COM, NO, NC) ; charge : borne d'une lampe /
-/// LED ; passif : borne libre (composant perso).
+/// contact : contact sec (relais COM/NO/NC, bouton) ; charge : borne d'une
+/// lampe / LED ; ac : borne d'une source 16 V alternatif (aiguillages) ;
+/// passif : borne libre (composant perso).
 const List<String> kTypesBroches = [
   'gpio', 'v5', 'v3', 'vin', 'gnd', 'v12', 'logique', 'vcc', 'puissance',
-  'sortie', 'contact', 'charge', 'passif',
+  'sortie', 'contact', 'charge', 'ac', 'passif',
 ];
 
 const Map<String, String> kLibellesTypesBroches = {
@@ -22,13 +23,14 @@ const Map<String, String> kLibellesTypesBroches = {
   'v3': '3,3 V (sortie)',
   'vin': 'VIN (entrée alim.)',
   'gnd': 'Masse',
-  'v12': '+ alimentation',
+  'v12': '+ continu (DC)',
   'logique': 'Entrée logique',
   'vcc': 'Alim. logique 5 V',
   'puissance': 'Entrée puissance',
   'sortie': 'Sortie puissance',
   'contact': 'Contact',
   'charge': 'Charge',
+  'ac': '16 V alternatif (~)',
   'passif': 'Passif',
 };
 
@@ -67,7 +69,7 @@ class BrocheDef {
 class ComposantDef {
   final String type;
   final String nom;
-  final String categorie; // carte | puissance | relais | sortie | alimentation | perso
+  final String categorie; // carte | puissance | relais | sortie | entree | alimentation | perso
   final double largeur;
   final List<BrocheDef> broches;
   final Map<String, dynamic> parametresDefaut;
@@ -228,9 +230,9 @@ final ComposantDef _ampoule = ComposantDef(
 
 final ComposantDef _alim = ComposantDef(
   'alim_12v',
-  'Alimentation continue',
+  'Alimentation continue 12 V (DC)',
   'alimentation',
-  80,
+  96,
   const [
     BrocheDef('P', 'v12', nom: '+', droite: true, requis: true),
     BrocheDef('M', 'gnd', nom: '−', droite: true, requis: true),
@@ -238,9 +240,38 @@ final ComposantDef _alim = ComposantDef(
   parametresDefaut: const {'tension': 12.0},
 );
 
+/// Source alternative des moteurs d'aiguillage Jouef : deux bornes sans
+/// polarité, à ne jamais relier au continu ni à la logique.
+final ComposantDef _alimAc = ComposantDef(
+  'alim_16vac',
+  'Alimentation 16 V alternatif (aiguillages)',
+  'alimentation',
+  96,
+  const [
+    BrocheDef('AC1', 'ac', nom: '~ 1', droite: true, requis: true),
+    BrocheDef('AC2', 'ac', nom: '~ 2', droite: true, requis: true),
+  ],
+  parametresDefaut: const {'tension': 16.0, 'courant': 'alternatif'},
+);
+
+/// Bouton poussoir physique : entre une E/S de la carte et la masse. Son
+/// action (params cible / etat) est exécutée par la carte, même sans tablette.
+final ComposantDef _bouton = ComposantDef(
+  'bouton',
+  'Bouton poussoir',
+  'entree',
+  80,
+  const [
+    BrocheDef('A', 'contact', nom: '1', requis: true),
+    BrocheDef('B', 'contact', nom: '2', droite: true, requis: true),
+  ],
+  parametresDefaut: const {'cible': null, 'etat': 0},
+);
+
 /// Composants intégrés, dans l'ordre de la palette.
 final List<ComposantDef> kComposantsIntegres = [
-  _mega, _uno, _esp32, _l298n, _relais(1), _relais(2), _relais(4), _led, _ampoule, _alim,
+  _mega, _uno, _esp32, _l298n, _relais(1), _relais(2), _relais(4), _led, _ampoule, _bouton,
+  _alim, _alimAc,
 ];
 
 final Map<String, ComposantDef> _parType = {for (final d in kComposantsIntegres) d.type: d};
@@ -294,7 +325,7 @@ List<Map<String, dynamic>> lireBrochesTexte(String texte) {
       'id': id,
       'nom': id,
       'type': type,
-      'droite': droite ?? !(const ['gnd', 'v12', 'puissance', 'vcc', 'v5', 'v3', 'vin'].contains(type)),
+      'droite': droite ?? !(const ['gnd', 'v12', 'puissance', 'vcc', 'v5', 'v3', 'vin', 'ac'].contains(type)),
     });
   }
   return res;

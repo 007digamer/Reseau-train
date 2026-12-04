@@ -88,6 +88,7 @@ class Materiel {
   final Map<String, PinCarte> detecteurs = {}; // rail détecteur -> broche
   final Map<String, Map<int, Sortie>> relais = {}; // composant -> voie -> commande
   final Map<String, Sortie> lumieres = {}; // composant -> commande
+  final Map<String, PinCarte> boutons = {}; // bouton physique -> entrée
   final List<String> problemes = [];
   final Set<String> cartesUtilisees = {};
 }
@@ -212,6 +213,10 @@ class _Ctx {
     }
     return null;
   }
+
+  bool _aLaMasse(Borne b) => res.membres(b).any((x) =>
+      x.genre == GenreBorne.composant &&
+      comp(x.element)?.def?.broche(x.broche)?.type == 'gnd');
 
   PinCarte? gpioDeBroche(String compId, String broche) =>
       gpioDe(Borne.composant(compId, broche));
@@ -349,6 +354,20 @@ class _Ctx {
         }
         if (voies.isNotEmpty) m.relais[c.id] = voies;
       }
+      if (c.type == 'bouton') {
+        // Une borne sur une E/S, l'autre à la masse (actif à l'état bas).
+        final a = Borne.composant(c.id, 'A'), b = Borne.composant(c.id, 'B');
+        if (res.net(a) != res.net(b)) {
+          for (final (x, y) in [(a, b), (b, a)]) {
+            if (!_aLaMasse(y)) continue;
+            final pin = gpioDe(x);
+            if (pin != null) {
+              m.boutons[c.id] = pin;
+              break;
+            }
+          }
+        }
+      }
       if (c.type == 'led' || c.type == 'ampoule') {
         final borne = Borne.composant(c.id, c.type == 'led' ? 'A' : 'B1');
         final cm = commandeDuNet(borne);
@@ -366,3 +385,18 @@ Materiel deduireMateriel(Layout l, DefResolver def, Topologie topo, {String? car
   ctx.construire();
   return ctx.m;
 }
+
+/// Actions possibles d'un bouton physique : clé « aig:R5 », « rel:K4/1 » ou
+/// « lum:K6 » et libellé. Pour un aiguillage, params['etat'] choisit la
+/// position demandée.
+List<(String, String)> ciblesBouton(Layout l, DefResolver def) => [
+      for (final r in l.rails)
+        if (def(r.defId).estAiguillage) ('aig:${r.id}', 'Aiguillage ${r.id}'),
+      for (final c in l.cablage.composants)
+        if (c.def?.categorie == 'relais')
+          for (final b in c.def!.broches)
+            if (b.id.startsWith('IN'))
+              ('rel:${c.id}/${b.id.substring(2)}', '${c.nom} voie ${b.id.substring(2)} (bascule)'),
+      for (final c in l.cablage.composants)
+        if (c.type == 'led' || c.type == 'ampoule') ('lum:${c.id}', '${c.nom} (bascule)'),
+    ];

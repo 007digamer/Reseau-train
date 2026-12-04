@@ -65,6 +65,27 @@ Probleme? verifierFil(Layout l, DefResolver def, Fil f) {
   final b = [f.a, f.b];
 
   if (f.a == f.b) return Probleme(Gravite.erreur, 'Fil bouclé sur $nA', b);
+  if (ta == 'ac' || tb == 'ac') {
+    if (ta == 'ac' && tb == 'ac') {
+      return f.a.element == f.b.element
+          ? Probleme(Gravite.erreur, 'Court-circuit de l\'alimentation 16 V alternatif : $nA – $nB', b)
+          : Probleme(Gravite.avertissement, 'Deux sources alternatives reliées : $nA – $nB', b);
+    }
+    final autre = ta == 'ac' ? tb : ta;
+    if (_logiques.contains(autre) || autre == 'signal') {
+      return Probleme(Gravite.erreur, '16 V alternatif sur la logique : $nA – $nB (carte détruite)', b);
+    }
+    if (const {'gnd', 'v12', 'puissance', 'sortie'}.contains(autre)) {
+      return Probleme(Gravite.erreur, 'Alternatif et continu reliés : $nA – $nB', b);
+    }
+    if (autre == 'rail') {
+      return Probleme(Gravite.erreur, '16 V alternatif sur la voie : les trains Jouef sont en continu ($nA – $nB)', b);
+    }
+    if (autre == 'moteur') {
+      return Probleme(Gravite.avertissement, 'Moteur sur du 16 V alternatif : $nA – $nB', b);
+    }
+    return null;
+  }
   if (paire((t) => _sources.contains(t) || t == 'vin' || t == 'puissance', (t) => t == 'gnd')) {
     return Probleme(Gravite.erreur, 'Court-circuit : $nA relié à $nB (alimentation sur la masse)', b);
   }
@@ -153,6 +174,8 @@ List<Probleme> validerCablage(Layout l, DefResolver def, Topologie topo) {
     }
   }
 
+  _validerAlternatif(l, def, reseau, res);
+
   // Broches requises non reliées (composants utilisés).
   for (final c in cab.composants) {
     final d = c.def;
@@ -226,12 +249,31 @@ List<Probleme> validerCablage(Layout l, DefResolver def, Topologie topo) {
     usage(s.relais, 'section ${s.sectionId} relais');
   }
   mat.detecteurs.forEach((k, v) => usage(v, 'détecteur $k'));
+  mat.boutons.forEach((k, v) => usage(v, 'bouton $k'));
   mat.aiguillages.forEach((k, v) {
     for (final c in v) {
       usage(c?.pin, 'aiguillage $k');
       usage(c?.pin2, 'aiguillage $k');
     }
   });
+  // Boutons physiques.
+  final cibles = {for (final (cle, _) in ciblesBouton(l, def)) cle};
+  for (final c in cab.composants) {
+    if (c.type != 'bouton') continue;
+    final a = Borne.composant(c.id, 'A'), b = Borne.composant(c.id, 'B');
+    if (cab.filsDe(a).isEmpty && cab.filsDe(b).isEmpty) continue;
+    if (!mat.boutons.containsKey(c.id)) {
+      res.add(Probleme(Gravite.avertissement,
+          '${c.nom} : relier une borne à une E/S de la carte et l\'autre à la masse', [a, b]));
+    }
+    final cible = c.params['cible'];
+    if (cible == null) {
+      res.add(Probleme(Gravite.info, '${c.nom} : aucune action choisie', [a]));
+    } else if (!cibles.contains(cible)) {
+      res.add(Probleme(Gravite.avertissement, '${c.nom} : l\'élément commandé n\'existe plus', [a]));
+    }
+  }
+
   utilisees.forEach((k, v) {
     final distinctes = v.toSet();
     if (distinctes.length > 1) {
@@ -239,4 +281,100 @@ List<Probleme> validerCablage(Layout l, DefResolver def, Topologie topo) {
     }
   });
   return res;
+}
+
+const _typesContinu = {'v12', 'puissance', 'v5', 'v3', 'vin', 'gnd', 'sortie', 'rail'};
+
+/// Contrôles propres au 16 V alternatif : mélanges indirects (par un nœud, un
+/// contact de relais ou un bouton) et retour des moteurs d'aiguillage.
+void _validerAlternatif(Layout l, DefResolver def, Reseau reseau, List<Probleme> res) {
+  final cab = l.cablage;
+  List<Borne> acDe(Borne b) => reseau.membres(b).where((x) => typeBorne(l, def, x) == 'ac').toList();
+  bool continuSur(Borne b) =>
+      reseau.membres(b).any((x) => _typesContinu.contains(typeBorne(l, def, x)));
+
+  // Nœuds contenant une borne alternative.
+  final vus = <int>{};
+  for (final c in cab.composants) {
+    if (c.type != 'alim_16vac') continue;
+    for (final id in ['AC1', 'AC2']) {
+      final b = Borne.composant(c.id, id);
+      final n = reseau.net(b);
+      if (n == null || !vus.add(n)) continue;
+      final m = reseau.membres(b);
+      if (m.length < 2) continue;
+      final autre = Borne.composant(c.id, id == 'AC1' ? 'AC2' : 'AC1');
+      final dejaDirect = res.any((p) => p.niveau == Gravite.erreur && p.bornes.any(m.contains));
+      if (dejaDirect) continue;
+      if (reseau.net(autre) == n) {
+        res.add(Probleme(Gravite.erreur, '${c.nom} : les deux bornes ~ sont reliées (court-circuit)', m));
+      } else if (m.any((x) {
+        final t = typeBorne(l, def, x);
+        return _typesContinu.contains(t) || t == 'gpio' || t == 'logique' || t == 'vcc' || t == 'signal';
+      })) {
+        res.add(Probleme(Gravite.erreur,
+            'Alternatif mélangé au continu ou à la logique sur le nœud de ${c.nom} ${id == 'AC1' ? '~ 1' : '~ 2'}', m));
+      }
+    }
+  }
+
+  for (final c in cab.composants) {
+    final d = c.def;
+    if (d == null) continue;
+    // Contacts d'une même voie de relais : soit alternatif, soit continu.
+    if (d.categorie == 'relais' || c.type == 'bouton') {
+      final groupes = <String, List<Borne>>{};
+      for (final br in d.broches) {
+        if (br.type != 'contact') continue;
+        groupes.putIfAbsent(br.canal ?? '', () => []).add(Borne.composant(c.id, br.id));
+      }
+      groupes.forEach((voie, bornes) {
+        final alt = bornes.any((b) => acDe(b).isNotEmpty);
+        if (!alt) return;
+        if (c.type == 'bouton') {
+          res.add(Probleme(Gravite.erreur,
+              '${c.nom} : 16 V alternatif sur un bouton relié à la carte (utiliser un relais)', bornes));
+        } else if (bornes.any(continuSur)) {
+          res.add(Probleme(Gravite.erreur,
+              '${c.nom} voie $voie : alternatif et continu mélangés sur les contacts', bornes));
+        }
+      });
+    }
+    if (c.type == 'led') {
+      final bornes = [Borne.composant(c.id, 'A'), Borne.composant(c.id, 'K')];
+      if (bornes.any((b) => acDe(b).isNotEmpty)) {
+        res.add(Probleme(Gravite.avertissement, '${c.nom} : LED sur du 16 V alternatif (ajouter une diode)', bornes));
+      }
+    }
+  }
+
+  // Bobine alimentée par un relais en alternatif : le commun du moteur doit
+  // revenir sur l'autre borne de la même source.
+  for (final r in l.rails) {
+    final d = def(r.defId);
+    if (!d.estAiguillage) continue;
+    final communs = [
+      for (final p in d.pointsElectriques)
+        if (p.role == 'moteur_commun') Borne.rail(r.id, p.id)
+    ];
+    for (final p in d.pointsElectriques) {
+      if (p.role != 'moteur_pos') continue;
+      final bobine = Borne.rail(r.id, p.id);
+      for (final x in reseau.membres(bobine)) {
+        if (x.genre != GenreBorne.composant) continue;
+        final k = cab.composant(x.element);
+        final mm = RegExp(r'^(NO|NC)(\d+)$').firstMatch(x.broche);
+        if (k?.def?.categorie != 'relais' || mm == null) continue;
+        for (final src in acDe(Borne.composant(k!.id, 'COM${mm.group(2)}'))) {
+          final retour = Borne.composant(src.element, src.broche == 'AC1' ? 'AC2' : 'AC1');
+          if (communs.isNotEmpty && !communs.any((m) => reseau.net(m) == reseau.net(retour))) {
+            res.add(Probleme(Gravite.avertissement,
+                'Aiguillage ${r.id} : relier le commun du moteur à l\'autre borne ~ de l\'alimentation 16 V',
+                [...communs, retour]));
+            break;
+          }
+        }
+      }
+    }
+  }
 }
