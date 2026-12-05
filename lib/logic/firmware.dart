@@ -186,8 +186,12 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
       final s = liste[e];
       if (s == null || s.pin == null) continue;
       w('  if (aig == $i && etat == $e) {');
-      for (final x in instructionsSortie(s, actif)) {
-        w('    $x');
+      for (final marche in [true, false]) {
+        w('    if (${marche ? '' : '!'}actif) {');
+        for (final x in instructionsSortie(s, marche)) {
+          w('      $x');
+        }
+        w('    }');
       }
       w('    return true;');
       w('  }');
