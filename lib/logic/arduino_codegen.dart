@@ -66,6 +66,10 @@ class _Gen {
   final List<String> compteurs = [];
   final Set<String> sectionsUtilisees = {};
 
+  /// Cibles « rel:K/1 » ou « lum:K » basculées par un bouton physique : les
+  /// blocs tiennent leur état à jour.
+  final Set<String> basculables = {};
+
   int idxDet(String rail) {
     final i = detecteurs.indexOf(rail);
     if (i >= 0) return i;
@@ -161,6 +165,7 @@ class _Gen {
             w('// relais $c voie $n non câblé');
           } else {
             w('digitalWrite(${_pin(s.pin!)}, ${niveauRelaisArduino(s, b['etat'] == true)});');
+            if (basculables.contains('rel:$c/$n')) w('etatBtn_${_id('rel:$c/$n')} = ${b['etat'] == true};');
           }
         case 'lumiere':
           final c = '${b['lum']}';
@@ -172,6 +177,7 @@ class _Gen {
             for (final x in instructionsSortie(s, b['etat'] == true)) {
               w(x);
             }
+            if (basculables.contains('lum:$c')) w('etatBtn_${_id('lum:$c')} = ${b['etat'] == true};');
           }
         case 'attendre':
           w('PT_WAIT_MS(pt, ${(b.nombre('s') * 1000).round().clamp(0, 86400000)}UL);');
@@ -217,6 +223,67 @@ class _Gen {
   }
 }
 
+/// Boutons physiques dans un programme : anti-rebond et impulsions sans delay().
+void _emettreBoutons(StringBuffer o, _Gen g, Materiel m, List<(PinCarte, String, int)> boutons) {
+  final nb = boutons.length;
+  o.writeln('\n// Boutons physiques.');
+  o.writeln('const int BROCHE_BTN[$nb] = {${boutons.map((b) => _pin(b.$1)).join(', ')}};');
+  o.writeln('bool btnBrut[$nb], btnStable[$nb];');
+  o.writeln('uint32_t btnDepuis[$nb];');
+  final aigs = {for (final b in boutons) if (b.$2.startsWith('aig:')) b.$2.substring(4)};
+  for (final r in aigs) {
+    o.writeln('int impPos_${_id(r)} = -1; uint32_t impDebut_${_id(r)};');
+  }
+  o.writeln('void appuiBouton(int i) {');
+  for (var i = 0; i < nb; i++) {
+    final (_, cible, etat) = boutons[i];
+    final cle = cible.substring(4);
+    if (cible.startsWith('aig:')) {
+      final n = _id(cle);
+      o.writeln('  if (i == $i && impPos_$n < 0) {');
+      o.writeln('    impPos_$n = $etat; impDebut_$n = millis();');
+      o.writeln('    aigEtat[${g.aigs.indexOf(cle)}] = $etat; aigOn_$n($etat);');
+      o.writeln('  }');
+      continue;
+    }
+    final Sortie s;
+    if (cible.startsWith('rel:')) {
+      final v = cle.split('/');
+      s = m.relais[v[0]]![int.parse(v[1])]!;
+    } else {
+      s = m.lumieres[cle]!;
+    }
+    List<String> instr(bool on) =>
+        cible.startsWith('rel:') ? ['digitalWrite(${_pin(s.pin!)}, ${niveauRelaisArduino(s, on)});'] : instructionsSortie(s, on);
+    final x = 'etatBtn_${_id(cible)}';
+    o.writeln('  if (i == $i) {');
+    o.writeln('    $x = !$x;');
+    for (final on in [true, false]) {
+      o.writeln('    if (${on ? '' : '!'}$x) {');
+      for (final ligne in instr(on)) {
+        o.writeln('      $ligne');
+      }
+      o.writeln('    }');
+    }
+    o.writeln('  }');
+  }
+  o.writeln('}');
+  o.writeln('void gererBoutons() {');
+  o.writeln('  for (int i = 0; i < $nb; i++) {');
+  o.writeln('    bool appuye = digitalRead(BROCHE_BTN[i]) == LOW;');
+  o.writeln('    if (appuye != btnBrut[i]) { btnBrut[i] = appuye; btnDepuis[i] = millis(); }');
+  o.writeln('    if (btnBrut[i] != btnStable[i] && millis() - btnDepuis[i] >= 30) {');
+  o.writeln('      btnStable[i] = btnBrut[i];');
+  o.writeln('      if (btnStable[i]) appuiBouton(i);');
+  o.writeln('    }');
+  o.writeln('  }');
+  for (final r in aigs) {
+    final n = _id(r);
+    o.writeln('  if (impPos_$n >= 0 && millis() - impDebut_$n >= 150) { aigOff_$n(impPos_$n); impPos_$n = -1; }');
+  }
+  o.writeln('}');
+}
+
 CodeArduino genererArduino(Layout l, DefResolver def, Topologie topo, Programme prog) {
   String? carteId = prog.carte;
   if (carteId == null || l.cablage.composant(carteId) == null) {
@@ -233,6 +300,32 @@ CodeArduino genererArduino(Layout l, DefResolver def, Topologie topo, Programme 
     g.warn.add('Aucune carte dans le câblage : les broches sont à relier à la main.');
   }
   final carte = carteId == null ? null : l.cablage.composant(carteId);
+
+  // Boutons physiques : broche et action.
+  final boutons = <(PinCarte, String, int)>[]; // (broche, cible, position)
+  for (final e in m.boutons.entries) {
+    final c = l.cablage.composant(e.key);
+    final cible = '${c?.params['cible'] ?? ''}';
+    final etat = (c?.params['etat'] as num?)?.toInt() ?? 0;
+    final cle = cible.length > 4 ? cible.substring(4) : '';
+    final voie = cle.split('/');
+    final ok = switch (cible.split(':').first) {
+      'aig' => etat >= 0 && etat < (m.aiguillages[cle]?.length ?? 0) && m.aiguillages[cle]![etat] != null,
+      'rel' => voie.length == 2 && m.relais[voie[0]]?[int.tryParse(voie[1])] != null,
+      'lum' => m.lumieres[cle] != null,
+      _ => false,
+    };
+    if (!ok) {
+      g.warn.add('Bouton ${c?.nom ?? e.key} : action absente ou non câblée (ignoré).');
+      continue;
+    }
+    boutons.add((e.value, cible, etat));
+    if (cible.startsWith('aig:')) {
+      if (!g.aigs.contains(cle)) g.aigs.add(cle);
+    } else {
+      g.basculables.add(cible);
+    }
+  }
 
   // Corps des scripts d'abord (collecte détecteurs, compteurs, sections…).
   final scripts = [for (final s in prog.scripts) if (s.executable) s];
@@ -283,6 +376,9 @@ typedef struct { uint16_t lc; uint32_t t; uint32_t d; } PT;
   }
   for (final v in prog.variables) {
     o.writeln('float v_${_id(v)} = 0;');
+  }
+  for (final x in g.basculables) {
+    o.writeln('bool etatBtn_${_id(x)} = false;');
   }
 
   // Sections.
@@ -362,6 +458,8 @@ typedef struct { uint16_t lc; uint32_t t; uint32_t d; } PT;
     o.writeln('}');
   }
 
+  if (boutons.isNotEmpty) _emettreBoutons(o, g, m, boutons);
+
   // Scripts.
   for (var i = 0; i < scripts.length; i++) {
     o.writeln('PT pt$i; bool run$i = false;');
@@ -420,12 +518,16 @@ typedef struct { uint16_t lc; uint32_t t; uint32_t d; } PT;
     final p = m.detecteurs[r];
     if (p != null) o.writeln('  pinMode(${_pin(p)}, INPUT_PULLUP);  // détecteur $r (actif bas)');
   }
+  for (final b in boutons) {
+    o.writeln('  pinMode(${_pin(b.$1)}, INPUT_PULLUP);  // bouton (vers GND)');
+  }
   for (var i = 0; i < scripts.length; i++) {
     if (scripts[i].blocs.first.type == 'demarrage') o.writeln('  run$i = true;');
   }
   o.writeln('}');
 
   o.writeln('\nvoid loop() {');
+  if (boutons.isNotEmpty) o.writeln('  gererBoutons();');
   o.writeln('  for (int i = 0; i < $nd; i++) {');
   o.writeln('    bool now = DET_PIN[i] >= 0 && digitalRead(DET_PIN[i]) == LOW;');
   o.writeln('    detMont[i] = now && !detPrev[i];');

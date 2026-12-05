@@ -158,7 +158,13 @@ void main() {
         Bloc.nouveau('section_tension')..p['section'] = topo.sectionParAlim['A1'],
       ])
     ]);
-    ecrire('mega_programme', genererArduino(l, resoudre, topo, p).code);
+    final code = genererArduino(l, resoudre, topo, p).code;
+    expect(code, contains('gererBoutons();'));
+    expect(code, contains('aigOff_R1(impPos_R1)'));
+    expect(code, contains('etatBtn_lum_L = !etatBtn_lum_L;'));
+    expect(code, contains('etatBtn_lum_L = false;'));
+    expect(code, contains('INPUT_PULLUP);  // bouton'));
+    ecrire('mega_programme', code);
   });
 
   test('liaison et session : commandes envoyées, boutons physiques reçus', () async {
