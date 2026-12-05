@@ -5,8 +5,10 @@ import '../editor/dialogs.dart';
 import '../editor/editor_canvas.dart';
 import '../editor/editor_controller.dart';
 import '../editor/properties_panel.dart';
+import '../logic/alertes_collecte.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
+import 'alertes_ui.dart';
 
 class ConceptionView extends StatefulWidget {
   const ConceptionView({super.key, required this.c, required this.onEditeurCatalogue});
@@ -35,6 +37,16 @@ class _ConceptionViewState extends State<ConceptionView> {
       Expanded(
         child: Stack(children: [
           Positioned.fill(child: EditorCanvas(c: c)),
+          Positioned.fill(
+              child: SurbrillanceAlerte(
+                  c: c,
+                  cablage: false,
+                  zones: c.zonesAlerte,
+                  cadrer: (z, t) {
+                    c.definirTaille(t);
+                    c.cadrerZone(z);
+                  },
+                  versEcran: c.versEcran)),
           Positioned(left: 12, top: 12, child: PanneauProprietes(c: c)),
           AnimatedPositioned(
             duration: const Duration(milliseconds: 180),
@@ -112,8 +124,7 @@ class _BarreOutils extends StatelessWidget {
               child: SizedBox(width: 22, child: Divider(height: 1, color: p.bordure)),
             );
         final sel = c.selection.isNotEmpty;
-        final avert = [...c.topo.avertissements, ...c.courant.avertissements];
-        final nbAv = avert.length;
+        final alertes = collecterAlertes(c.layout, c.def, c.topo, c.courant);
         final nivLabel = c.niveauActif == null ? 'Tous' : c.niveauDe(c.niveauActif!).nom;
         return Container(
           width: 52,
@@ -190,15 +201,9 @@ class _BarreOutils extends StatelessWidget {
               ),
               outil(
                 Ic.attention,
-                nbAv == 0 ? 'Aucun avertissement' : '$nbAv avertissement(s)',
-                () => afficherListe(context, 'Avertissements', avert),
-                enfant: Badge(
-                  isLabelVisible: nbAv > 0,
-                  label: Text('$nbAv'),
-                  backgroundColor: p.attention,
-                  child: IconeFine(Ic.attention,
-                      taille: 19, couleur: nbAv > 0 ? p.attention : p.texteDoux),
-                ),
+                resumeAlertes(alertes),
+                () => dialogueAlertes(context, c),
+                enfant: IconeAlertes(alertes),
               ),
               separateur(),
               outil(Ic.livre, catalogueOuvert ? 'Masquer le catalogue' : 'Afficher le catalogue',

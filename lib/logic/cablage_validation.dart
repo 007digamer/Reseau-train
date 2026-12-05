@@ -3,10 +3,11 @@
 import '../model/cablage.dart';
 import '../model/electrique.dart';
 import '../model/layout.dart';
+import 'alertes.dart';
 import 'reseau_electrique.dart';
 import 'topology.dart';
 
-enum Gravite { erreur, avertissement, info }
+export 'alertes.dart' show Gravite;
 
 class Probleme {
   final Gravite niveau;

@@ -8,6 +8,7 @@ import 'package:flutter/gestures.dart' show ScaleUpdateDetails;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
+import '../logic/alertes.dart';
 import '../logic/courant.dart';
 import '../logic/history.dart';
 import '../logic/topology.dart';
@@ -242,6 +243,50 @@ class EditorController extends ChangeNotifier {
   void deplacerVue(Offset deltaEcran) {
     pan += deltaEcran;
     notifyListeners();
+  }
+
+  // ------------------------------------------------------------ avertissements
+  /// Avertissement à montrer (touché dans la liste) : la vue concernée le
+  /// cadre et le met en évidence.
+  Alerte? alerte;
+  int serieAlerte = 0, serieAlerteTraitee = 0;
+  void Function(Alerte)? onAlerte; // changement d'onglet
+
+  void montrerAlerte(Alerte a) {
+    alerte = a;
+    serieAlerte++;
+    if (!a.surCablage) {
+      niveauActif = null;
+      selection.clear();
+    }
+    onAlerte?.call(a);
+    notifyListeners();
+  }
+
+  /// Zones (mm) des éléments du plan visés par une alerte.
+  List<Rect> zonesAlerte(Alerte a) {
+    final res = <Rect>[];
+    final alim = layout.alimentations.where((x) => x.id == a.alimentation).firstOrNull;
+    final pose = alim == null ? null : poseEmplacement(alim.pos);
+    if (pose != null) res.add(Rect.fromCircle(center: pose.offset, radius: 40));
+    for (final r in layout.rails.where((r) => a.rails.contains(r.id))) {
+      Rect? b;
+      final bb = def(r.defId).bornes;
+      for (final c in [bb.topLeft, bb.topRight, bb.bottomLeft, bb.bottomRight]) {
+        b = etendreRect(b, Pose(c.dx, c.dy, 0).toWorld(r.pose).offset);
+      }
+      if (b != null) res.add(b.inflate(10));
+    }
+    return res;
+  }
+
+  /// Centre et zoome le plan sur une zone, avec un peu de contexte autour.
+  void cadrerZone(Rect z) {
+    if (taille.isEmpty) return;
+    scale = math.min(taille.width / math.max(z.width * 1.6, 700), taille.height / math.max(z.height * 1.6, 450))
+        .clamp(0.03, 10.0)
+        .toDouble();
+    centrerVue(z.center);
   }
 
   /// Centre la vue sur un point du monde (mm).

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../editor/dialogs.dart';
 import '../editor/editor_controller.dart';
+import '../logic/alertes.dart';
 import '../model/catalogue.dart';
 import '../model/layout.dart';
 import '../services/plein_ecran.dart';
@@ -47,6 +48,7 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
       _minuterie?.cancel();
       _minuterie = Timer(const Duration(seconds: 2), _sauver);
     };
+    c.onAlerte = _allerAlerte;
     WidgetsBinding.instance.addObserver(this);
     // Les barres système réapparues (balayage, clavier) sont masquées à nouveau.
     SystemChrome.setSystemUIChangeCallback((visibles) async {
@@ -91,6 +93,15 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
     setState(() {
       _onglet = i;
       if (i == 1) _plein = true;
+    });
+    reglerPleinEcran(_immersif);
+  }
+
+  /// Avertissement touché : on ouvre l'onglet qui contient l'élément.
+  void _allerAlerte(Alerte a) {
+    setState(() {
+      _onglet = a.surCablage ? 1 : 0;
+      if (a.surCablage) _plein = false;
     });
     reglerPleinEcran(_immersif);
   }

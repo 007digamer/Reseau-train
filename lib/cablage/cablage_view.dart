@@ -17,10 +17,12 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../editor/dialogs.dart';
 import '../editor/editor_controller.dart';
 import '../editor/layout_painter.dart' show cheminsDe;
+import '../logic/alertes.dart';
+import '../logic/alertes_collecte.dart';
 import '../logic/cablage_validation.dart';
+import '../screens/alertes_ui.dart';
 import '../logic/reseau_electrique.dart';
 import '../logic/routage.dart';
 import '../model/cablage.dart';
@@ -895,8 +897,6 @@ class _CablageViewState extends State<CablageView> {
           if (mounted) _ajusterVue();
         });
       }
-      final erreurs = _problemes.where((x) => x.niveau == Gravite.erreur).length;
-      final avert = _problemes.where((x) => x.niveau == Gravite.avertissement).length;
       return Focus(
         focusNode: _focus,
         autofocus: true,
@@ -923,6 +923,13 @@ class _CablageViewState extends State<CablageView> {
               child: CustomPaint(size: Size.infinite, painter: _PeintreCablage(this, p)),
             ),
           ),
+          Positioned.fill(
+              child: SurbrillanceAlerte(
+                  c: c,
+                  cablage: true,
+                  zones: _zonesAlerte,
+                  cadrer: _cadrerZone,
+                  versEcran: (m) => m * _echelle + _pan)),
           // Barre d'outils.
           Positioned(
             left: 10,
@@ -944,9 +951,17 @@ class _CablageViewState extends State<CablageView> {
                 _outil(p, Ic.calques, _afficherPlan ? 'Masquer le plan des voies' : 'Afficher le plan des voies',
                     () => setState(() => _afficherPlan = !_afficherPlan),
                     actif: _afficherPlan),
-                _outil(p, Ic.attention, 'Vérifier le câblage', _afficherProblemes,
-                    couleur: erreurs > 0 ? p.danger : (avert > 0 ? p.attention : null),
-                    badge: erreurs + avert),
+                Tooltip(
+                  message: 'Vérifier le câblage',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => dialogueAlertes(context, c),
+                    child: SizedBox(
+                        width: 40,
+                        height: 40,
+                        child: Center(child: IconeAlertes([for (final x in _problemes) alerteCablage(c.layout, x)]))),
+                  ),
+                ),
               ]),
             ),
           ),
@@ -995,7 +1010,7 @@ class _CablageViewState extends State<CablageView> {
   }
 
   Widget _outil(Pal p, Ic i, String aide, VoidCallback onTap,
-      {bool actif = false, Color? couleur, int badge = 0}) {
+      {bool actif = false, Color? couleur}) {
     return Tooltip(
       message: aide,
       child: InkWell(
@@ -1005,24 +1020,38 @@ class _CablageViewState extends State<CablageView> {
           width: 40,
           height: 40,
           child: Center(
-            child: Badge(
-              isLabelVisible: badge > 0,
-              label: Text('$badge'),
-              child: IconeFine(i, taille: 20, couleur: couleur ?? (actif ? p.accent : p.texteDoux)),
-            ),
+            child: IconeFine(i, taille: 20, couleur: couleur ?? (actif ? p.accent : p.texteDoux)),
           ),
         ),
       ),
     );
   }
 
-  void _afficherProblemes() {
-    final lignes = [
-      for (final x in _problemes)
-        '${x.niveau == Gravite.erreur ? '⛔' : (x.niveau == Gravite.avertissement ? '⚠' : 'ℹ')} ${x.texte}'
+  // ------------------------------------------------------------ avertissements
+  List<Rect> _zonesAlerte(Alerte a) {
+    final res = <Rect>[
+      for (final b in a.bornes)
+        if (_positionBorne(b) != null) Rect.fromCircle(center: _positionBorne(b)!, radius: 12)
     ];
-    afficherListe(context, 'Vérification du câblage', lignes.isEmpty ? ['Aucun problème détecté.'] : lignes);
+    final k = cab.composant(a.composant ?? '');
+    if (k != null) res.add(k.emprise);
+    for (final x in _bornes()) {
+      final vise = (x.borne.genre == GenreBorne.rail && a.rails.contains(x.borne.element)) ||
+          (x.borne.genre == GenreBorne.alimentation && x.borne.element == a.alimentation);
+      if (vise) res.add(Rect.fromCircle(center: _positionBorne(x.borne)!, radius: 14));
+    }
+    if (res.isEmpty) return c.zonesAlerte(a); // élément sans borne : le rail
+    return res;
   }
+
+  void _cadrerZone(Rect z, Size _) => setState(() {
+        if (_taille.isEmpty) return;
+        _echelle = math
+            .min(_taille.width / math.max(z.width * 1.6, 420), _taille.height / math.max(z.height * 1.6, 280))
+            .clamp(0.05, 6)
+            .toDouble();
+        _pan = Offset(_taille.width / 2, _taille.height / 2) - z.center * _echelle;
+      });
 
   Widget _panneau(Pal p) {
     final k = _compSel == null ? null : cab.composant(_compSel!);

@@ -38,6 +38,9 @@ class _SimulationViewState extends State<SimulationView> {
   @override
   void initState() {
     super.initState();
+    // Ouvert depuis un avertissement de câblage.
+    final c = widget.c;
+    if ((c.alerte?.surCablage ?? false) && c.serieAlerte != c.serieAlerteTraitee) _mode = ModeSimulation.cablage;
     // Prend le focus clavier à la conception (Échap = quitter).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _focus.requestFocus();

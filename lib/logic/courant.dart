@@ -11,6 +11,7 @@
 // commune, continue de conduire et reste affichée avec son signe).
 import '../model/layout.dart';
 import 'topology.dart';
+import 'alertes.dart';
 
 /// Identité d'une file : composante géométrique + bit de parité.
 class FileId {
@@ -38,6 +39,12 @@ class Courant {
   final Map<String, bool> droite = {};
   final Map<String, InfoCoupureSimple> coupuresSimples = {};
   final List<String> avertissements = [];
+  final List<Alerte> alertes = [];
+
+  void signaler(String texte, Alimentation a) {
+    avertissements.add(texte);
+    alertes.add(Alerte(Gravite.erreur, GroupeAlerte.alimentation, texte, alimentation: a.id, rails: [a.pos.rail]));
+  }
 }
 
 class _Parite {
@@ -327,16 +334,14 @@ Courant calculerCourant(Layout l, DefResolver def, Topologie t) {
     final xg = n(ks, 0), xd = n(ks, 1);
     if (xg == null || xd == null) continue;
     if (racine(xg) == racine(xd)) {
-      res.avertissements.add(
-          'Alimentation ${a.id} : ses deux files sont reliées (boucle de retournement ?) — court-circuit');
+      res.signaler('Alimentation ${a.id} : ses deux files sont reliées (boucle de retournement ?) — court-circuit', a);
       continue;
     }
     for (final (x, plus) in [(xg, gauchePlus), (xd, !gauchePlus)]) {
       final r = racine(x);
       final deja = signe[r];
       if (deja != null && deja != plus) {
-        res.avertissements.add(
-            'Alimentation ${a.id} : une file reçoit à la fois + et − (court-circuit entre alimentations)');
+        res.signaler('Alimentation ${a.id} : une file reçoit à la fois + et − (court-circuit entre alimentations)', a);
       } else {
         signe[r] = plus;
       }

@@ -3,6 +3,7 @@
 import '../model/geometry.dart';
 import '../model/layout.dart';
 import '../model/track_def.dart';
+import 'alertes.dart';
 
 typedef DefResolver = TrackDef Function(String defId);
 
@@ -50,6 +51,7 @@ class Topologie {
   final Map<String, String> sectionParAlim = {};
   final Set<String> sectionsAlimentees = {};
   final List<String> avertissements = [];
+  final List<Alerte> alertes = [];
   final Map<String, List<String>> avertissementsSection = {};
 }
 
@@ -350,18 +352,26 @@ Topologie calculerTopologie(Layout layout, DefResolver def) {
     if (av.isNotEmpty) {
       t.avertissementsSection[s.id] = av;
       for (final x in av) {
-        t.avertissements.add('Section ${s.nom} : $x');
+        final texte = 'Section ${s.nom} : $x';
+        t.avertissements.add(texte);
+        t.alertes.add(Alerte(x == 'non alimentée' ? Gravite.avertissement : Gravite.erreur, GroupeAlerte.sections, texte,
+            rails: [...s.rails]));
       }
     }
   }
+  void signaler(Gravite g, GroupeAlerte groupe, String texte, List<String> rails) {
+    t.avertissements.add(texte);
+    t.alertes.add(Alerte(g, groupe, texte, rails: rails));
+  }
+
   for (final r in layout.rails) {
     final d = def(r.defId);
     if (d.inconnu) {
-      t.avertissements.add('${r.id} : type de rail « ${r.defId} » introuvable');
+      signaler(Gravite.erreur, GroupeAlerte.voie, '${r.id} : type de rail « ${r.defId} » introuvable', [r.id]);
     }
     if (d.estAiguillage && coeurEffectif(r, d) == 'metal') {
-      t.avertissements.add(
-          '${r.id} : cœur métallique, l\'alimentation des branches dépend de la position (vérifier les coupures)');
+      signaler(Gravite.info, GroupeAlerte.aiguillages,
+          '${r.id} : cœur métallique, l\'alimentation des branches dépend de la position (vérifier les coupures)', [r.id]);
     }
   }
   for (final j in t.jonctions) {
@@ -369,13 +379,13 @@ Topologie calculerTopologie(Layout layout, DefResolver def) {
     final za = altitudeConnecteur(layout, ra, j.a.conn);
     final zb = altitudeConnecteur(layout, rb, j.b.conn);
     if ((za - zb).abs() > 1.0) {
-      t.avertissements.add(
-          'Jonction ${ra.id}/${rb.id} : écart d\'altitude ${(za - zb).abs().toStringAsFixed(0)} mm');
+      signaler(Gravite.avertissement, GroupeAlerte.voie,
+          'Jonction ${ra.id}/${rb.id} : écart d\'altitude ${(za - zb).abs().toStringAsFixed(0)} mm', [ra.id, rb.id]);
     }
     final sa = def(ra.defId).connecteur, sb = def(rb.defId).connecteur;
     if (sa != sb && sa != 'Universel' && sb != 'Universel') {
-      t.avertissements.add(
-          'Jonction ${ra.id}/${rb.id} : $sa ↔ $sb (éclisse adaptatrice ?)');
+      signaler(Gravite.info, GroupeAlerte.voie,
+          'Jonction ${ra.id}/${rb.id} : $sa ↔ $sb (éclisse adaptatrice ?)', [ra.id, rb.id]);
     }
   }
 
@@ -400,8 +410,9 @@ Topologie calculerTopologie(Layout layout, DefResolver def) {
   }
   if (boucles.isNotEmpty) {
     final l = boucles.toList()..sort(compareIds);
-    t.avertissements.add(
-        'Boucle de retournement (court-circuit) près de ${l.take(6).join(', ')} : isoler la boucle par des coupures doubles');
+    signaler(Gravite.erreur, GroupeAlerte.voie,
+        'Boucle de retournement (court-circuit) près de ${l.take(6).join(', ')} : isoler la boucle par des coupures doubles',
+        l.take(6).toList());
   }
   return t;
 }
