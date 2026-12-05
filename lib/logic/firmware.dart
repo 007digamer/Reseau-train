@@ -388,13 +388,59 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     w('// --- Lecteur NFC PN532 (I2C) ---');
     w('Adafruit_PN532 lecteur(${bn.irq}, ${bn.reset});');
     w('bool lecteurPresent = false, tagPresent = false;');
-    w('unsigned long dernierScan = 0;');
+    w('unsigned long dernierScan = 0, dernierEssai = 0;');
     w('int absences = 0;');
+    w('void etatLecteur() {');
+    w('  if (lecteurPresent) envoyer("OK:PN532");');
+    w('  else envoyer("ERR:PN532 introuvable (cablage ou interrupteurs I2C)");');
+    w('}');
+    w('// Vrai si le bus I2C est resté bloqué : sans délai de garde, la carte se figerait.');
+    w('bool busBloque() {');
+    w('#if defined(ARDUINO_ARCH_AVR)');
+    w('  if (Wire.getWireTimeoutFlag()) { Wire.clearWireTimeoutFlag(); return true; }');
+    w('#endif');
+    w('  return false;');
+    w('}');
+    w('bool demarrerLecteur() {');
+    w(esp ? '  Wire.begin(${bn.sda}, ${bn.scl});' : '  Wire.begin();');
+    w('#if defined(ARDUINO_ARCH_AVR)');
+    w('  Wire.setWireTimeout(25000, true);   // 25 ms puis remise à zéro du bus');
+    w('  Wire.clearWireTimeoutFlag();');
+    w('#endif');
+    w('  lecteur.begin();');
+    w('  if (lecteur.getFirmwareVersion() == 0) { busBloque(); return false; }');
+    w('  lecteur.SAMConfig();');
+    w('  lecteur.setPassiveActivationRetries(1);');
+    w('  return !busBloque();');
+    w('}');
+    w('// Le lecteur répond-il à son adresse ? (il peut ignorer le premier appel au réveil)');
+    w('bool lecteurRepond() {');
+    w('  for (int i = 0; i < 3; i++) {');
+    w('    Wire.beginTransmission(0x24);');
+    w('    if (Wire.endTransmission() == 0) return true;');
+    w('    delay(5);');
+    w('  }');
+    w('  busBloque();');
+    w('  return false;');
+    w('}');
     w('void gererNfc() {');
-    w('  if (!lecteurPresent || enCoursAig >= 0 || millis() - dernierScan < 300) return;');
+    w('  if (enCoursAig >= 0) return;');
+    w('  if (!lecteurPresent) {   // nouvel essai toutes les 5 s, sans redémarrer la carte');
+    w('    if (millis() - dernierEssai < 5000) return;');
+    w('    dernierEssai = millis();');
+    w('    if (lecteurRepond() && demarrerLecteur()) { lecteurPresent = true; etatLecteur(); }');
+    w('    return;');
+    w('  }');
+    w('  if (millis() - dernierScan < 300) return;');
     w('  dernierScan = millis();');
     w('  uint8_t uid[7]; uint8_t len = 0;');
-    w('  if (lecteur.readPassiveTargetID(PN532_MIFARE_ISO14443A, uid, &len, 40)) {');
+    w('  bool lu = lecteur.readPassiveTargetID(PN532_MIFARE_ISO14443A, uid, &len, 100);');
+    w('  if (busBloque()) {');
+    w('    lecteurPresent = false; tagPresent = false; dernierEssai = millis();');
+    w('    envoyer("ERR:PN532 bus I2C bloque, nouvel essai dans 5 s");');
+    w('    return;');
+    w('  }');
+    w('  if (lu && len <= 7) {');
     w('    String s = "UID:";');
     w('    for (uint8_t i = 0; i < len; i++) { if (uid[i] < 0x10) s += \'0\'; s += String(uid[i], HEX); }');
     w('    s.toUpperCase();');
@@ -418,7 +464,7 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('  char* b = strtok(NULL, " ");');
   w('  char* c = strtok(NULL, " ");');
   w('  if (!strcmp(cmd, "PING")) { envoyer("OK"); return; }');
-  w('  if (!strcmp(cmd, "STOP")) { toutArreter(); envoyer("OK"); return; }');
+  w('  if (!strcmp(cmd, "STOP")) { toutArreter(); ${nfc ? 'etatLecteur(); ' : ''}envoyer("OK"); return; }');
   w('  if (!a || !b) { envoyer("ERR:commande incomplete"); return; }');
   w('  int i = -1;');
   w('  if (!strcmp(cmd, "AIG") && (i = chercher(ID_AIG, NB_AIG, a)) >= 0) {');
@@ -497,14 +543,11 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     w('  WiFi.softAP(WIFI_NOM, WIFI_CLE);   // adresse de la carte : 192.168.4.1');
     w('  serveur.begin();');
   }
-  if (nfc) {
-    if (esp) w('  Wire.begin(${bn.sda}, ${bn.scl});');
-    w('  lecteur.begin();');
-    w('  lecteurPresent = lecteur.getFirmwareVersion() != 0;');
-    w('  if (lecteurPresent) { lecteur.SAMConfig(); lecteur.setPassiveActivationRetries(1); envoyer("OK:PN532"); }');
-    w('  else envoyer("ERR:PN532 introuvable (cablage ou interrupteurs I2C)");');
-  }
   w('  envoyer("PRET Reseaux 3");');
+  if (nfc) {
+    w('  lecteurPresent = demarrerLecteur();');
+    w('  etatLecteur();');
+  }
   w('}');
 
   // loop.

@@ -40,7 +40,8 @@ class _TransportAndroid implements TransportSerie {
     await port.setRTS(true);
     await port.setPortParameters(baud, UsbPort.DATABITS_8, UsbPort.STOPBITS_1, UsbPort.PARITY_NONE);
     _port = port;
-    _abo = port.inputStream?.listen((d) => _ctl.add(utf8.decode(d, allowMalformed: true)));
+    _abo = port.inputStream?.listen((d) => _ctl.add(utf8.decode(d, allowMalformed: true)),
+        onError: (Object e) => _ctl.addError(e), onDone: () => _ctl.addError('Carte USB débranchée'));
   }
 
   @override
@@ -104,6 +105,8 @@ class _TransportBureau implements TransportSerie {
     proc.exitCode.then((_) {
       if (!ouvert.isCompleted) {
         ouvert.completeError('Ouverture impossible : ${err.toString().trim().split('\n').first}');
+      } else if (identical(proc, _proc)) {
+        _ctl.addError('Port série fermé (carte débranchée ?)');
       }
     });
     _abo = proc.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((l) {

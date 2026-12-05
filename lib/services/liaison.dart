@@ -1,6 +1,8 @@
 // Liaison avec la carte, par câble USB (série) ou par Wi-Fi (ESP32, TCP).
 // Une seule liaison pour toute l'application. Un PING par seconde entretient le
-// chien de garde de la carte ; sans réponse, la liaison est déclarée perdue.
+// chien de garde de la carte. En USB, une carte muette garde son port ouvert :
+// le rouvrir redémarre un Arduino, ce qui créait une boucle de redémarrages.
+// Le port n'est fermé que sur erreur, débranchement ou à la demande.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -83,6 +85,19 @@ class Liaison extends ChangeNotifier {
   Timer? _battement;
   int _silence = 0;
   int _generation = 0;
+  String _cible = ''; // nom du port USB ouvert
+  bool _enBoucle = false; // la carte a fini son démarrage
+  bool _verifie = false;
+
+  /// USB : port ouvert mais la carte ne répond pas (ou plus).
+  bool muette = false;
+
+  /// Lecteur NFC annoncé par la carte (null : pas d'information).
+  bool? lecteurNfc;
+  String messageNfc = '';
+
+  /// Redémarrages de la carte pendant la liaison, sans action de l'appli.
+  int redemarrages = 0;
 
   Stream<MessageCarte> get messages => _messages.stream;
   bool get prete => etat == EtatLiaison.prete;
@@ -140,6 +155,8 @@ class Liaison extends ChangeNotifier {
         cible = liste.firstWhere((x) => x.nom == portUsb, orElse: () => liste.first);
       }
       _transport = t;
+      _cible = cible.nom;
+      redemarrages = 0;
       _abo = t.texte.listen(_surTexte, onError: (Object e) => _perdre('$e'));
       await t.ouvrir(cible, mode == ModeLiaison.wifi ? port : baud);
       if (g != _generation) return;
@@ -155,30 +172,78 @@ class Liaison extends ChangeNotifier {
   void _battre() {
     _silence++;
     // L'ouverture USB redémarre un Arduino : on laisse plus de temps au début.
-    if (_silence > (prete ? 5 : 10)) {
-      _perdre(prete ? 'La carte ne répond plus' : 'Pas de réponse : le croquis « Réseaux » est-il téléversé ?');
-      return;
+    if (!muette && _silence > (prete ? 5 : 10)) {
+      final raison =
+          prete ? 'La carte ne répond plus' : 'Pas de réponse : le croquis « Réseaux » est-il téléversé ?';
+      if (mode == ModeLiaison.wifi) return _perdre(raison);
+      muette = true;
+      etat = EtatLiaison.connexion;
+      message = '$raison (port gardé ouvert)';
+      _noter('$raison — port gardé ouvert');
+      notifyListeners();
     }
+    if (muette && _silence % 3 == 0) _verifierPresence();
     _ecrire('PING');
+  }
+
+  /// Carte muette : le port n'est fermé que si elle a disparu.
+  Future<void> _verifierPresence() async {
+    final t = _transport;
+    if (t == null || _verifie) return;
+    _verifie = true;
+    try {
+      final liste = await t.lister();
+      if (identical(t, _transport) && !liste.any((x) => x.nom == _cible)) _perdre('Carte débranchée');
+    } catch (_) {
+      // liste indisponible : on garde le port
+    } finally {
+      _verifie = false;
+    }
+  }
+
+  void _noter(String ligne) {
+    journal.insert(0, ligne);
+    if (journal.length > 60) journal.removeLast();
   }
 
   void _surTexte(String morceau) {
     for (final ligne in _decoupeur.ajouter(morceau)) {
       _silence = 0;
       final m = lireMessage(ligne);
-      if (m.type != TypeMessage.ok && m.type != TypeMessage.uid) {
-        journal.insert(0, ligne.trim());
-        if (journal.length > 60) journal.removeLast();
+      if (m.type != TypeMessage.ok && m.type != TypeMessage.uid) _noter(ligne.trim());
+      // « PRET » reçu alors que la carte tournait déjà : elle a redémarré seule.
+      final redemarree = m.type == TypeMessage.pret && _enBoucle && mode == ModeLiaison.usb;
+      if (m.type == TypeMessage.pret || ligne.trim() == 'OK') _enBoucle = true;
+      if (redemarree) {
+        redemarrages++;
+        lecteurNfc = null;
+        _noter('La carte a redémarré seule ($redemarrages)');
+        if (prete) {
+          etat = EtatLiaison.connexion; // les écouteurs rétabliront les états
+          notifyListeners();
+        }
+      }
+      var change = redemarree;
+      if (m.texte.contains('PN532')) {
+        lecteurNfc = m.type == TypeMessage.ok;
+        messageNfc = m.texte;
+        change = true;
+        if (lecteurNfc! && message.startsWith('Carte : PN532')) {
+          message = mode == ModeLiaison.wifi ? 'Connecté en Wi-Fi' : 'Connecté en USB';
+        }
       }
       if (!prete && (m.type == TypeMessage.pret || m.type == TypeMessage.ok)) {
+        muette = false;
         etat = EtatLiaison.prete;
         message = mode == ModeLiaison.wifi ? 'Connecté en Wi-Fi' : 'Connecté en USB';
+        if (redemarrages > 0) message += ' — la carte a redémarré seule $redemarrages fois (alimentation ?)';
         _ecrire('STOP');
-        notifyListeners();
+        change = true;
       } else if (m.type == TypeMessage.erreur) {
         message = 'Carte : ${m.texte}';
-        notifyListeners();
+        change = true;
       }
+      if (change) notifyListeners();
       _messages.add(m);
     }
   }
@@ -211,6 +276,9 @@ class Liaison extends ChangeNotifier {
     _abo = null;
     _transport = null;
     etat = EtatLiaison.coupee;
+    muette = false;
+    _enBoucle = false;
+    lecteurNfc = null;
     await a?.cancel();
     try {
       await t?.fermer();

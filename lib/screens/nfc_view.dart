@@ -231,11 +231,19 @@ class _NfcViewState extends State<NfcView> {
 
   Widget _lecteur(Pal p) {
     final uid = _presence.present(_maintenant());
-    final (titre, detail) = !liaison.prete
+    final (titre, detail) = liaison.muette
+        ? (
+            'La carte ne répond pas',
+            'Le port reste ouvert pour ne pas la redémarrer. Vérifiez le croquis téléversé (refaites-le avec '
+                'cette version) et le câblage du PN532, puis « Reconnecter ».'
+          )
+        : !liaison.prete
         ? (
             _pause ? 'Lecture suspendue' : 'Recherche du lecteur…',
             'Branchez la carte portant le lecteur PN532 (câblage et croquis dans « Avancé »).'
           )
+        : liaison.lecteurNfc == false
+        ? ('Lecteur PN532 en défaut', 'La carte répond, mais pas le lecteur : ${liaison.messageNfc}')
         : uid == null
             ? ('Approchez un tag', 'Lecture en continu. Le croquis de la carte doit inclure le lecteur NFC.')
             : ('Tag posé', uid);
@@ -257,6 +265,8 @@ class _NfcViewState extends State<NfcView> {
           ]),
         ),
         if (uid != null) FilledButton(onPressed: () => _ouvrir(uid), child: const Text('Ouvrir la fiche')),
+        if (liaison.muette)
+          FilledButton(onPressed: () => _reconnecter(() {}), child: const Text('Reconnecter')),
       ]),
     );
   }
