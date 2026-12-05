@@ -30,6 +30,9 @@ class Storage {
     return d;
   }
 
+  /// Sous-dossier des données de l'application (créé au besoin).
+  static Future<Directory> dossier(String sous) => _dossier(sous);
+
   static Future<File> _fichierProjet(String id) async =>
       File('${(await _dossier('projets')).path}$_sep$id.json');
 

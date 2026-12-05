@@ -15,6 +15,7 @@ import 'package:reseau_jouef/model/migration.dart';
 import 'package:reseau_jouef/model/programme.dart';
 import 'package:reseau_jouef/model/track_def.dart';
 import 'package:reseau_jouef/model/trains.dart';
+import 'package:reseau_jouef/logic/protocole.dart';
 import 'package:reseau_jouef/services/nfc.dart';
 import 'package:reseau_jouef/version.dart';
 
@@ -232,17 +233,13 @@ void main() {
     expect(r.code, contains('run0 = true;'));
   });
 
-  test('NFC : analyse des lignes série et UID', () {
+  test('NFC : lignes série et UID', () {
     expect(normaliserUid('04:a2 b3-C4'), '04A2B3C4');
-    expect(analyserLigneNfc('UID:04A2B3C4\r').type, TypeLigneNfc.uid);
-    expect(analyserLigneNfc('UID:04A2B3C4').valeur, '04A2B3C4');
-    expect(analyserLigneNfc('UID:12').type, TypeLigneNfc.erreur);
-    expect(analyserLigneNfc('OK:PN532').type, TypeLigneNfc.ok);
-    expect(analyserLigneNfc('ERR:x').type, TypeLigneNfc.erreur);
+    expect(lireMessage('UID:04A2B3C4\r').type, TypeMessage.uid);
+    expect(lireMessage('UID:12').type, TypeMessage.autre);
     final d = DecoupeurLignes();
     expect(d.ajouter('UID:04A2'), isEmpty);
     expect(d.ajouter('B3C4\nOK:PN'), ['UID:04A2B3C4']);
-    expect(croquisNfc(), contains('Adafruit_PN532'));
   });
 
   test('trains : distance entre rails et vitesse estimée', () {

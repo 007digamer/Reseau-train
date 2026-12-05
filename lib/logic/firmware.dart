@@ -7,6 +7,7 @@
 // traction est coupée.
 import '../model/cablage.dart';
 import '../model/layout.dart';
+import '../model/track_def.dart';
 import 'arduino_codegen.dart';
 import 'protocole.dart';
 import 'reseau_electrique.dart';
@@ -500,7 +501,7 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     if (esp) w('  Wire.begin(${bn.sda}, ${bn.scl});');
     w('  lecteur.begin();');
     w('  lecteurPresent = lecteur.getFirmwareVersion() != 0;');
-    w('  if (lecteurPresent) { lecteur.SAMConfig(); envoyer("OK:PN532"); }');
+    w('  if (lecteurPresent) { lecteur.SAMConfig(); lecteur.setPassiveActivationRetries(1); envoyer("OK:PN532"); }');
     w('  else envoyer("ERR:PN532 introuvable (cablage ou interrupteurs I2C)");');
   }
   w('  envoyer("PRET Reseaux 3");');
@@ -531,4 +532,12 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     if (!code.contains('// ⚠ $x')) code = code.replaceFirst('#include <Arduino.h>', '// ⚠ $x\n#include <Arduino.h>');
   }
   return CodeArduino(code, warn);
+}
+
+/// Croquis complet pour une carte qui ne porte que le lecteur NFC.
+String croquisLecteurNfc(String typeCarte) {
+  final l = Layout(id: 'nfc', nom: 'Lecteur NFC')
+    ..cablage.composants.add(ComposantInstance(id: 'M', type: typeCarte, nom: 'Lecteur NFC ($typeCarte)'));
+  TrackDef inconnu(String id) => TrackDef.inconnu(id);
+  return genererFirmware(l, inconnu, calculerTopologie(l, inconnu), nfc: true).code;
 }

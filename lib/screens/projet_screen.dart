@@ -13,7 +13,7 @@ import '../theme/icones.dart';
 import '../theme/theme.dart';
 import 'catalogue_editor_screen.dart';
 import 'conception_view.dart';
-import 'infos_view.dart';
+import 'nfc_view.dart';
 import 'simulation_view.dart';
 
 class ProjetScreen extends StatefulWidget {
@@ -34,7 +34,7 @@ class ProjetScreen extends StatefulWidget {
 class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver {
   late final EditorController c;
   Timer? _minuterie;
-  int _onglet = 0; // 0 Conception · 1 Simulation · 2 Infos
+  int _onglet = 0; // 0 Conception · 1 Simulation · 2 NFC
   bool _plein = true; // simulation en plein écran
 
   bool get _immersif => _onglet == 1 && _plein;
@@ -218,7 +218,7 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
                         onPlein: _changerPlein,
                         onQuitter: () => _changerOnglet(0))
                     : const SizedBox.shrink(),
-                InfosView(c: c),
+                NfcView(c: c, actif: _onglet == 2),
               ]),
             ),
           ]),
@@ -288,7 +288,7 @@ class _BarreHaut extends StatelessWidget {
         const SizedBox(width: 20),
         ongletBouton(0, 'Conception'),
         ongletBouton(1, 'Simulation'),
-        ongletBouton(2, 'Infos'),
+        ongletBouton(2, 'NFC'),
         const Spacer(),
         if (onglet == 0)
           ListenableBuilder(

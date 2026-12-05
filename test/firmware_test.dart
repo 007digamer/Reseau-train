@@ -140,7 +140,11 @@ void main() {
         ..cablage.composants.add(ComposantInstance(id: 'M', type: carte, nom: 'Carte'));
       ecrire('${nom}_vide', genererFirmware(vide, resoudre, calculerTopologie(vide, resoudre)).code);
     }
-    ecrire('mega_testnfc', croquisNfc());
+    for (final (carte, nom) in [('arduino_mega', 'mega'), ('arduino_uno', 'uno'), ('esp32', 'esp32')]) {
+      final code = croquisLecteurNfc(carte);
+      expect(code, contains('Adafruit_PN532'));
+      ecrire('${nom}_lecteur_nfc', code);
+    }
   });
 
   test('export d\'un programme par blocs (compilé par la CI)', () {
