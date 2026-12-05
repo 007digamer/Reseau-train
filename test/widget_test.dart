@@ -4,14 +4,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reseau_jouef/editor/editor_controller.dart';
-import 'package:reseau_jouef/logic/topology.dart';
-import 'package:reseau_jouef/model/catalogue.dart';
-import 'package:reseau_jouef/model/migration.dart';
-import 'package:reseau_jouef/version.dart';
-import 'package:reseau_jouef/model/geometry.dart';
-import 'package:reseau_jouef/model/layout.dart';
-import 'package:reseau_jouef/model/track_def.dart';
+import 'package:reseaux/editor/editor_controller.dart';
+import 'package:reseaux/logic/topology.dart';
+import 'package:reseaux/model/catalogue.dart';
+import 'package:reseaux/model/migration.dart';
+import 'package:reseaux/version.dart';
+import 'package:reseaux/model/geometry.dart';
+import 'package:reseaux/model/layout.dart';
+import 'package:reseaux/model/track_def.dart';
 
 final courbe = TrackDef.fromJson(
     {'id': 'c', 'gabarit': 'courbe', 'rayon': 358, 'angle': 30});

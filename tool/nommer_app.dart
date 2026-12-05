@@ -1,6 +1,6 @@
 // Donne le nom affiché « Réseaux » aux dossiers générés par `flutter create`
-// (android/, windows/). L'identifiant fr.antoine.reseau_jouef ne change pas :
-// l'appli se met à jour sur place. Lancer après flutter create :
+// (android/, windows/). Identifiant : fr.antoine.reseaux (depuis la V3, distinct
+// des anciennes installations). Lancer après flutter create :
 //   dart run tool/nommer_app.dart
 import 'dart:io';
 
@@ -33,7 +33,7 @@ void main() {
         '<uses-permission android:name="android.permission.INTERNET"/>\n    <application');
   }
   // Windows : titre de la fenêtre (échappement é pour le source C++).
-  remplacer('windows/runner/main.cpp', RegExp(r'L"reseau_jouef"'), r'L"Réseaux"');
+  remplacer('windows/runner/main.cpp', RegExp(r'L"reseaux"'), r'L"Réseaux"');
   // Windows : description du fichier .exe.
   remplacer('windows/runner/Runner.rc', RegExp(r'"FileDescription", "[^"]*"'),
       r'"FileDescription", "R\351seaux"');

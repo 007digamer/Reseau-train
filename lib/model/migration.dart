@@ -3,6 +3,7 @@
 //        catalogue {format: "catalogue-rails", version: 1}
 // V2.0 : projet + cablage, programmes, trains, tags_nfc ; alimentation.polarite,
 //        coupure.file ; catalogue : types avec section « electrique ».
+// V3.0 : projet {format: "reseaux", …} ; composants orientables, fils à coudes.
 // V1.2 : projet {format: "reseau-jouef", version_format: "1.2", …}
 //        rails[].notes ajouté ; rails_custom fusionné dans definitions.
 //        catalogue {format: "catalogue-rails", version_format: "1.2"}
@@ -56,6 +57,10 @@ Map<String, dynamic> migrerProjet(Map<String, dynamic> source) {
     j.putIfAbsent('tags_nfc', () => <dynamic>[]);
     j.putIfAbsent('migre_depuis', () => v);
   }
+  // 2.0 -> 3.0 : seul l'identifiant du format change (les nouveaux champs ont
+  // des valeurs par défaut).
+  if (j['format'] == 'reseau-jouef') j['format'] = 'reseaux';
+  if (comparerVersions(v, '3.0') < 0) j.putIfAbsent('migre_depuis', () => v);
   j['version_format'] = kVersionFormat;
   return j;
 }

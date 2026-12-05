@@ -21,11 +21,12 @@ class Storage {
 
   static Future<Directory> _dossier([String? sous]) async {
     final base = await getApplicationDocumentsDirectory();
-    final chemin = sous == null
-        // Dossier historique conservé : les projets V1 restent visibles.
-        ? '${base.path}${_sep}ReseauJouef'
-        : '${base.path}${_sep}ReseauJouef$_sep$sous';
-    final d = Directory(chemin);
+    final racine = Directory('${base.path}${_sep}Reseaux');
+    // PC : reprise unique du dossier des versions précédentes (sur Android, la
+    // nouvelle application a un espace de stockage neuf).
+    final ancien = Directory('${base.path}${_sep}ReseauJouef');
+    if (!await racine.exists() && await ancien.exists()) await ancien.rename(racine.path);
+    final d = sous == null ? racine : Directory('${racine.path}$_sep$sous');
     if (!await d.exists()) await d.create(recursive: true);
     return d;
   }

@@ -6,18 +6,18 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reseau_jouef/editor/editor_controller.dart';
-import 'package:reseau_jouef/logic/guide_nfc.dart';
-import 'package:reseau_jouef/logic/presence_tag.dart';
-import 'package:reseau_jouef/model/catalogue.dart';
-import 'package:reseau_jouef/model/fiche.dart';
-import 'package:reseau_jouef/model/layout.dart';
-import 'package:reseau_jouef/screens/fiche_page.dart';
-import 'package:reseau_jouef/screens/nfc_view.dart';
-import 'package:reseau_jouef/services/fiches.dart';
-import 'package:reseau_jouef/services/liaison.dart';
-import 'package:reseau_jouef/services/nfc.dart';
-import 'package:reseau_jouef/theme/theme.dart';
+import 'package:reseaux/editor/editor_controller.dart';
+import 'package:reseaux/logic/guide_nfc.dart';
+import 'package:reseaux/logic/presence_tag.dart';
+import 'package:reseaux/model/catalogue.dart';
+import 'package:reseaux/model/fiche.dart';
+import 'package:reseaux/model/layout.dart';
+import 'package:reseaux/screens/fiche_page.dart';
+import 'package:reseaux/screens/nfc_view.dart';
+import 'package:reseaux/services/fiches.dart';
+import 'package:reseaux/services/liaison.dart';
+import 'package:reseaux/services/nfc.dart';
+import 'package:reseaux/theme/theme.dart';
 
 class FauxLecteur implements TransportSerie {
   final ctl = StreamController<String>.broadcast(sync: true);

@@ -1,5 +1,5 @@
 // Modèle du réseau (projet). Tout est en millimètres / degrés.
-// Format V2.0 : version_format "2.0" (V1.2 : "1.2") ; migration des fichiers V1 dans
+// Format V3.0 : version_format "3.0" (V2 : "2.0", V1.2 : "1.2") ; migration des fichiers V1 dans
 // migration.dart (appelée par Layout.fromJson).
 import '../version.dart';
 import 'cablage.dart';
@@ -251,7 +251,10 @@ class Section {
 }
 
 class Layout {
-  static const String format = 'reseau-jouef';
+  static const String format = 'reseaux';
+
+  /// Format des plans enregistrés avant la V3, toujours lus.
+  static const String formatAncien = 'reseau-jouef';
 
   String id;
   String nom;
@@ -355,8 +358,8 @@ class Layout {
       };
 
   factory Layout.fromJson(Map<String, dynamic> source) {
-    if (source['format'] != format) {
-      throw const FormatException('Ce fichier n\'est pas un plan « reseau-jouef ».');
+    if (source['format'] != format && source['format'] != formatAncien) {
+      throw const FormatException('Ce fichier n\'est pas un plan « Réseaux ».');
     }
     final j = migrerProjet(source);
     final sup = _m(j['support']);

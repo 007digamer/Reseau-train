@@ -33,7 +33,7 @@ Points incertains signalés : cotes de toutes les pièces, dimensions du support
 Unités : mm et degrés ; repère x → droite, y → bas, cap horaire.
 
 ```
-Catalogue (JSON)                     Projet (JSON « reseau-jouef » 1.2)
+Catalogue (JSON)                     Projet (JSON « reseaux » 3.0)
 TrackDef ─┬─ chemins[] ─ TrackPath   ├─ niveaux[]        {id, nom, altitude_mm}
           │   (droit L | courbe R,A) ├─ support         {à_vérifier, rectangles[]}
           ├─ connecteurs[] (déduits) ├─ rails[]  RailInstance

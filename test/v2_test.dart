@@ -1,23 +1,23 @@
 // Tests V2 : migration, points électriques, polarité / courant, câblage,
 // matériel, simulation par blocs, export Arduino, NFC, estimation de vitesse.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reseau_jouef/logic/arduino_codegen.dart';
-import 'package:reseau_jouef/logic/cablage_validation.dart';
-import 'package:reseau_jouef/logic/courant.dart';
-import 'package:reseau_jouef/logic/reseau_electrique.dart';
-import 'package:reseau_jouef/logic/sim_engine.dart';
-import 'package:reseau_jouef/logic/topology.dart';
-import 'package:reseau_jouef/logic/trains_estimation.dart';
-import 'package:reseau_jouef/model/cablage.dart';
-import 'package:reseau_jouef/model/geometry.dart';
-import 'package:reseau_jouef/model/layout.dart';
-import 'package:reseau_jouef/model/migration.dart';
-import 'package:reseau_jouef/model/programme.dart';
-import 'package:reseau_jouef/model/track_def.dart';
-import 'package:reseau_jouef/model/trains.dart';
-import 'package:reseau_jouef/logic/protocole.dart';
-import 'package:reseau_jouef/services/nfc.dart';
-import 'package:reseau_jouef/version.dart';
+import 'package:reseaux/logic/arduino_codegen.dart';
+import 'package:reseaux/logic/cablage_validation.dart';
+import 'package:reseaux/logic/courant.dart';
+import 'package:reseaux/logic/reseau_electrique.dart';
+import 'package:reseaux/logic/sim_engine.dart';
+import 'package:reseaux/logic/topology.dart';
+import 'package:reseaux/logic/trains_estimation.dart';
+import 'package:reseaux/model/cablage.dart';
+import 'package:reseaux/model/geometry.dart';
+import 'package:reseaux/model/layout.dart';
+import 'package:reseaux/model/migration.dart';
+import 'package:reseaux/model/programme.dart';
+import 'package:reseaux/model/track_def.dart';
+import 'package:reseaux/model/trains.dart';
+import 'package:reseaux/logic/protocole.dart';
+import 'package:reseaux/services/nfc.dart';
+import 'package:reseaux/version.dart';
 
 final courbe = TrackDef.fromJson({'id': 'c', 'gabarit': 'courbe', 'rayon': 358, 'angle': 30});
 final aig = TrackDef.fromJson({
@@ -72,10 +72,12 @@ Layout ovaleCablee() {
 }
 
 void main() {
-  test('format V2 et migration 1.2 -> 2.0', () {
-    expect(kVersionFormat, '2.0');
+  test('format V3 et migration d\'un plan « reseau-jouef » 1.2', () {
+    expect(kVersionFormat, '3.0');
     final m = migrerProjet({'format': 'reseau-jouef', 'version_format': '1.2', 'id': 'a', 'nom': 'a'});
-    expect(m['version_format'], '2.0');
+    expect(m['version_format'], '3.0');
+    expect(m['format'], 'reseaux');
+    expect(Layout(id: 'n', nom: 'n').toJson()['format'], 'reseaux');
     expect(m['cablage'], isA<Map>());
     expect(m['programmes'], isEmpty);
     final l = Layout.fromJson(m);

@@ -1,4 +1,4 @@
-# Réseaux — conception de réseaux Jouef HO (V2)
+# Réseaux — conception et pilotage de réseaux Jouef HO (V3)
 
 Flutter 3 (Dart 3) · Android 11+ (Galaxy Tab S5e, paysage) et Windows.
 
@@ -8,7 +8,7 @@ Flutter 3 (Dart 3) · Android 11+ (Galaxy Tab S5e, paysage) et Windows.
 1. Crée un dépôt GitHub (privé possible) et envoie-y le contenu de ce dossier.
 2. Onglet **Actions** : le workflow **Build** démarre tout seul (ou « Run workflow »).
 3. À la fin (~8 min) : run > **Artifacts** > `reseaux-android-apk` → `app-release.apk`.
-   La version Windows est dans `reseaux-windows` (dossier à dézipper, lancer `reseau_jouef.exe`).
+   La version Windows est dans `reseaux-windows` (dossier à dézipper, lancer `reseaux.exe`).
 4. Copie l'APK sur la tablette, ouvre-le, autorise « sources inconnues ».
 5. Mise à jour sur place : Android refuse une APK signée par une autre clé. Sans réglage, chaque run CI utilise une clé neuve → **exporter ses plans** (menu ⋮) puis désinstaller avant d'installer. Pour une clé fixe : sur ton PC, `keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -validity 10000 -dname "CN=Android Debug,O=Android,C=US"`, puis `base64 -w0 debug.keystore` (ou `certutil -encode` sous Windows) et colle le texte dans le secret GitHub `DEBUG_KEYSTORE_B64`.
 
@@ -18,7 +18,7 @@ Flutter 3 (Dart 3) · Android 11+ (Galaxy Tab S5e, paysage) et Windows.
 3. `flutter doctor` doit être vert pour la cible voulue.
 4. Dans ce dossier :
    ```
-   flutter create --platforms=android,windows --org fr.antoine --project-name reseau_jouef .
+   flutter create --platforms=android,windows --org fr.antoine --project-name reseaux .
    dart run tool/nommer_app.dart    # nom affiché « Réseaux »
    flutter pub get
    flutter test

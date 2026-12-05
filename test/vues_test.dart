@@ -5,18 +5,18 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reseau_jouef/blocs/blocs_view.dart';
-import 'package:reseau_jouef/cablage/cablage_view.dart';
-import 'package:reseau_jouef/editor/editor_controller.dart';
-import 'package:reseau_jouef/logic/routage.dart';
-import 'package:reseau_jouef/logic/sim_session.dart';
-import 'package:reseau_jouef/model/cablage.dart';
-import 'package:reseau_jouef/model/catalogue.dart';
-import 'package:reseau_jouef/model/layout.dart';
-import 'package:reseau_jouef/model/programme.dart';
-import 'package:reseau_jouef/screens/simulation_view.dart';
-import 'package:reseau_jouef/view3d/vue3d.dart';
-import 'package:reseau_jouef/theme/theme.dart';
+import 'package:reseaux/blocs/blocs_view.dart';
+import 'package:reseaux/cablage/cablage_view.dart';
+import 'package:reseaux/editor/editor_controller.dart';
+import 'package:reseaux/logic/routage.dart';
+import 'package:reseaux/logic/sim_session.dart';
+import 'package:reseaux/model/cablage.dart';
+import 'package:reseaux/model/catalogue.dart';
+import 'package:reseaux/model/layout.dart';
+import 'package:reseaux/model/programme.dart';
+import 'package:reseaux/screens/simulation_view.dart';
+import 'package:reseaux/view3d/vue3d.dart';
+import 'package:reseaux/theme/theme.dart';
 
 EditorController controleur(Layout l) => EditorController(
     catalogue: Catalogue.construire(File('assets/catalogue/catalogue.json').readAsStringSync(), null),

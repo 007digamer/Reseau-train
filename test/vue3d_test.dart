@@ -3,10 +3,10 @@
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reseau_jouef/logic/topology.dart';
-import 'package:reseau_jouef/model/layout.dart';
-import 'package:reseau_jouef/model/track_def.dart';
-import 'package:reseau_jouef/view3d/scene3d.dart';
+import 'package:reseaux/logic/topology.dart';
+import 'package:reseaux/model/layout.dart';
+import 'package:reseaux/model/track_def.dart';
+import 'package:reseaux/view3d/scene3d.dart';
 
 final droit = TrackDef.fromJson({'id': 'd', 'gabarit': 'droit', 'longueur': 300});
 TrackDef resoudre(String id) => id == 'd' ? droit : TrackDef.inconnu(id);

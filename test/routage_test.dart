@@ -3,13 +3,13 @@
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:reseau_jouef/logic/cablage_validation.dart';
-import 'package:reseau_jouef/logic/reseau_electrique.dart';
-import 'package:reseau_jouef/logic/routage.dart';
-import 'package:reseau_jouef/logic/topology.dart';
-import 'package:reseau_jouef/model/cablage.dart';
-import 'package:reseau_jouef/model/layout.dart';
-import 'package:reseau_jouef/model/track_def.dart';
+import 'package:reseaux/logic/cablage_validation.dart';
+import 'package:reseaux/logic/reseau_electrique.dart';
+import 'package:reseaux/logic/routage.dart';
+import 'package:reseaux/logic/topology.dart';
+import 'package:reseaux/model/cablage.dart';
+import 'package:reseaux/model/layout.dart';
+import 'package:reseaux/model/track_def.dart';
 
 final aig = TrackDef.fromJson(
     {'id': 'a', 'gabarit': 'aiguillage', 'longueur': 222, 'rayon': 600, 'angle': 15, 'cote': 'gauche'});
