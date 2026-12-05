@@ -16,6 +16,7 @@ import 'catalogue_editor_screen.dart';
 import 'conception_view.dart';
 import 'nfc_view.dart';
 import 'simulation_view.dart';
+import 'table_screen.dart';
 
 class ProjetScreen extends StatefulWidget {
   const ProjetScreen({
@@ -166,7 +167,9 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
         final n = await demanderTexte(context, 'Nom du réseau', c.layout.nom);
         if (n != null) c.renommerProjet(n);
       case 'support':
-        await dialogueSupport(context, c);
+        final t = await TableScreen.ouvrir(context,
+            initial: c.layout.support, aVerifier: c.layout.supportAVerifier, titre: 'Table du réseau', valider: 'Appliquer');
+        if (t != null) c.remplacerSupport(t.rectangles, t.aVerifier);
       case 'niveaux':
         await dialogueNiveaux(context, c);
       case 'interfaces':
@@ -328,7 +331,7 @@ class _BarreHaut extends StatelessWidget {
               const PopupMenuItem(value: 'importer', child: Text('Importer un plan (JSON)…')),
               const PopupMenuItem(value: 'renommer', child: Text('Renommer le réseau')),
               const PopupMenuDivider(),
-              const PopupMenuItem(value: 'support', child: Text('Support du réseau…')),
+              const PopupMenuItem(value: 'support', child: Text('Table du réseau…')),
               const PopupMenuItem(value: 'niveaux', child: Text('Niveaux…')),
               const PopupMenuItem(value: 'interfaces', child: Text('Interfaces Arduino…')),
               const PopupMenuItem(value: 'pieces', child: Text('Liste des pièces')),

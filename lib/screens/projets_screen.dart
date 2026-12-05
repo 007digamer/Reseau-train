@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../editor/dialogs.dart';
 import '../model/catalogue.dart';
+import '../logic/table.dart';
 import '../model/layout.dart';
 import '../services/storage.dart';
 import '../theme/icones.dart';
@@ -11,6 +12,7 @@ import '../theme/theme.dart';
 import '../version.dart';
 import 'catalogue_editor_screen.dart';
 import 'projet_screen.dart';
+import 'table_screen.dart';
 
 /// Écran d'accueil « Réseaux » : liste des plans.
 class ProjetsScreen extends StatefulWidget {
@@ -56,7 +58,12 @@ class _ProjetsScreenState extends State<ProjetsScreen> {
   Future<void> _nouveau() async {
     final nom = await demanderTexte(context, 'Nouveau réseau', 'Mon réseau');
     if (nom == null || nom.trim().isEmpty) return;
-    final l = Layout.nouveau('p${DateTime.now().millisecondsSinceEpoch}', nom.trim());
+    if (!mounted) return;
+    // Étape « table » : la forme en C est proposée par défaut.
+    final table = await TableScreen.ouvrir(context,
+        initial: tableParDefaut(), aVerifier: false, titre: 'Table de « ${nom.trim()} »', valider: 'Créer le réseau');
+    if (table == null) return;
+    final l = nouveauReseau('p${DateTime.now().millisecondsSinceEpoch}', nom.trim(), table);
     await Storage.sauverProjet(l.id, jsonEncode(l.toJson()));
     await _ouvrir(l);
   }
