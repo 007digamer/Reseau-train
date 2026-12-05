@@ -36,7 +36,9 @@ const Map<String, String> kCartesNfc = {
 };
 
 const Map<String, String> kSourcesNfc = {
-  'Notice Elechouse PN532 (interrupteurs, alimentation)':
+  'Notice du module V3 à interrupteurs (copie hébergée par DroneBot Workshop)':
+      'https://forum.dronebotworkshop.com/wp-content/uploads/wpforo/attachments/3007/8847-Manual.pdf',
+  'Notice Elechouse PN532 (alimentation ; ancienne carte à pastilles)':
       'https://www.elechouse.com/elechouse/images/product/PN532%20NFC%20Module/PN532%20NFC%20RFID%20Module%20Manual.pdf',
   'Guide Adafruit PN532 (I2C, IRQ, Mega 20/21)': 'https://learn.adafruit.com/adafruit-pn532-rfid-nfc',
   'Bibliothèque Adafruit PN532': 'https://github.com/adafruit/Adafruit-PN532',

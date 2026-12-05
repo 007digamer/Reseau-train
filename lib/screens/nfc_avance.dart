@@ -208,6 +208,7 @@ class _NfcAvanceState extends State<NfcAvance> {
                 ]),
                 _puces(const [
                   'Réglez les interrupteurs carte hors tension.',
+                  'Ancienne carte Elechouse sans interrupteurs : pastilles HIS0 = 1 et HIS1 = 0 pour l\'I2C.',
                   'SDA, SCL, VCC et GND sont sur le connecteur 4 broches ; IRQ et RSTO sont repérées sur la sérigraphie (broches à souder si besoin).',
                   'Le module Elechouse accepte 3,3 à 5 V et intègre une adaptation de niveau.',
                   'ESP32 : ses entrées ne tolèrent pas 5 V (maximum environ 3,6 V). Alimentez le PN532 par la broche 3V3. '
