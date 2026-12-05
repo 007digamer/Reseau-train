@@ -36,11 +36,13 @@ Flutter 3 (Dart 3) · Android 11+ (Galaxy Tab S5e, paysage) et Windows.
 - **Vue** : outil « déplacer la vue » ou 2 doigts ; PC : molette = zoom, clic droit/milieu glissé = déplacer.
 - **Clavier** : Ctrl+Z / Ctrl+Y, Suppr, R / Maj+R (±15°), [ ] (±1°), flèches (±1 mm, Maj ±10 mm), Ctrl+A, Ctrl+D, Échap.
 - **Coupures / alimentations** : outils ciseaux et éclair, toucher une jonction ou un rail ; glisser un marqueur pour le déplacer.
-- **Simulation** : plein écran ; colonne d'icônes à gauche : quitter (ou Échap), **plan 2D**, **3D**, **câblage**, **programmes par blocs**.
+- **Nouveau réseau** : après le nom, réglage de la table (rectangles en mm, glissables ; modèle en C par défaut). Ensuite : menu ⋮ > « Table du réseau… ».
+- **Simulation** : s'ouvre en plein écran (2D / 3D, barres Android masquées) avec 3 boutons flottants : commandes, 2D/3D, quitter. Hors plein écran : plan, 3D, câblage, programmes.
+- **Avertissements** (icône de la barre d'outils) : liste par rubrique et gravité ; toucher une ligne cadre et fait clignoter l'élément.
 - **Courant (+ / −)** : bouton « ± » de la barre d'outils Conception. Chaque alimentation a une **polarité** (rail gauche + ou droit +, vu dans le sens du chemin). Rail + en rouge, rail − en bleu. Avec une **coupure simple** (une seule file coupée, choix gauche/droite dans le panneau), la file commune qui continue reste colorée avec son signe.
 - **Rampes** : sélectionner un ou plusieurs rails (chaîne) puis « Raccorder les altitudes aux voisins » : l'altitude est reprise du voisin, et une chaîne entre deux voisins d'altitudes différentes devient une rampe régulière.
-- **Infos** : configurateur NFC (PN532 sur Arduino, USB série), tags ↔ trains.
-- Sauvegarde automatique (2 s) ; menu ⋮ : export/import JSON, support, niveaux, interfaces, liste des pièces, éditeur du catalogue, thème clair/sombre.
+- **NFC** : lecture continue tant que l'onglet est ouvert ; un tag qui arrive ouvre sa fiche (titre, histoire, informations, images, liens), enregistrée par UID. « Avancé » : câblage PN532 Arduino / ESP32, croquis, journal, export / import des fiches.
+- Sauvegarde automatique (2 s) ; menu ⋮ : export/import JSON, table, niveaux, interfaces, liste des pièces, éditeur du catalogue, thème clair/sombre.
 
 ## Corriger les cotes du catalogue
 Menu ⋮ > **Éditeur du catalogue** (ou bouton crayon du panneau Catalogue) : modifier un type, en dupliquer, en créer (formulaire ou JSON brut, aperçu en direct). Les changements sont enregistrés dans `catalogue_utilisateur.json`, séparé du catalogue par défaut embarqué ; « Réinitialiser » revient aux valeurs par défaut. Export / import du catalogue complet depuis l'éditeur.
@@ -62,10 +64,14 @@ Forme libre (pièce spéciale, TJD…) : remplacer `gabarit` par `chemins` :
 ```
 Repère local : x vers la droite, y vers le bas, cap en degrés (horaire). Les extrémités qui coïncident (±0,5 mm) deviennent un même connecteur.
 
-## V2 : 3D, câblage, programmes, NFC
-- **3D** (Simulation > cube) : 1 doigt / souris = orbite (bouton « main » : déplacer), 2 doigts ou molette = zoom / déplacement, `×n` = exagération verticale (pentes), flèches = recentrer. Ponts (piles), tunnels (translucides), talus sous les voies en altitude.
-- **Câblage** (Simulation > fil) : + ajoute un composant (Arduino Mega/Uno, ESP32, L298N, relais 1/2/4 voies, LED, ampoule, alim 12 V, composant personnalisé). Toucher une broche puis une autre = fil. Toucher un rail = liste de ses points électriques (bobines d'aiguillage, signal de détecteur, entrées de plaque…) ; toucher un marqueur d'alimentation = rail gauche / droit. Glisser l'en-tête d'un composant pour le déplacer. Triangle ⚠ = vérification (courts-circuits, 12 V sur E/S, broches requises non reliées, matériel non commandable).
-- **Catalogue > Électrique > Points de connexion** : positions (mm, repère de la pièce), rôle, « approx. » ; par défaut un placement approximatif est utilisé.
-- **Programmes** (Simulation > blocs) : palette par catégories ; toucher un emplacement « + » puis un bloc, ou maintenir un bloc pour le glisser. Toucher un paramètre pour le modifier ; toucher le libellé d'un bloc pour le sélectionner (dupliquer / supprimer). « Exécuter » simule (tension des sections, aiguillages, détecteurs à toucher pour simuler un train) ; « Code Arduino » exporte un `.ino` non bloquant (protothreads).
-- **Trains (aperçu)** : un train simplifié suit les détecteurs franchis ; sa vitesse est estimée entre deux déclenchements (distance mesurée sur la voie). Rendu en 3D (bloc coloré) ; modèle prêt pour un affichage plus riche.
-- **NFC** : voir `Infos`. Croquis de test PN532 (I2C, bibliothèque Adafruit PN532) fourni dans l'appli ; l'appli lit les lignes `UID:xxxxxxxx` sur le port série (Android : OTG + câble USB ; Windows : port COM).
+## 3D, câblage, programmes
+- **3D** : 1 doigt = orbite (bouton « main » : déplacer), 2 doigts ou molette = zoom / déplacement, double toucher ou flèches = recentrer, `×n` = exagération verticale.
+- **Câblage** : + ajoute un composant (cartes, L298N, relais, boutons, LED, ampoule, alim 12 V continu, alim **16 V alternatif** pour les aiguillages). Glisser un composant pour le déplacer, bouton pivoter (ou R) pour 90°. Toucher une broche puis une autre = fil (toucher le fond pose un coude). Fil sélectionné : glisser coudes et segments, appui long / double toucher = ajouter, appui long sur un coude / clic droit = supprimer, couleur au choix.
+- **Catalogue > Électrique > Points de connexion** : positions (mm, repère de la pièce), rôle, « approx. ».
+- **Programmes** : liste continue de blocs, une couleur par catégorie ; « Code Arduino » exporte un `.ino` non bloquant (boutons physiques compris).
+
+## Pilotage réel
+1. Câblage dans l'appli, puis panneau de commandes > croquis de pilotage ; le téléverser (Mega/Uno/ESP32). Avec lecteur NFC : bibliothèques « Adafruit PN532 » et « Adafruit BusIO ».
+2. USB (câble OTG) ou Wi-Fi ESP32 (réseau `Reseaux`, mot de passe `trains1234`, 192.168.4.1:3333 ; modifiables en tête du croquis).
+3. Sécurités : impulsions d'aiguillage 200 ms, arrêt de la traction sans nouvelle de l'appli pendant 3 s.
+4. Un croquis de programme par blocs remplace le croquis de pilotage : l'appli ne pilote plus la carte tant qu'il est téléversé.

@@ -1,4 +1,4 @@
-# Réseaux — dossier de conception (V2)
+# Réseaux — dossier de conception (V3)
 
 V1.2 : multi-sélection, positionnement précis, propriétés des rails posés, éditeur du catalogue (fichier utilisateur séparé), catalogue étendu (voie Jouef/Hornby actuelle, plaque tournante, rail de contact), Infos = fiche train NFC (à venir), Simulation plein écran, nouveau thème clair/sombre centralisé dans `lib/theme/theme.dart`. Format JSON `version_format: "1.2"`, migration automatique des fichiers V1 (`lib/model/migration.dart`).
 
@@ -27,7 +27,7 @@ V1.2 : multi-sélection, positionnement précis, propriétés des rails posés, 
 Points incertains signalés : cotes de toutes les pièces, dimensions du support, compatibilité file_picker avec les futures versions de Flutter (bornée à 10.x).
 
 ## 2. Technologie
-**Flutter (Dart 3).** Un seul code pour la tablette Android et Windows ; rendu 2D accéléré (CustomPainter, tracés mis en cache par type de rail) fluide même avec plusieurs centaines de pièces ; gestes multitouch natifs ; et la 3D de la future simulation pourra s'ajouter (flutter_scene / three_js) sans changer de langage. Dépendances limitées à `path_provider` et `file_picker`.
+**Flutter (Dart 3).** Un seul code pour la tablette Android et Windows ; rendu 2D accéléré (CustomPainter, tracés mis en cache par type de rail) fluide même avec plusieurs centaines de pièces ; gestes multitouch natifs ; et la 3D de la future simulation pourra s'ajouter (flutter_scene / three_js) sans changer de langage. Dépendances : `path_provider`, `file_picker`, `usb_serial`, `window_manager`, `url_launcher`.
 
 ## 3. Modèle de données
 Unités : mm et degrés ; repère x → droite, y → bas, cap horaire.
@@ -96,3 +96,12 @@ Ajouts au JSON (migration automatique 1.2 → 2.0, ancien contenu intact) : `cab
 - **3D** (`view3d/`) : maillage de triangles projeté en perspective, tri des triangles, un `drawVertices` ; aucune dépendance.
 - **NFC** : PN532 sur Arduino, protocole texte `OK:` / `ERR:` / `UID:`. `usb_serial` (Android), `flutter_libserialport` (ordinateur).
 - **Limites connues** : pas de pilotage temps réel de l'Arduino depuis l'appli (exports seulement) ; trains = aperçu ; plaque tournante commandée en durée (pas de capteur de position) ; boucles de retournement signalées comme court-circuit si non isolées.
+
+## 8. V3 (format 3.0)
+- Application « Réseaux » (paquet `reseaux`, identifiant `fr.antoine.reseaux`) ; plans « reseau-jouef » toujours lus.
+- 3D : `view3d/projection.dart` (caméra, couches, découpage au plan proche, cadrage automatique).
+- Câblage : coudes enregistrés (`Fil.points`), `ComposantInstance.rotation`, routage orthogonal (`logic/routage.dart`), 16 V alternatif distinct du continu.
+- Pilotage : protocole texte (`logic/protocole.dart`), `services/liaison.dart` (USB / TCP), croquis généré (`logic/firmware.dart`). Détecteurs non gérés par le pilotage direct.
+- NFC : `logic/presence_tag.dart` (ouverture à l'arrivée seulement, retrait après 2,5 s sans lecture), fiches `fiches/<UID>.json` (`services/fiches.dart`).
+- Avertissements structurés (`logic/alertes.dart`), table réglable (`screens/table_screen.dart`).
+- Vérification : GitHub Actions (analyse, tests, builds APK et Windows, compilation des croquis par arduino-cli).
