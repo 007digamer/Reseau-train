@@ -437,11 +437,14 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     w('  dernierScan = millis();');
     w('  uint8_t uid[7]; uint8_t len = 0;');
     w('  bool lu = lecteur.readPassiveTargetID(PN532_MIFARE_ISO14443A, uid, &len, 100);');
-    w('  if (busBloque() && ++echecsBus >= 3) {   // 3 délais de suite : vrai blocage');
+    w('  busBloque();   // le délai de garde remet le bus à zéro ; ce n\'est pas une erreur en soi');
+    w('  if (!lu && ++echecsBus >= 30) {   // ~10 s sans tag : le lecteur répond-il encore ?');
     w('    echecsBus = 0;');
-    w('    lecteurPresent = false; tagPresent = false; dernierEssai = millis();');
-    w('    envoyer("ERR:PN532 bus I2C bloque, nouvel essai dans 5 s");');
-    w('    return;');
+    w('    if (lecteur.getFirmwareVersion() == 0) {');
+    w('      lecteurPresent = false; tagPresent = false; dernierEssai = millis();');
+    w('      envoyer("ERR:PN532 ne repond plus, nouvel essai dans 5 s");');
+    w('      return;');
+    w('    }');
     w('  }');
     w('  if (lu) echecsBus = 0;');
     w('  if (lu && len <= 7) {');
