@@ -273,6 +273,22 @@ Projection projeterMaillages(List<Maillage> maillages, Camera3D cam, Size taille
       final col = couleursSegments != null && s >= 0 && s < couleursSegments.length
           ? couleursSegments[s]
           : m.couleur[ti];
+      // Cas courant : triangle entièrement devant le plan proche, sans
+      // allocation, et abandonné s'il est hors de l'écran.
+      if (vd[0] >= kPlanProche && vd[1] >= kPlanProche && vd[2] >= kPlanProche) {
+        final ax = cx + f * vx[0] / vd[0], ay = cy - f * vy[0] / vd[0];
+        final bx = cx + f * vx[1] / vd[1], by = cy - f * vy[1] / vd[1];
+        final ccx = cx + f * vx[2] / vd[2], ccy = cy - f * vy[2] / vd[2];
+        final w = taille.width, h = taille.height;
+        if ((ax < 0 && bx < 0 && ccx < 0) ||
+            (ax > w && bx > w && ccx > w) ||
+            (ay < 0 && by < 0 && ccy < 0) ||
+            (ay > h && by > h && ccy > h)) {
+          continue;
+        }
+        tris.add(_Tri(couche, (vd[0] + vd[1] + vd[2]) / 3 + m.biais[ti], col, ax, ay, bx, by, ccx, ccy));
+        continue;
+      }
       // Découpage du triangle par le plan proche (Sutherland-Hodgman).
       final poly = <List<double>>[];
       for (var v = 0; v < 3; v++) {

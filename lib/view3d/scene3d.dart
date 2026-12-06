@@ -10,8 +10,10 @@ import 'package:flutter/material.dart';
 import '../logic/topology.dart';
 import '../model/geometry.dart';
 import '../model/layout.dart';
+import 'modeles3d.dart';
 import 'projection.dart';
 
+export 'modeles3d.dart';
 export 'projection.dart';
 
 /// Biais de tri (mm) : à profondeur voisine, les flancs sont dessinés avant le
@@ -20,8 +22,11 @@ const double _bFlanc = 26, _bBallast = 18, _bTrain = -8;
 const double _epaisseurTable = 18;
 
 class Scene3D {
-  Scene3D(this.statique, this.segCles, this.emprise, this.hMax, this.reperes);
+  Scene3D(this.statique, this.detail, this.segCles, this.emprise, this.hMax, this.reperes);
   final Maillage statique;
+
+  /// Détail dessiné seulement de près (traverses) : allège le zoom arrière.
+  final Maillage detail;
   final List<String> segCles; // clé de segment pour chaque index de couleur
   final Rect emprise; // plan (mm)
   final double hMax;
@@ -40,6 +45,7 @@ class Scene3D {
   /// [exag] : exagération verticale des altitudes.
   static Scene3D construire(Layout l, DefResolver def, Topologie t, {double exag = 1}) {
     final m = Maillage();
+    final det = Maillage();
     final segCles = t.segments.keys.toList();
     final idx = {for (var i = 0; i < segCles.length; i++) segCles[i]: i};
     double x0 = double.infinity, y0 = double.infinity, x1 = -double.infinity, y1 = -double.infinity;
@@ -49,6 +55,7 @@ class Scene3D {
     for (final r in l.rails) {
       final d = def(r.defId);
       final pose = r.pose;
+      final lames = lamesParChemin(d);
       for (var pi = 0; pi < d.chemins.length; pi++) {
         final ch = d.chemins[pi];
         final g = ch.geom;
@@ -56,26 +63,56 @@ class Scene3D {
         if (len <= 0) continue;
         final zde = altitudeConnecteur(l, r, ch.de);
         final zvers = ch.vers >= 0 ? altitudeConnecteur(l, r, ch.vers) : zde;
-        final n = math.max(2, (len / 12).ceil());
         final ts = t.coupuresParChemin[cleChemin(r.id, pi)] ?? const <double>[];
         final actif = cheminsActifs(r, d).contains(pi) || d.etats.isEmpty;
+        // Plaque tournante : seul le pont aligné est dessiné.
+        if (d.selonEtat && !actif) continue;
         final pont = r.ouvrage == 'pont', tunnel = r.ouvrage == 'tunnel';
-        final pg = <List<double>>[], pd = <List<double>>[], rg = <List<double>>[], rd = <List<double>>[];
+        // Lames d'aiguille : leur rail intérieur est remplacé par la lame.
+        final cotesLame = lames[pi] ?? const <int>{};
+        final ls = cotesLame.isEmpty ? 0.0 : longueurLame(ch);
+        // Points de découpe : régulier (droit : long, courbe : fin) + coupures
+        // électriques + fin des lames, pour que les couleurs coïncident.
+        // Courbes : un segment tous les 3° (flèche < 0,3 mm à R 438) ; droites : 40 mm.
+        final nU = g.kind == PathKind.droit ? math.max(1, (len / 40).ceil()) : math.max(2, (g.angle.abs() / 3).ceil());
+        final brut = <double>[for (var i = 0; i <= nU; i++) len * i / nU];
+        for (final tt in ts) {
+          if (tt > 1 && tt < len - 1) brut.add(tt);
+        }
+        if (ls > 1) brut.add(ls);
+        brut.sort();
+        final bs = <double>[brut.first];
+        for (final v in brut.skip(1)) {
+          if (v - bs.last > 0.6) {
+            bs.add(v);
+          } else if (v == len) {
+            bs[bs.length - 1] = len;
+          }
+        }
+        final n = bs.length - 1;
+        final pg = <List<double>>[], pd = <List<double>>[], bg = <List<double>>[], bd = <List<double>>[];
+        final rg = <List<double>>[], rd = <List<double>>[];
+        final nls = <Offset>[];
         final zs = <double>[];
         final ctr = <Offset>[];
         final caps = <double>[];
+        const demiVoie = kEcartement / 2 + 1.2;
         for (var i = 0; i <= n; i++) {
-          final s = len * i / n;
+          final s = bs[i];
           final w = g.poseAt(s).toWorld(pose);
           final nl = w.normaleGauche;
           final z = (zde + (zvers - zde) * s / len) * exag;
           zs.add(z);
           ctr.add(w.offset);
           caps.add(w.cap);
+          nls.add(nl);
           pg.add([w.x + nl.dx * 15, z, w.y + nl.dy * 15]);
           pd.add([w.x - nl.dx * 15, z, w.y - nl.dy * 15]);
-          rg.add([w.x + nl.dx * (kEcartement / 2 + 1.2), z + 1, w.y + nl.dy * (kEcartement / 2 + 1.2)]);
-          rd.add([w.x - nl.dx * (kEcartement / 2 + 1.2), z + 1, w.y - nl.dy * (kEcartement / 2 + 1.2)]);
+          // Ballast en profil : dessus plat (±11) et épaulements en pente.
+          bg.add([w.x + nl.dx * 11, z + kHBallast, w.y + nl.dy * 11]);
+          bd.add([w.x - nl.dx * 11, z + kHBallast, w.y - nl.dy * 11]);
+          rg.add([w.x + nl.dx * demiVoie, z + kHBallast, w.y + nl.dy * demiVoie]);
+          rd.add([w.x - nl.dx * demiVoie, z + kHBallast, w.y - nl.dy * demiVoie]);
           x0 = math.min(x0, w.x);
           y0 = math.min(y0, w.y);
           x1 = math.max(x1, w.x);
@@ -84,27 +121,27 @@ class Scene3D {
           if (i == 0 || i == n || i == n ~/ 2) reperes.add([w.x, z, w.y]);
         }
         final nSeg = ts.length + 1;
+        final cBallast = actif ? 0xFFB5AFA3 : 0xFFD0CBC1;
+        // Là où deux voies se superposent, la voie active passe devant.
+        final bB = actif ? _bBallast : _bBallast + 4;
         for (var i = 0; i < n; i++) {
-          final s = len * (i + 0.5) / n;
+          final s = (bs[i] + bs[i + 1]) / 2;
           var k = 0;
           for (final tt in ts) {
             if (s > tt) k++;
           }
           final ks = cleSegment(r.id, pi, math.min(k, nSeg - 1));
           final si = idx[ks] ?? -1;
-          // Ballast.
-          m.quad(pg[i], pd[i], pg[i + 1], pd[i + 1], actif ? 0xFFB5AFA3 : 0xFFD0CBC1,
-              s: actif ? si : -1, b0: _bBallast);
-          // Rails (minces bandes surélevées).
+          // Ballast : dessus (couleur de section) + épaulements.
+          m.quad(bg[i], bd[i], bg[i + 1], bd[i + 1], cBallast, s: actif ? si : -1, b0: bB);
+          m.quad(pg[i], bg[i], pg[i + 1], bg[i + 1], ombrer(cBallast, 0.82), b0: bB);
+          m.quad(pd[i], bd[i], pd[i + 1], bd[i + 1], ombrer(cBallast, 0.7), b0: bB);
+          // Rails en volume (dessus + flancs), sauf là où une lame les remplace.
           final rc = actif ? kRail : 0xFF9A958B;
-          for (final f in [rg, rd]) {
-            final a = f[i], b = f[i + 1];
-            final nx = (b[2] - a[2]), ny = (b[0] - a[0]);
-            final ln = math.sqrt(nx * nx + ny * ny);
-            if (ln == 0) continue;
-            final ox = -(ny / ln) * 1.1, oz = (nx / ln) * 1.1;
-            m.quad([a[0] + ox, a[1], a[2] + oz], [a[0] - ox, a[1], a[2] - oz],
-                [b[0] + ox, b[1], b[2] + oz], [b[0] - ox, b[1], b[2] - oz], rc);
+          final enLame = bs[i + 1] <= ls + 0.7;
+          for (final (sg, f) in [(1, rg), (-1, rd)]) {
+            if (enLame && cotesLame.contains(sg)) continue;
+            barre(m, [f[i], f[i + 1]], [nls[i], nls[i + 1]], kDemiRail, kHRail, rc);
           }
           final h = (zs[i] + zs[i + 1]) / 2;
           if (tunnel) {
@@ -140,7 +177,12 @@ class Scene3D {
                 b0: _bFlanc);
           }
         }
+        // Traverses (détail de près) ; poutres du pont de la plaque.
+        traverses(det, ch, pose, zde, zvers, exag, d.estAiguillage ? d.chemins.sublist(0, pi) : const []);
+        if (d.selonEtat) detailPont(m, l, r, d, ch, exag);
       }
+      if (d.estAiguillage) detailAiguillage(m, l, r, d, exag);
+      if (d.plaque != null) detailPlaque(m, l, r, d, exag);
     }
     // Table (support) : chants puis plateau (couche « table »).
     for (final s in l.support) {
@@ -180,7 +222,7 @@ class Scene3D {
         [x1, 0, y1]
       ]);
     }
-    final sc = Scene3D(m, segCles, Rect.fromLTRB(x0, y0, x1, y1), hMax, reperes);
+    final sc = Scene3D(m, det, segCles, Rect.fromLTRB(x0, y0, x1, y1), hMax, reperes);
     for (var i = 0; i < segCles.length; i++) {
       sc.indexSeg[segCles[i]] = i;
     }
@@ -188,7 +230,6 @@ class Scene3D {
   }
 }
 
-/// Trains (maillage dynamique léger) : un bloc par train positionné.
 /// Aiguillage ou plaque tournante le plus proche d'un point de l'écran (appui
 /// long en 3D) : on projette quelques points de chaque appareil et on retient
 /// le plus proche, à moins de [rayonPx] pixels.
@@ -240,6 +281,7 @@ RailInstance? appareilSousEcran(
   return best;
 }
 
+/// Trains (maillage dynamique léger) : un bloc par train positionné.
 Maillage construireTrains(Layout l, DefResolver def, double exag) {
   final m = Maillage();
   for (final tr in l.trains) {
@@ -290,7 +332,7 @@ class Peintre3D extends CustomPainter {
       segCol[i] = couleurSegment(scene.segCles[i]).toARGB32();
     }
     final t = trains;
-    final pr = projeterMaillages([scene.statique, if (t != null) t], cam, size, segCol);
+    final pr = projeterMaillages([scene.statique, if (cam.dist < kDistDetail) scene.detail, if (t != null) t], cam, size, segCol);
     if (pr.nbTriangles > 0) {
       final vert = ui.Vertices.raw(ui.VertexMode.triangles, pr.xy, colors: pr.couleurs);
       canvas.drawVertices(vert, BlendMode.dst, Paint());
