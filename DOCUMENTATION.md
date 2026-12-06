@@ -105,3 +105,10 @@ Ajouts au JSON (migration automatique 1.2 → 2.0, ancien contenu intact) : `cab
 - NFC : `logic/presence_tag.dart` (ouverture à l'arrivée seulement, retrait après 2,5 s sans lecture), fiches `fiches/<UID>.json` (`services/fiches.dart`).
 - Avertissements structurés (`logic/alertes.dart`), table réglable (`screens/table_screen.dart`).
 - Vérification : GitHub Actions (analyse, tests, builds APK et Windows, compilation des croquis par arduino-cli).
+
+## 9. V3.1 (format 3.0 inchangé)
+- NFC : `Liaison` ne ferme plus le port USB quand la carte se tait (cause du redémarrage toutes les ~5 s : la réouverture remet l'Uno à zéro via DTR) ; compteur de redémarrages spontanés ; croquis PN532 avec délai d'attente I2C (AVR) et relance du lecteur.
+- Aiguillages : commande par appui long (`EditorCanvas.surAppareilLong`, `Vue3D.surAppareilLong`, `EditorController.appareilSous`, `appareilSousEcran`) ; `Materiel.voiesAiguillage` masque les voies de relais qui ne servent qu'à l'impulsion de bobine.
+- Lumières : `SimSession.commanderToutesLumieres`, interrupteur dans `SimulationView`.
+- 3D : `view3d/modeles3d.dart` (lames, cœur, boîtier, plaque, traverses), détail (traverses) dessiné sous `kDistDetail`, projection sans allocation et sans triangles hors écran.
+

@@ -1,4 +1,4 @@
-# Réseaux — conception et pilotage de réseaux Jouef HO (V3)
+# Réseaux — conception et pilotage de réseaux Jouef HO (V3.1)
 
 Flutter 3 (Dart 3) · Android 11+ (Galaxy Tab S5e, paysage) et Windows.
 
@@ -65,13 +65,18 @@ Forme libre (pièce spéciale, TJD…) : remplacer `gabarit` par `chemins` :
 Repère local : x vers la droite, y vers le bas, cap en degrés (horaire). Les extrémités qui coïncident (±0,5 mm) deviennent un même connecteur.
 
 ## 3D, câblage, programmes
-- **3D** : 1 doigt = orbite (bouton « main » : déplacer), 2 doigts ou molette = zoom / déplacement, double toucher ou flèches = recentrer, `×n` = exagération verticale.
+- **3D** : rails en volume (ballast en profil, traverses de près), aiguillages à deux états (lames fermée/écartée, cœur, boîtier avec tringle et voyant), plaque tournante (fosse, moyeu, pont orienté). 1 doigt = orbite (bouton « main » : déplacer), 2 doigts ou molette = zoom / déplacement, double toucher ou flèches = recentrer, `×n` = exagération verticale.
 - **Câblage** : + ajoute un composant (cartes, L298N, relais, boutons, LED, ampoule, alim 12 V continu, alim **16 V alternatif** pour les aiguillages). Glisser un composant pour le déplacer, bouton pivoter (ou R) pour 90°. Toucher une broche puis une autre = fil (toucher le fond pose un coude). Fil sélectionné : glisser coudes et segments, appui long / double toucher = ajouter, appui long sur un coude / clic droit = supprimer, couleur au choix.
 - **Catalogue > Électrique > Points de connexion** : positions (mm, repère de la pièce), rôle, « approx. ».
 - **Programmes** : liste continue de blocs, une couleur par catégorie ; « Code Arduino » exporte un `.ino` non bloquant (boutons physiques compris).
 
+## Simulation (V3.1)
+- **Appui long sur un aiguillage** (plan ou 3D) = position suivante ; sur une plaque tournante = choix de la voie. Le panneau de pilotage n'a plus de sélecteur d'aiguillage.
+- **Relais d'aiguillage** : le relais n'envoie qu'une impulsion de 16 V alternatif (200 ms) sur la bobine ; ses voies n'apparaissent donc plus comme relais libres (panneau, blocs « relais » ignorés avec avertissement).
+- **Interrupteur « Lumières »** (en bas à droite du plan / de la 3D) : allume ou éteint toutes les lampes câblées.
+
 ## Pilotage réel
 1. Câblage dans l'appli, puis panneau de commandes > croquis de pilotage ; le téléverser (Mega/Uno/ESP32). Avec lecteur NFC : bibliothèques « Adafruit PN532 » et « Adafruit BusIO ».
 2. USB (câble OTG) ou Wi-Fi ESP32 (réseau `Reseaux`, mot de passe `trains1234`, 192.168.4.1:3333 ; modifiables en tête du croquis).
-3. Sécurités : impulsions d'aiguillage 200 ms, arrêt de la traction sans nouvelle de l'appli pendant 3 s.
+3. Sécurités : impulsions d'aiguillage 200 ms, arrêt de la traction sans nouvelle de l'appli pendant 3 s. Carte muette en USB : le port reste ouvert (pas de réouverture, donc pas de redémarrage de l'Uno) ; un redémarrage spontané est compté et signalé (alimentation ?).
 4. Un croquis de programme par blocs remplace le croquis de pilotage : l'appli ne pilote plus la carte tant qu'il est téléversé.
