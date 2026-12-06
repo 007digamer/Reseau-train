@@ -94,6 +94,31 @@ class SimSession extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Lampes du câblage (LED, ampoules).
+  List<String> get lampes => [
+        for (final k in c.layout.cablage.composants)
+          if (k.type == 'led' || k.type == 'ampoule') k.id
+      ];
+
+  /// Vrai quand il y a des lampes et qu'elles sont toutes allumées.
+  bool get toutesLumieresAllumees {
+    final l = lampes;
+    return l.isNotEmpty && l.every(lumiere);
+  }
+
+  /// Interrupteur général : allume ou éteint toutes les lampes. Seules les
+  /// lampes câblées à la carte reçoivent une commande.
+  void commanderToutesLumieres(bool on) {
+    final cablees = materielDe(c).lumieres.keys.toSet();
+    for (final id in lampes) {
+      (moteur?.lumieres ?? _lumieres)[id] = on;
+      _lumieres[id] = on;
+      _vuLum[id] = on;
+      if (cablees.contains(id)) liaison.envoyer(cmdLumiere(id, on));
+    }
+    notifyListeners();
+  }
+
   void commanderRelais(String comp, int voie, bool on) {
     final cle = '$comp/$voie';
     (moteur?.relais ?? _relais)[cle] = on;

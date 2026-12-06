@@ -399,6 +399,38 @@ class EditorController extends ChangeNotifier {
     return best;
   }
 
+  /// Aiguillage ou plaque tournante le plus proche d'un point du monde (appui
+  /// long en simulation) : on privilégie l'appareil sur les rails voisins.
+  RailInstance? appareilSous(Offset monde) {
+    final tol = kLargeurBallast / 2 + 14 / scale;
+    RailInstance? best;
+    var bestD = tol;
+    for (final r in layout.rails.reversed) {
+      if (!estActif(r)) continue;
+      final d = def(r.defId);
+      if (!d.estAiguillage && !d.estPlaque) continue;
+      final local = Pose.worldToLocal(monde, r.pose);
+      if (local.distance > d.rayonEnglobant + tol) continue;
+      final pl = d.plaque;
+      if (pl != null && (local - pl.centre).distance <= pl.rayonFosse) {
+        // Toute la surface de la fosse compte pour une plaque tournante.
+        if (bestD > 0.5) {
+          bestD = 0.5;
+          best = r;
+        }
+        continue;
+      }
+      for (final ch in d.chemins) {
+        final (dist, _) = ch.geom.nearest(local);
+        if (dist < bestD) {
+          bestD = dist;
+          best = r;
+        }
+      }
+    }
+    return best;
+  }
+
   Pose? poseEmplacement(Emplacement e) {
     final r = rail(e.rail);
     if (r == null) return null;

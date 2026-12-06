@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../model/layout.dart';
 import '../model/track_def.dart';
 import '../theme/theme.dart';
 import 'editor_controller.dart';
@@ -16,11 +17,14 @@ import 'layout_painter.dart';
 /// flèches (±1 mm, Maj ±10 mm), Ctrl+A, Ctrl+D, Échap, Alt maintenu =
 /// aimantation suspendue.
 class EditorCanvas extends StatefulWidget {
-  const EditorCanvas({super.key, required this.c, this.lectureSeule = false});
+  const EditorCanvas({super.key, required this.c, this.lectureSeule = false, this.surAppareilLong});
   final EditorController c;
 
   /// Simulation : vue seule (déplacer / zoomer), aucune modification.
   final bool lectureSeule;
+
+  /// Simulation : appui long sur un aiguillage ou une plaque tournante.
+  final ValueChanged<RailInstance>? surAppareilLong;
 
   @override
   State<EditorCanvas> createState() => _EditorCanvasState();
@@ -130,6 +134,12 @@ class _EditorCanvasState extends State<EditorCanvas> {
               key: _cle,
               behavior: HitTestBehavior.opaque,
               onDoubleTap: c.ajusterVue,
+              onLongPressStart: widget.surAppareilLong == null
+                  ? null
+                  : (d) {
+                      final r = c.appareilSous(c.versMonde(d.localPosition));
+                      if (r != null) widget.surAppareilLong!(r);
+                    },
               onScaleStart: (d) {
                 if (!_panSouris) _vueDebut(d);
               },

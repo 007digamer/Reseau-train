@@ -29,6 +29,10 @@ Scene3D scene([double exag = 1]) {
 /// Tablette Galaxy Tab S5e en paysage, moins la colonne d'icônes.
 const tablette = Size(1080, 710);
 
+final aiguille = TrackDef.fromJson(
+    {'id': 'a', 'gabarit': 'aiguillage', 'longueur': 222, 'rayon': 600, 'angle': 15, 'cote': 'gauche'});
+TrackDef resoudreAig(String id) => id == 'a' ? aiguille : (id == 'd' ? droit : TrackDef.inconnu(id));
+
 void main() {
   test('la caméra est au-dessus de la table : plus haut = plus près', () {
     final cam = Camera3D()
@@ -124,5 +128,19 @@ void main() {
     cam.cadrer(sc.reperes, tablette);
     expect(cam.manuelle, isFalse);
     expect(cam.dist, closeTo(d0, 1));
+  });
+
+  test('appui long 3D : l\'aiguillage touché est retrouvé, pas le rail voisin', () {
+    final l = Layout.nouveau('t', 't');
+    l.rails
+      ..add(RailInstance(id: 'R1', defId: 'a', x: 200, y: 300))
+      ..add(RailInstance(id: 'R2', defId: 'd', x: 800, y: 300));
+    final sc = Scene3D.construire(l, resoudreAig, calculerTopologie(l, resoudreAig));
+    final cam = Camera3D()..cadrer(sc.reperes, tablette);
+    final milieu = aiguille.chemins.first.geom.poseAt(aiguille.chemins.first.geom.length / 2).toWorld(l.rails.first.pose);
+    final e = cam.projeter(milieu.x, 0, milieu.y, tablette)!;
+    expect(appareilSousEcran(l, resoudreAig, cam, tablette, e)?.id, 'R1');
+    final loin = cam.projeter(800, 0, 300, tablette)!;
+    expect(appareilSousEcran(l, resoudreAig, cam, tablette, loin), isNull, reason: 'rail droit : pas un appareil');
   });
 }

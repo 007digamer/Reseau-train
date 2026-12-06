@@ -8,6 +8,7 @@ import 'package:reseaux/editor/editor_controller.dart';
 import 'package:reseaux/logic/arduino_codegen.dart';
 import 'package:reseaux/logic/firmware.dart';
 import 'package:reseaux/logic/protocole.dart';
+import 'package:reseaux/logic/reseau_electrique.dart';
 import 'package:reseaux/logic/sim_session.dart';
 import 'package:reseaux/logic/topology.dart';
 import 'package:reseaux/model/cablage.dart';
@@ -145,6 +146,66 @@ void main() {
       expect(code, contains('Adafruit_PN532'));
       ecrire('${nom}_lecteur_nfc', code);
     }
+  });
+
+  test('V3.1 : les voies de relais d\'aiguillage ne sont jamais commandables à la main', () {
+    final l = plan('arduino_mega', brochesAvr);
+    final topo = calculerTopologie(l, resoudre);
+    final m = deduireMateriel(l, resoudre, topo);
+    expect(m.voiesAiguillage, {'K/1', 'K/2'});
+    expect(relaisLibres(m).keys, ['K/3']);
+
+    // Un bloc « relais » sur une voie d'aiguillage laisserait la bobine sous
+    // tension : il est ignoré avec un avertissement, sans digitalWrite.
+    final p = Programme(id: 'P1', nom: 'Essai', scripts: [
+      Script(blocs: [
+        Bloc.nouveau('demarrage'),
+        Bloc.nouveau('relais')
+          ..p['relais'] = 'K'
+          ..p['canal'] = 1
+          ..p['etat'] = true,
+        Bloc.nouveau('relais')
+          ..p['relais'] = 'K'
+          ..p['canal'] = 3
+          ..p['etat'] = true,
+      ])
+    ]);
+    final r = genererArduino(l, resoudre, topo, p);
+    expect(r.avertissements.where((x) => x.contains('Relais K voie 1')), isNotEmpty);
+    expect(r.code, contains('voie d\'aiguillage, ignoré'));
+    expect(r.code, contains('digitalWrite(6,'), reason: 'voie 3 (D6) libre');
+  });
+
+  test('V3.1 : interrupteur général des lumières', () async {
+    final faux = FauxTransport();
+    final liaison = Liaison(fabrique: (_) => faux, periode: const Duration(hours: 1));
+    final l = plan('arduino_mega', brochesAvr);
+    l.cablage.composants.add(ComposantInstance(id: 'L2', type: 'ampoule', nom: 'Réverbère'));
+    l.definitionsSecours
+      ..['a'] = aig.json
+      ..['d'] = droit.json;
+    final ctl = EditorController(
+        catalogue: Catalogue.construire(File('assets/catalogue/catalogue.json').readAsStringSync(), null),
+        layout: l);
+    final s = SimSession(ctl, liaison: liaison);
+    await liaison.connecter();
+    faux.ctl.add('PRET Reseaux 3\n');
+
+    expect(s.lampes, ['L', 'L2']);
+    expect(s.toutesLumieresAllumees, isFalse);
+    s.commanderLumiere('L', true);
+    expect(s.toutesLumieresAllumees, isFalse, reason: 'L2 reste éteinte');
+    s.commanderToutesLumieres(true);
+    await Future<void>.delayed(Duration.zero);
+    expect(s.toutesLumieresAllumees, isTrue);
+    expect(faux.envoye, contains('LUM L 1'));
+    expect(faux.envoye.any((x) => x.startsWith('LUM L2')), isFalse, reason: 'L2 non câblée : rien envoyé');
+    s.commanderToutesLumieres(false);
+    await Future<void>.delayed(Duration.zero);
+    expect(s.toutesLumieresAllumees, isFalse);
+    expect(s.lumiere('L'), isFalse);
+    expect(faux.envoye.last, 'LUM L 0');
+    s.dispose();
   });
 
   test('export d\'un programme par blocs (compilé par la CI)', () {

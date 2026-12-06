@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../editor/editor_controller.dart';
+import '../model/layout.dart';
 import '../logic/sim_session.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
@@ -11,10 +12,13 @@ import 'scene3d.dart';
 /// zoom (2 doigts, clic droit, molette), double toucher = recentrer.
 /// [epuree] : plein écran, sans aucun bouton propre à la vue.
 class Vue3D extends StatefulWidget {
-  const Vue3D({super.key, required this.c, required this.session, this.epuree = false});
+  const Vue3D({super.key, required this.c, required this.session, this.epuree = false, this.surAppareilLong});
   final EditorController c;
   final SimSession session;
   final bool epuree;
+
+  /// Appui long sur un aiguillage ou une plaque tournante.
+  final ValueChanged<RailInstance>? surAppareilLong;
 
   @override
   State<Vue3D> createState() => _Vue3DState();
@@ -77,6 +81,13 @@ class _Vue3DState extends State<Vue3D> {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onDoubleTap: _recentrer,
+              onLongPressStart: widget.surAppareilLong == null
+                  ? null
+                  : (d) {
+                      final r = appareilSousEcran(c.layout, c.def, cam, _taille, d.localPosition,
+                          exag: widget.session.exagerationZ);
+                      if (r != null) widget.surAppareilLong!(r);
+                    },
               onScaleStart: (_) => _echellePrec = 1,
               onScaleUpdate: (d) {
                 setState(() {
@@ -155,7 +166,9 @@ class _Vue3DState extends State<Vue3D> {
           left: 14,
           bottom: 10,
           child: IgnorePointer(
-            child: Text('3D — glisser : orbite · deux doigts : zoom / déplacement · double toucher : recentrer',
+            child: Text(
+                '3D — glisser : orbite · deux doigts : zoom / déplacement · double toucher : recentrer'
+                '${widget.surAppareilLong == null ? '' : ' · appui long : aiguillage'}',
                 style: TextStyle(fontSize: 11, color: p.texteFaible)),
           ),
         ),

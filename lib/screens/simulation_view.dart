@@ -6,6 +6,7 @@ import '../cablage/cablage_view.dart';
 import '../editor/editor_canvas.dart';
 import '../editor/editor_controller.dart';
 import '../logic/sim_session.dart';
+import '../model/layout.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
 import '../view3d/vue3d.dart';
@@ -119,15 +120,84 @@ class _SimulationViewState extends State<SimulationView> {
         ),
       );
 
+  /// Appui long sur un aiguillage (position suivante) ou une plaque tournante
+  /// (choix de la voie) : remplace les sélecteurs du panneau de pilotage.
+  void _surAppareilLong(RailInstance r) {
+    final d = widget.c.def(r.defId);
+    HapticFeedback.mediumImpact();
+    if (d.estPlaque) {
+      _choisirVoie(r);
+      return;
+    }
+    if (!d.estAiguillage) return;
+    final e = (_session.etatRail(r.id) + 1) % d.etats.length;
+    _session.commanderAiguillage(r.id, e);
+    final nom = e < d.nomsEtats.length ? d.nomsEtats[e] : 'Position ${e + 1}';
+    final m = ScaffoldMessenger.maybeOf(context);
+    m?.clearSnackBars();
+    m?.showSnackBar(SnackBar(
+        content: Text('Aiguillage ${r.id} : $nom'),
+        duration: const Duration(milliseconds: 1400),
+        behavior: SnackBarBehavior.floating,
+        width: 280));
+  }
+
+  Future<void> _choisirVoie(RailInstance r) async {
+    final d = widget.c.def(r.defId);
+    final actuel = _session.etatRail(r.id);
+    final v = await showDialog<int>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text('Plaque tournante ${r.id}'),
+        children: [
+          for (var i = 0; i < d.etats.length; i++)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, i),
+              child: Row(children: [
+                Expanded(child: Text('Voie ${i + 1}')),
+                if (i == actuel) const Icon(Icons.check, size: 18),
+              ]),
+            ),
+        ],
+      ),
+    );
+    if (v != null && v != actuel) _session.commanderPlaque(r.id, v);
+  }
+
+  /// Interrupteur général des lumières (plan et 3D).
+  Widget _interrupteurLumieres(Pal p) => ListenableBuilder(
+        listenable: _session,
+        builder: (context, _) {
+          final aucune = _session.lampes.isEmpty;
+          final on = _session.toutesLumieresAllumees;
+          return Tooltip(
+            message: aucune ? 'Aucune lampe dans le câblage' : 'Allumer / éteindre toutes les lumières',
+            child: Material(
+              key: const ValueKey('interrupteur-lumieres'),
+              color: p.surface.withAlpha(0xD0),
+              shape: StadiumBorder(side: BorderSide(color: on ? p.accent : p.bordureForte)),
+              elevation: 3,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 14, right: 4),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text('Lumières', style: TextStyle(fontSize: 13, color: aucune ? p.texteFaible : p.texte)),
+                  Switch(value: on, onChanged: aucune ? null : _session.commanderToutesLumieres),
+                ]),
+              ),
+            ),
+          );
+        },
+      );
+
   Widget _contenu() {
     final c = widget.c;
     switch (_mode) {
       case ModeSimulation.plan:
         return ListenableBuilder(
             listenable: _session,
-            builder: (context, _) => EditorCanvas(c: c, lectureSeule: true));
+            builder: (context, _) => EditorCanvas(c: c, lectureSeule: true, surAppareilLong: _surAppareilLong));
       case ModeSimulation.vue3d:
-        return Vue3D(c: c, session: _session, epuree: widget.plein);
+        return Vue3D(c: c, session: _session, epuree: widget.plein, surAppareilLong: _surAppareilLong);
       case ModeSimulation.cablage:
         return CablageView(c: c);
       case ModeSimulation.blocs:
@@ -144,6 +214,8 @@ class _SimulationViewState extends State<SimulationView> {
             bottom: 0,
             child: PanneauPilotage(session: _session, onFermer: () => setState(() => _panneau = false)),
           ),
+        if (_mode == ModeSimulation.plan || _mode == ModeSimulation.vue3d)
+          Positioned(right: 12, bottom: 12, child: _interrupteurLumieres(Pal.of(context))),
       ]);
 
   Widget _pleinEcran(Pal p) {

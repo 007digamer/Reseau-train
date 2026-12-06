@@ -88,6 +88,9 @@ class Materiel {
   final Map<String, PinCarte> detecteurs = {}; // rail détecteur -> broche
   final Map<String, Map<int, Sortie>> relais = {}; // composant -> voie -> commande
   final Map<String, Sortie> lumieres = {}; // composant -> commande
+  /// Voies de relais (« composant/voie ») qui n'existent que pour donner une
+  /// impulsion à une bobine d'aiguillage : jamais commandées à la main.
+  final Set<String> voiesAiguillage = {};
   final Map<String, PinCarte> boutons = {}; // bouton physique -> entrée
   final List<String> problemes = [];
   final Set<String> cartesUtilisees = {};
@@ -221,6 +224,18 @@ class _Ctx {
   PinCarte? gpioDeBroche(String compId, String broche) =>
       gpioDe(Borne.composant(compId, broche));
 
+  /// Voie de relais (« composant/voie ») dont un contact NO/NC touche ce nœud.
+  String? voieRelaisDuNet(Borne b) {
+    for (final x in res.membres(b)) {
+      if (x.genre != GenreBorne.composant) continue;
+      final c = comp(x.element);
+      if (c?.def?.categorie != 'relais') continue;
+      final mm = RegExp(r'^(NO|NC)(\d+)$').firstMatch(x.broche);
+      if (mm != null) return '${c!.id}/${mm.group(2)}';
+    }
+    return null;
+  }
+
   /// Sortie qui pilote les bornes d'un nœud (relais, pont en H, broche).
   Sortie? commandeDuNet(Borne b) {
     // 1. Contact de relais : NO (sous tension si relais collé) / NC.
@@ -317,6 +332,8 @@ class _Ctx {
             if (p.role == 'moteur_pos' && p.etat == e) pt = p;
           }
           liste.add(pt == null ? null : commandeDuNet(Borne.rail(r.id, pt.id)));
+          final voie = pt == null ? null : voieRelaisDuNet(Borne.rail(r.id, pt.id));
+          if (voie != null) m.voiesAiguillage.add(voie);
         }
         if (liste.any((c) => c != null)) m.aiguillages[r.id] = liste;
       }

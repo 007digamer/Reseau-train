@@ -50,7 +50,8 @@ Map<String, Sortie> relaisLibres(Materiel m) {
   return {
     for (final k in m.relais.entries)
       for (final v in k.value.entries)
-        if (!res.contains(v.value.pin.toString())) '${k.key}/${v.key}': v.value,
+        if (!res.contains(v.value.pin.toString()) && !m.voiesAiguillage.contains('${k.key}/${v.key}'))
+          '${k.key}/${v.key}': v.value,
   };
 }
 

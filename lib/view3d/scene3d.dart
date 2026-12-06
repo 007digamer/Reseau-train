@@ -189,6 +189,57 @@ class Scene3D {
 }
 
 /// Trains (maillage dynamique léger) : un bloc par train positionné.
+/// Aiguillage ou plaque tournante le plus proche d'un point de l'écran (appui
+/// long en 3D) : on projette quelques points de chaque appareil et on retient
+/// le plus proche, à moins de [rayonPx] pixels.
+RailInstance? appareilSousEcran(
+    Layout l, DefResolver def, Camera3D cam, Size taille, Offset ecran,
+    {double exag = 1, double rayonPx = 44}) {
+  RailInstance? best;
+  var bestD = rayonPx;
+  void essai(RailInstance r, double x, double y, double z) {
+    final e = cam.projeter(x, z * exag, y, taille);
+    if (e == null) return;
+    final dist = (e - ecran).distance;
+    if (dist < bestD) {
+      bestD = dist;
+      best = r;
+    }
+  }
+
+  for (final r in l.rails) {
+    final d = def(r.defId);
+    if (!d.estAiguillage && !d.estPlaque) continue;
+    final pl = d.plaque;
+    if (pl != null) {
+      final z = altitudeConnecteur(l, r, 0);
+      final c = Pose(pl.centre.dx, pl.centre.dy, 0).toWorld(r.pose);
+      essai(r, c.x, c.y, z);
+      for (final f in [0.5, 1.0]) {
+        for (var k = 0; k < 8; k++) {
+          final a = k * math.pi / 4;
+          final w = Pose(pl.centre.dx + math.cos(a) * pl.rayonFosse * f,
+                  pl.centre.dy + math.sin(a) * pl.rayonFosse * f, 0)
+              .toWorld(r.pose);
+          essai(r, w.x, w.y, z);
+        }
+      }
+      continue;
+    }
+    for (final ch in d.chemins) {
+      final len = ch.geom.length;
+      if (len <= 0) continue;
+      final zde = altitudeConnecteur(l, r, ch.de);
+      final zvers = ch.vers >= 0 ? altitudeConnecteur(l, r, ch.vers) : zde;
+      for (final f in [0.0, 0.25, 0.5, 0.75, 1.0]) {
+        final w = ch.geom.poseAt(len * f).toWorld(r.pose);
+        essai(r, w.x, w.y, zde + (zvers - zde) * f);
+      }
+    }
+  }
+  return best;
+}
+
 Maillage construireTrains(Layout l, DefResolver def, double exag) {
   final m = Maillage();
   for (final tr in l.trains) {

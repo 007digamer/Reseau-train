@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../logic/firmware.dart';
+import '../model/layout.dart';
 import '../logic/reseau_electrique.dart';
 import '../logic/sim_session.dart';
 import '../services/liaison.dart';
@@ -149,6 +150,7 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
         final n = int.parse(b.id.substring(2));
         final sortie = m.relais[k.id]?[n];
         // Les voies d'aiguillage ou de traction ne se commandent pas à la main.
+        if (m.voiesAiguillage.contains('${k.id}/$n')) continue;
         if (sortie != null && reservees.contains(sortie.pin.toString())) continue;
         voies.add((ComposantInstanceRef(k.id, k.nom), n, sortie != null));
       }
@@ -157,18 +159,23 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
     final prog = progs.any((x) => x.id == _prog) ? _prog : (progs.isEmpty ? null : progs.first.id);
 
     return [
-      if (aigs.isNotEmpty) _titre(p, 'Aiguillages'),
-      for (final r in aigs)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            _nom(p, r.id, m.aiguillages.containsKey(r.id)),
-            _choix([
-              for (var e = 0; e < c.def(r.defId).etats.length; e++)
-                e < c.def(r.defId).nomsEtats.length ? c.def(r.defId).nomsEtats[e] : 'Position ${e + 1}'
-            ], s.etatRail(r.id), (e) => s.commanderAiguillage(r.id, e)),
-          ]),
-        ),
+      if (aigs.isNotEmpty) ...[
+        _titre(p, 'Aiguillages'),
+        Text(
+            'Appui long sur un aiguillage du plan pour le commuter. '
+            'Le relais associé n\'envoie qu\'une courte impulsion (200 ms) sur la bobine.',
+            key: const ValueKey('aide-aiguillages'),
+            style: TextStyle(fontSize: 12, color: p.texteDoux)),
+        const SizedBox(height: 6),
+        for (final r in aigs)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: Row(children: [
+              Expanded(child: _nom(p, r.id, m.aiguillages.containsKey(r.id))),
+              Text(_nomEtat(r), style: TextStyle(fontSize: 12, color: p.texteDoux)),
+            ]),
+          ),
+      ],
       if (sections.isNotEmpty) _titre(p, 'Traction'),
       for (final x in sections) _traction(p, x.id, x.nom, m.sections[x.id]),
       if (plaques.isNotEmpty) _titre(p, 'Plaques tournantes'),
@@ -220,6 +227,12 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
           child: Text('Aucun appareil à commander sur ce réseau.', style: TextStyle(color: p.texteFaible)),
         ),
     ];
+  }
+
+  String _nomEtat(RailInstance r) {
+    final d = s.c.def(r.defId);
+    final e = s.etatRail(r.id);
+    return e < d.nomsEtats.length ? d.nomsEtats[e] : 'Position ${e + 1}';
   }
 
   Widget _traction(Pal p, String id, String nom, SourceSection? source) {

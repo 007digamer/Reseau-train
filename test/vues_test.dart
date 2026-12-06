@@ -150,4 +150,52 @@ void main() {
     expect(find.byType(Vue3D), findsOneWidget);
     expect(t.takeException(), isNull);
   });
+
+  testWidgets('V3.1 : appui long sur un aiguillage = position suivante ; interrupteur lumières', (t) async {
+    final l = Layout.nouveau('t', 't');
+    l.rails.add(RailInstance(id: 'R1', defId: 'jouef_aig_g', x: 400, y: 300));
+    l.cablage.composants.add(ComposantInstance(id: 'L1', type: 'led', nom: 'Feu'));
+    final c = controleur(l);
+    await afficher(
+        t,
+        StatefulBuilder(
+            builder: (context, maj) =>
+                SimulationView(c: c, plein: true, onPlein: (_) {}, onQuitter: () {})));
+    final d = c.def('jouef_aig_g');
+    final g = d.chemins.first.geom;
+    final p = c.versEcran(g.poseAt(g.length / 2).toWorld(c.rail('R1')!.pose).offset);
+
+    expect(c.rail('R1')!.etat, 0);
+    await t.longPressAt(p);
+    await t.pumpAndSettle();
+    expect(c.rail('R1')!.etat, 1);
+    await t.longPressAt(p);
+    await t.pumpAndSettle();
+    expect(c.rail('R1')!.etat, 0);
+    // Un appui court ne change rien.
+    await t.tapAt(p);
+    await t.pumpAndSettle();
+    expect(c.rail('R1')!.etat, 0);
+
+    // Le panneau de pilotage n'a plus de sélecteur d'aiguillage.
+    await t.tap(find.byKey(const ValueKey('flottant-pilotage')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('aide-aiguillages')), findsOneWidget);
+    expect(find.byType(ChoiceChip), findsNothing);
+    await t.tap(find.byTooltip('Replier'));
+    await t.pumpAndSettle();
+
+    final inter = find.descendant(
+        of: find.byKey(const ValueKey('interrupteur-lumieres')), matching: find.byType(Switch));
+    expect(tester(t, inter).value, isFalse);
+    await t.tap(inter);
+    await t.pumpAndSettle();
+    expect(tester(t, inter).value, isTrue);
+    await t.tap(inter);
+    await t.pumpAndSettle();
+    expect(tester(t, inter).value, isFalse);
+    expect(t.takeException(), isNull);
+  });
 }
+
+Switch tester(WidgetTester t, Finder f) => t.widget<Switch>(f);

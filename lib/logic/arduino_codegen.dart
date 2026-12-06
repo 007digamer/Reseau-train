@@ -160,7 +160,12 @@ class _Gen {
           final c = '${b['relais']}';
           final n = (b['canal'] as num?)?.toInt() ?? 1;
           final s = m.relais[c]?[n];
-          if (s == null) {
+          if (m.voiesAiguillage.contains('$c/$n')) {
+            // Un relais d'aiguillage maintenu collé ferait chauffer la bobine.
+            warn.add('Relais $c voie $n : commande une bobine d\'aiguillage, utilisez le bloc '
+                '« Aiguillage » (impulsion automatique) — bloc ignoré.');
+            w('// relais $c voie $n : voie d\'aiguillage, ignoré');
+          } else if (s == null) {
             warn.add('Relais $c voie $n non câblé (ignoré).');
             w('// relais $c voie $n non câblé');
           } else {
