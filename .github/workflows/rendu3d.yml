@@ -1,0 +1,31 @@
+name: Rendu3D
+
+# Rendu logiciel de la 3D (aiguillages) : images PNG en artefact. Rapide :
+# pas de build Android/Windows.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'lib/view3d/**'
+      - 'lib/logic/topology.dart'
+      - 'test/rendu3d_test.dart'
+      - '.github/workflows/rendu3d.yml'
+
+jobs:
+  rendu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter create --platforms=android --org fr.antoine --project-name reseaux .
+      - run: flutter pub get
+      - run: flutter test test/rendu3d_test.dart
+        env:
+          RENDU3D_OUT: ${{ github.workspace }}/rendus3d
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rendus3d
+          path: rendus3d
