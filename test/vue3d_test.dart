@@ -256,13 +256,15 @@ void main() {
             if (y < 4.5) continue; // dessus seulement (les flancs sont plus bas)
             cs.add([(m.pos[o] + m.pos[o + 3] + m.pos[o + 6]) / 3, (m.pos[o + 2] + m.pos[o + 5] + m.pos[o + 8]) / 3]);
           }
-          var doublons = 0;
+          final doublons = <String>[];
           for (var i = 0; i < cs.length; i++) {
             for (var j = i + 1; j < cs.length; j++) {
-              if ((cs[i][0] - cs[j][0]).abs() < 0.25 && (cs[i][1] - cs[j][1]).abs() < 0.25) doublons++;
+              if ((cs[i][0] - cs[j][0]).abs() < 0.25 && (cs[i][1] - cs[j][1]).abs() < 0.25) {
+                doublons.add('(${cs[i][0].toStringAsFixed(2)}, ${cs[i][1].toStringAsFixed(2)}) ~ (${cs[j][0].toStringAsFixed(2)}, ${cs[j][1].toStringAsFixed(2)})');
+              }
             }
           }
-          expect(doublons, 0, reason: '$def état $e');
+          expect(doublons, isEmpty, reason: '$def état $e');
         }
       }
     });
