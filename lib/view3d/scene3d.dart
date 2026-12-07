@@ -36,6 +36,7 @@ class Scene3D {
   final Map<String, int> indexSeg = {};
 
   static const int kRail = 0xFF454545;
+  static const int kRailInactif = 0xFF5E5E5E;
   static const int kTable = 0xFFCFC8B8;
   static const int kChant = 0xFF9C9584;
   static const int kTalus = 0xFF8D8678;
@@ -52,6 +53,7 @@ class Scene3D {
     double hMax = 0;
     final reperes = <List<double>>[];
 
+    const demiVoie = kEcartement / 2 + 1.2;
     for (final r in l.rails) {
       final d = def(r.defId);
       final pose = r.pose;
@@ -96,7 +98,6 @@ class Scene3D {
         final zs = <double>[];
         final ctr = <Offset>[];
         final caps = <double>[];
-        const demiVoie = kEcartement / 2 + 1.2;
         for (var i = 0; i <= n; i++) {
           final s = bs[i];
           final w = g.poseAt(s).toWorld(pose);
@@ -121,9 +122,39 @@ class Scene3D {
           if (i == 0 || i == n || i == n ~/ 2) reperes.add([w.x, z, w.y]);
         }
         final nSeg = ts.length + 1;
-        final cBallast = actif ? 0xFFB5AFA3 : 0xFFD0CBC1;
+        // Même teinte de ballast pour tous les chemins (couleur de section),
+        // un peu plus sombre pour une voie non sélectionnée : jamais la
+        // couleur du plateau (l'ancien beige se confondait avec lui).
+        const cBallast = 0xFFB5AFA3;
+        final shB = actif ? 1.0 : 0.9;
         // Là où deux voies se superposent, la voie active passe devant.
         final bB = actif ? _bBallast : _bBallast + 4;
+        // Priorité de dessin des rails : chemin actif d'abord, puis par index.
+        final prio = (actif ? 0 : 1000) + pi;
+        List<int> prioritaires() {
+          final res = <int>[];
+          if (!d.estAiguillage) return res;
+          final act = cheminsActifs(r, d);
+          for (var q = 0; q < d.chemins.length; q++) {
+            if (q != pi && ((act.contains(q) ? 0 : 1000) + q) < prio) res.add(q);
+          }
+          return res;
+        }
+
+        final avant = prioritaires();
+        // Un rail déjà dessiné par un chemin prioritaire (rail commun au
+        // départ de l'aiguillage) n'est pas redessiné : pas de doublon
+        // superposé, donc pas de scintillement ni de couleurs mêlées.
+        bool dejaDessine(double sMilieu, int sg) {
+          if (avant.isEmpty) return false;
+          final pl = g.poseAt(sMilieu);
+          final pt = pl.offset + pl.normaleGauche * (sg * demiVoie);
+          for (final q in avant) {
+            if ((d.chemins[q].geom.nearest(pt).$1 - demiVoie).abs() < 1.0) return true;
+          }
+          return false;
+        }
+
         for (var i = 0; i < n; i++) {
           final s = (bs[i] + bs[i + 1]) / 2;
           var k = 0;
@@ -133,14 +164,15 @@ class Scene3D {
           final ks = cleSegment(r.id, pi, math.min(k, nSeg - 1));
           final si = idx[ks] ?? -1;
           // Ballast : dessus (couleur de section) + épaulements.
-          m.quad(bg[i], bd[i], bg[i + 1], bd[i + 1], cBallast, s: actif ? si : -1, b0: bB);
-          m.quad(pg[i], bg[i], pg[i + 1], bg[i + 1], ombrer(cBallast, 0.82), b0: bB);
-          m.quad(pd[i], bd[i], pd[i + 1], bd[i + 1], ombrer(cBallast, 0.7), b0: bB);
+          m.quad(bg[i], bd[i], bg[i + 1], bd[i + 1], cBallast, s: si, b0: bB, sh: shB);
+          m.quad(pg[i], bg[i], pg[i + 1], bg[i + 1], ombrer(cBallast, 0.82 * shB), b0: bB);
+          m.quad(pd[i], bd[i], pd[i + 1], bd[i + 1], ombrer(cBallast, 0.7 * shB), b0: bB);
           // Rails en volume (dessus + flancs), sauf là où une lame les remplace.
-          final rc = actif ? kRail : 0xFF9A958B;
+          final rc = actif ? kRail : kRailInactif;
           final enLame = bs[i + 1] <= ls + 0.7;
           for (final (sg, f) in [(1, rg), (-1, rd)]) {
             if (enLame && cotesLame.contains(sg)) continue;
+            if (dejaDessine((bs[i] + bs[i + 1]) / 2, sg)) continue;
             barre(m, [f[i], f[i + 1]], [nls[i], nls[i + 1]], kDemiRail, kHRail, rc);
           }
           final h = (zs[i] + zs[i + 1]) / 2;

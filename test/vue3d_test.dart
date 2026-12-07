@@ -211,4 +211,60 @@ void main() {
       expect(projeterMaillages([m], cam, tablette).nbTriangles, 1);
     });
   });
+
+  group('3D V3.2 : aiguillages (couleurs, doublons)', () {
+    final defs = <String, TrackDef>{
+      'a': aiguille,
+      'ac': TrackDef.fromJson({
+        'id': 'ac',
+        'gabarit': 'aiguillage_courbe',
+        'rayon': 438,
+        'angle': 22.5,
+        'rayon2': 852,
+        'angle2': 22.5,
+        'cote': 'gauche'
+      }),
+      't': TrackDef.fromJson(
+          {'id': 't', 'gabarit': 'aiguillage_triple', 'longueur': 222, 'rayon': 600, 'angle': 15}),
+    };
+    TrackDef res(String id) => defs[id] ?? TrackDef.inconnu(id);
+    Scene3D sc(String def, int etat) {
+      final l = Layout.nouveau('t', 't');
+      l.rails.add(RailInstance(id: 'R1', defId: def, x: 400, y: 300)..etat = etat);
+      return Scene3D.construire(l, res, calculerTopologie(l, res));
+    }
+
+    test('plus de ballast beige proche du plateau, voie inactive plus sombre', () {
+      for (final def in ['a', 'ac', 't']) {
+        for (var e = 0; e < defs[def]!.etats.length; e++) {
+          final m = sc(def, e).statique;
+          expect(m.couleur.contains(0xFFD0CBC1), isFalse, reason: '$def état $e');
+          expect(m.ombre.where((v) => v < 1.0 && v > 0.85).length, greaterThan(0), reason: '$def état $e : voie inactive');
+        }
+      }
+    });
+
+    test('aucun rail dessiné deux fois au même endroit', () {
+      for (final def in ['a', 'ac', 't']) {
+        for (var e = 0; e < defs[def]!.etats.length; e++) {
+          final m = sc(def, e).statique;
+          final cs = <List<double>>[];
+          for (var t = 0; t < m.nbTriangles; t++) {
+            if (m.couleur[t] != Scene3D.kRail && m.couleur[t] != Scene3D.kRailInactif) continue;
+            final o = t * 9;
+            final y = (m.pos[o + 1] + m.pos[o + 4] + m.pos[o + 7]) / 3;
+            if (y < 4.5) continue; // dessus seulement (les flancs sont plus bas)
+            cs.add([(m.pos[o] + m.pos[o + 3] + m.pos[o + 6]) / 3, (m.pos[o + 2] + m.pos[o + 5] + m.pos[o + 8]) / 3]);
+          }
+          var doublons = 0;
+          for (var i = 0; i < cs.length; i++) {
+            for (var j = i + 1; j < cs.length; j++) {
+              if ((cs[i][0] - cs[j][0]).abs() < 0.25 && (cs[i][1] - cs[j][1]).abs() < 0.25) doublons++;
+            }
+          }
+          expect(doublons, 0, reason: '$def état $e');
+        }
+      }
+    });
+  });
 }

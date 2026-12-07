@@ -70,8 +70,8 @@ void barre(Maillage m, List<List<double>> c, List<Offset> n, double demi, double
     List<double> g(int k, double hh) => [c[k][0] + n[k].dx * demi, c[k][1] + hh, c[k][2] + n[k].dy * demi];
     List<double> d(int k, double hh) => [c[k][0] - n[k].dx * demi, c[k][1] + hh, c[k][2] - n[k].dy * demi];
     m.quad(g(i, h), d(i, h), g(i + 1, h), d(i + 1, h), col, b0: b0);
-    m.quad(g(i, 0), g(i + 1, 0), g(i, h), g(i + 1, h), ombrer(col, 0.8), b0: b0);
-    m.quad(d(i, 0), d(i + 1, 0), d(i, h), d(i + 1, h), ombrer(col, 0.62), b0: b0);
+    m.quad(g(i, 0), g(i + 1, 0), g(i, h), g(i + 1, h), ombrer(col, 0.8), b0: b0 + kBiaisFlanc);
+    m.quad(d(i, 0), d(i + 1, 0), d(i, h), d(i + 1, h), ombrer(col, 0.62), b0: b0 + kBiaisFlanc);
   }
 }
 

@@ -18,6 +18,9 @@ const int kCoucheDessous = 0;
 const int kCoucheTable = 1;
 const int kCoucheDessus = 2;
 
+/// Biais (mm) ajouté aux flancs des petits volumes (rails, lames, boîtiers).
+const double kBiaisFlanc = 0.5;
+
 /// Altitude du dessus du plateau (juste sous le ballast).
 const double kHautTable = -1.5;
 
@@ -30,12 +33,13 @@ class Maillage {
   final List<int> couleur = [];
   final List<int> seg = []; // index de segment (table de couleurs) ou -1
   final List<double> biais = []; // mm ajoutés à la profondeur (tri)
+  final List<double> ombre = []; // facteur de luminosité (1 = couleur telle quelle)
   final List<bool> table = []; // triangle du plateau
 
   int get nbTriangles => couleur.length;
 
   void tri(List<double> a, List<double> b, List<double> c, int col,
-      {int s = -1, double b0 = 0, bool plateau = false}) {
+      {int s = -1, double b0 = 0, bool plateau = false, double sh = 1.0}) {
     pos
       ..addAll(a)
       ..addAll(b)
@@ -43,14 +47,15 @@ class Maillage {
     couleur.add(col);
     seg.add(s);
     biais.add(b0);
+    ombre.add(sh);
     table.add(plateau);
   }
 
   /// Quadrilatère a-b / c-d (a face à c, b face à d).
   void quad(List<double> a, List<double> b, List<double> c, List<double> d, int col,
-      {int s = -1, double b0 = 0, bool plateau = false}) {
-    tri(a, b, c, col, s: s, b0: b0, plateau: plateau);
-    tri(b, d, c, col, s: s, b0: b0, plateau: plateau);
+      {int s = -1, double b0 = 0, bool plateau = false, double sh = 1.0}) {
+    tri(a, b, c, col, s: s, b0: b0, plateau: plateau, sh: sh);
+    tri(b, d, c, col, s: s, b0: b0, plateau: plateau, sh: sh);
   }
 
   /// Boîte alignée sur une pose (centre sol), longueur le long du cap.
@@ -66,10 +71,12 @@ class Maillage {
     final t0 = p(-l2, -w2, h), t1 = p(l2, -w2, h), t2 = p(l2, w2, h), t3 = p(-l2, w2, h);
     quad(t0, t1, t3, t2, col, b0: b0);
     final cote = ombrer(col, 0.75), bout = ombrer(col, 0.6);
-    quad(q0, q1, t0, t1, cote, b0: b0);
-    quad(q3, q2, t3, t2, cote, b0: b0);
-    quad(q0, q3, t0, t3, bout, b0: b0);
-    quad(q1, q2, t1, t2, bout, b0: b0);
+    // Flancs un peu plus tôt que le dessus : le dessus recouvre toujours les
+    // flancs arrière, sans dents de scie à faible incidence.
+    quad(q0, q1, t0, t1, cote, b0: b0 + kBiaisFlanc);
+    quad(q3, q2, t3, t2, cote, b0: b0 + kBiaisFlanc);
+    quad(q0, q3, t0, t3, bout, b0: b0 + kBiaisFlanc);
+    quad(q1, q2, t1, t2, bout, b0: b0 + kBiaisFlanc);
   }
 }
 
@@ -270,9 +277,10 @@ Projection projeterMaillages(List<Maillage> maillages, Camera3D cam, Size taille
       }
       final couche = m.table[ti] ? kCoucheTable : (sous ? kCoucheDessous : kCoucheDessus);
       final s = m.seg[ti];
-      final col = couleursSegments != null && s >= 0 && s < couleursSegments.length
+      var col = couleursSegments != null && s >= 0 && s < couleursSegments.length
           ? couleursSegments[s]
           : m.couleur[ti];
+      if (m.ombre[ti] != 1.0) col = ombrer(col, m.ombre[ti]);
       // Cas courant : triangle entièrement devant le plan proche, sans
       // allocation, et abandonné s'il est hors de l'écran.
       if (vd[0] >= kPlanProche && vd[1] >= kPlanProche && vd[2] >= kPlanProche) {
