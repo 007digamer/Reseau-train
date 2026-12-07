@@ -12,6 +12,7 @@ import '../editor/editor_controller.dart';
 import '../model/fiche.dart';
 import '../model/trains.dart';
 import '../services/fiches.dart';
+import '../services/image_web.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
 
@@ -180,8 +181,18 @@ class _FichePageState extends State<FichePage> with WidgetsBindingObserver {
     final s = await demanderTexte(context, 'Adresse de l\'image (https://…)', '');
     if (s == null || !mounted) return;
     final u = adresseLien(s);
-    if (u == null || u.scheme == 'mailto') return _message('Adresse invalide');
-    _modifie(() => _fiche!.images.add('$u'));
+    if (u == null || u.scheme == 'mailto') return _message('Adresse invalide : saisis un lien http(s)://… vers une image.');
+    _message('Vérification de l\'image…');
+    try {
+      await chargerImageWeb(u);
+    } on ErreurImageWeb catch (e) {
+      if (mounted) _message(e.message);
+      return;
+    } catch (e) {
+      if (mounted) _message('Image impossible à charger : $e');
+      return;
+    }
+    if (mounted) _modifie(() => _fiche!.images.add('$u'));
   }
 
   Future<void> _ouvrirLien(String url) async {
@@ -487,9 +498,14 @@ class ImageFiche extends StatefulWidget {
 class _ImageFicheState extends State<ImageFiche> {
   late Future<dynamic> _octets = _lire();
 
-  Future<dynamic> _lire() => widget.reference.startsWith(kPrefixeImage)
-      ? widget.depot.lireImage(widget.reference)
-      : Future.value(null);
+  bool get _locale => widget.reference.startsWith(kPrefixeImage);
+
+  Future<dynamic> _lire() {
+    if (_locale) return widget.depot.lireImage(widget.reference);
+    final u = Uri.tryParse(widget.reference);
+    if (u == null) return Future.error(ErreurImageWeb('Adresse invalide.'));
+    return chargerImageWeb(u);
+  }
 
   @override
   void didUpdateWidget(ImageFiche a) {
@@ -497,23 +513,37 @@ class _ImageFicheState extends State<ImageFiche> {
     if (a.reference != widget.reference) _octets = _lire();
   }
 
+  void _reessayer() {
+    if (!_locale) viderCacheImagesWeb(Uri.tryParse(widget.reference));
+    setState(() => _octets = _lire());
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = Pal.of(context);
-    Widget absente() => Container(
-        color: p.surfaceAlt,
-        alignment: Alignment.center,
-        child: Text('Image indisponible', style: TextStyle(fontSize: 12, color: p.texteFaible)));
-    if (!widget.reference.startsWith(kPrefixeImage)) {
-      return Image.network(widget.reference, fit: widget.ajustement, errorBuilder: (_, __, ___) => absente());
-    }
+    Widget absente([String? cause]) => InkWell(
+        onTap: _locale ? null : _reessayer,
+        child: Container(
+            color: p.surfaceAlt,
+            padding: const EdgeInsets.all(8),
+            alignment: Alignment.center,
+            child: Text(cause == null ? 'Image indisponible' : 'Image indisponible : $cause\n(touche pour réessayer)',
+                textAlign: TextAlign.center,
+                maxLines: 6,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11, color: p.texteFaible))));
     return FutureBuilder<dynamic>(
       future: _octets,
-      builder: (context, s) => s.data != null
-          ? Image.memory(s.data, fit: widget.ajustement, errorBuilder: (_, __, ___) => absente())
-          : s.connectionState == ConnectionState.done
-              ? absente()
-              : const SizedBox.shrink(),
+      builder: (context, s) {
+        if (s.hasError) {
+          final e = s.error;
+          return absente(e is ErreurImageWeb ? e.message : '$e');
+        }
+        if (s.data != null) {
+          return Image.memory(s.data, fit: widget.ajustement, errorBuilder: (_, e, __) => absente('image illisible ($e)'));
+        }
+        return s.connectionState == ConnectionState.done ? absente() : const Center(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)));
+      },
     );
   }
 }

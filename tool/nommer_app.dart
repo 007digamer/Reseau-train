@@ -32,6 +32,11 @@ void main() {
     remplacer(manifeste.path, RegExp(r'<application'),
         '<uses-permission android:name="android.permission.INTERNET"/>\n    <application');
   }
+  // Android : autorise aussi le HTTP en clair (images par adresse http://,
+  // liaison locale avec l'ESP32) ; sans cela Android 9+ refuse ces connexions.
+  if (manifeste.existsSync() && !manifeste.readAsStringSync().contains('usesCleartextTraffic')) {
+    remplacer(manifeste.path, RegExp(r'<application'), '<application android:usesCleartextTraffic="true"');
+  }
   // Windows : titre de la fenêtre (échappement é pour le source C++).
   remplacer('windows/runner/main.cpp', RegExp(r'L"reseaux"'), r'L"Réseaux"');
   // Windows : description du fichier .exe.

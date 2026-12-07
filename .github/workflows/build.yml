@@ -37,6 +37,7 @@ jobs:
         run: |
           M=android/app/src/main/AndroidManifest.xml
           grep -q 'android.permission.INTERNET' $M
+          grep -q 'usesCleartextTraffic="true"' $M
           grep -q 'android:label="Réseaux"' $M
           grep -rq 'fr.antoine.reseaux' android/app/build.gradle*
       - uses: actions/upload-artifact@v4
