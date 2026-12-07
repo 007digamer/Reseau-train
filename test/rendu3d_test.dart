@@ -107,6 +107,77 @@ Uint8List rasteriser(Projection pr, int w, int h, int fond) {
   return rgb;
 }
 
+/// Rendu ASCII (vote majoritaire par cellule) pour lire l'image dans les
+/// journaux de CI : une lettre par famille de couleur.
+String ascii(Uint8List rgb, int w, int h, {int cw = 6, int ch = 12}) {
+  final refs = <(String, int)>[
+    (' ', 0xFF181818),
+    ('.', 0xFFCFC8B8),
+    ('~', 0xFFD0CBC1),
+    ('~', 0xFFB5AFA3),
+    ('g', 0xFF9CAD94),
+    ('b', 0xFF97A8B8),
+    ('o', 0xFFC9A87A),
+    ('p', 0xFFB08DB5),
+    ('c', 0xFF8FB5AE),
+    ('#', 0xFF6E5B47),
+    ('R', 0xFF454545),
+    ('r', 0xFF9A958B),
+    ('W', 0xFFD2D6DB),
+    ('w', 0xFF6F747B),
+    ('F', 0xFF26282B),
+    ('M', 0xFFA9AFB6),
+    ('X', 0xFF4A4F57),
+    ('L', 0xFF3DAE5C),
+    ('L', 0xFFE0A030),
+    ('L', 0xFF4C8DD9),
+  ];
+  final all = <(String, int)>[];
+  for (final (c, v) in refs) {
+    for (final f in [1.0, 0.82, 0.8, 0.75, 0.7, 0.62, 0.6]) {
+      all.add((c, ombrer(v, f)));
+    }
+  }
+  String classe(int r, int g, int b) {
+    var best = ' ', bd = 1 << 30;
+    for (final (c, v) in all) {
+      final dr = r - ((v >> 16) & 255), dg = g - ((v >> 8) & 255), db = b - (v & 255);
+      final d = dr * dr + dg * dg + db * db;
+      if (d < bd) {
+        bd = d;
+        best = c;
+      }
+    }
+    return best;
+  }
+
+  final sb = StringBuffer();
+  for (var y0 = 0; y0 + ch <= h; y0 += ch) {
+    final cnt = <String, int>{};
+    final ligne = StringBuffer();
+    for (var x0 = 0; x0 + cw <= w; x0 += cw) {
+      cnt.clear();
+      for (var y = y0; y < y0 + ch; y += 3) {
+        for (var x = x0; x < x0 + cw; x += 2) {
+          final o = (y * w + x) * 3;
+          final c = classe(rgb[o], rgb[o + 1], rgb[o + 2]);
+          cnt[c] = (cnt[c] ?? 0) + 1;
+        }
+      }
+      var m = ' ', mn = -1;
+      cnt.forEach((k, v) {
+        if (v > mn) {
+          mn = v;
+          m = k;
+        }
+      });
+      ligne.write(m);
+    }
+    sb.writeln(ligne.toString().replaceAll(RegExp(r'\s+$'), ''));
+  }
+  return sb.toString();
+}
+
 const _palette = [0xFF9CAD94, 0xFF97A8B8, 0xFFC9A87A, 0xFFB08DB5, 0xFF8FB5AE];
 
 TrackDef _def(String id, Map<String, dynamic> j) => TrackDef.fromJson({'id': id, ...j});
@@ -150,6 +221,8 @@ void main() {
       final pr = projeterMaillages([sc.statique, if (cam.dist < kDistDetail) sc.detail], cam, taille, segCol);
       final rgb = rasteriser(pr, 1200, 780, 0xFF181818);
       File('$sortie/$nom.png').writeAsBytesSync(png(1200, 780, rgb));
+      // ignore: avoid_print
+      print('=== $nom ===\n${ascii(rgb, 1200, 780)}');
       expect(pr.nbTriangles, greaterThan(0));
     });
   }
