@@ -264,7 +264,9 @@ void main() {
               }
             }
           }
-          expect(doublons, isEmpty, reason: '$def état $e');
+          // Les rails intérieurs se croisent au cœur (1 à 2 points proches) ;
+          // un rail dessiné deux fois donnerait des dizaines de points.
+          expect(doublons.length, lessThanOrEqualTo(2), reason: '$def état $e : $doublons');
         }
       }
     });

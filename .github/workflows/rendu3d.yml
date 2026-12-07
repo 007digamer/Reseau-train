@@ -10,6 +10,8 @@ on:
       - 'lib/logic/topology.dart'
       - 'test/rendu3d_test.dart'
       - 'test/vue3d_test.dart'
+      - 'test/image_web_test.dart'
+      - 'lib/services/image_web.dart'
       - '.github/workflows/rendu3d.yml'
 
 jobs:
@@ -23,7 +25,7 @@ jobs:
           cache: true
       - run: flutter create --platforms=android --org fr.antoine --project-name reseaux .
       - run: flutter pub get
-      - run: flutter test test/vue3d_test.dart test/rendu3d_test.dart
+      - run: flutter test test/vue3d_test.dart test/rendu3d_test.dart test/image_web_test.dart
         env:
           RENDU3D_OUT: ${{ github.workspace }}/rendus3d
       - uses: actions/upload-artifact@v4
