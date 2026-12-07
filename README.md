@@ -1,4 +1,4 @@
-# Réseaux — conception et pilotage de réseaux Jouef HO (V3.1)
+# Réseaux — conception et pilotage de réseaux Jouef HO (V3.2)
 
 Flutter 3 (Dart 3) · Android 11+ (Galaxy Tab S5e, paysage) et Windows.
 
@@ -70,7 +70,7 @@ Repère local : x vers la droite, y vers le bas, cap en degrés (horaire). Les e
 - **Catalogue > Électrique > Points de connexion** : positions (mm, repère de la pièce), rôle, « approx. ».
 - **Programmes** : liste continue de blocs, une couleur par catégorie ; « Code Arduino » exporte un `.ino` non bloquant (boutons physiques compris).
 
-## Simulation (V3.1)
+## Simulation (V3.2)
 - **Appui long sur un aiguillage** (plan ou 3D) = position suivante ; sur une plaque tournante = choix de la voie. Le panneau de pilotage n'a plus de sélecteur d'aiguillage.
 - **Relais d'aiguillage** : le relais n'envoie qu'une impulsion de 16 V alternatif (200 ms) sur la bobine ; ses voies n'apparaissent donc plus comme relais libres (panneau, blocs « relais » ignorés avec avertissement).
 - **Interrupteur « Lumières »** (en bas à droite du plan / de la 3D) : allume ou éteint toutes les lampes câblées.

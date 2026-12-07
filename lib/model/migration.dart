@@ -4,6 +4,9 @@
 // V2.0 : projet + cablage, programmes, trains, tags_nfc ; alimentation.polarite,
 //        coupure.file ; catalogue : types avec section « electrique ».
 // V3.0 : projet {format: "reseaux", …} ; composants orientables, fils à coudes.
+// V3.2 : format 3.2 (tensions d'alimentation, sections de fiche, carte cible,
+//        couleurs de fils libres, boîtier d'interrupteurs) : champs optionnels
+//        avec valeurs par défaut ; migration 3.0/3.1 -> 3.2 = simple montée de version.
 // V1.2 : projet {format: "reseau-jouef", version_format: "1.2", …}
 //        rails[].notes ajouté ; rails_custom fusionné dans definitions.
 //        catalogue {format: "catalogue-rails", version_format: "1.2"}
@@ -61,6 +64,8 @@ Map<String, dynamic> migrerProjet(Map<String, dynamic> source) {
   // des valeurs par défaut).
   if (j['format'] == 'reseau-jouef') j['format'] = 'reseaux';
   if (comparerVersions(v, '3.0') < 0) j.putIfAbsent('migre_depuis', () => v);
+  // 3.0/3.1 -> 3.2 : nouveaux champs absents = valeurs par défaut à la lecture.
+  if (comparerVersions(v, '3.2') < 0) j.putIfAbsent('migre_depuis', () => v);
   j['version_format'] = kVersionFormat;
   return j;
 }
