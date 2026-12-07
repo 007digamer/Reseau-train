@@ -69,10 +69,10 @@ void main() {
 
   test('croquis NFC : bus gardé, PRET avant le lecteur, nouvel essai', () {
     final code = croquisLecteurNfc('arduino_uno');
-    expect(code, contains('Wire.setWireTimeout(200000, true)'));
-    expect(code, contains('&len, 100)'));
+    expect(code, isNot(contains('setWireTimeout')));
+    expect(code, contains('&len, 500)'));
     expect(code.indexOf('envoyer("PRET Reseaux 3");'), lessThan(code.indexOf('lecteurPresent = demarrerLecteur();')));
-    expect(code, contains('lecteurRepond() && demarrerLecteur()'));
+    expect(code, contains('if (demarrerLecteur())'));
     expect(croquisLecteurNfc('esp32'), contains('Wire.begin(21, 22);'));
   });
 }
