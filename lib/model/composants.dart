@@ -148,18 +148,42 @@ final ComposantDef _mega = ComposantDef(
   parametresDefaut: const {'interface': null},
 );
 
+/// GPIO d'un ESP32 DevKit (WROOM-32, CP2102) proposés à l'utilisateur.
+/// Absents volontairement : GPIO 0 (bouton BOOT, strapping), 1 et 3 (USB-série
+/// du CP2102), 6 à 11 (mémoire flash). Le GPIO 12 reste listé pour ne pas
+/// casser les plans enregistrés, mais la validation le refuse (voir ci-dessous).
+const Set<int> kGpioEsp32 = {2, 4, 5, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33, 34, 35, 36, 39};
+
+/// GPIO sans sortie (et sans résistance de rappel interne) : entrées seules.
+const Set<int> kGpioEntreeSeuleEsp32 = {34, 35, 36, 39};
+
+/// GPIO utilisables mais délicats : message affiché par la validation.
+const Map<int, String> kNotesGpioEsp32 = {
+  12: 'À ÉVITER : strapping de la tension de la flash ; un niveau haut au démarrage (rappel d\'un module relais) empêche la carte de démarrer',
+  2: 'broche de démarrage (strapping) : doit être libre ou basse au démarrage ; reliée à la LED embarquée',
+  5: 'broche de démarrage (strapping) : émet une impulsion au démarrage',
+  15: 'broche de démarrage (strapping) : niveau haut au démarrage = messages de boot sur la console, et un module actif à l\'état bas y est mis en marche',
+  16: 'réservée à la PSRAM des modules ESP32-WROVER (libre sur WROOM-32)',
+  17: 'réservée à la PSRAM des modules ESP32-WROVER (libre sur WROOM-32)',
+  21: 'I2C par défaut (SDA) : réservée au lecteur PN532',
+  22: 'I2C par défaut (SCL) : réservée au lecteur PN532',
+};
+
 final ComposantDef _esp32 = ComposantDef(
   'esp32',
-  'ESP32 DevKit',
+  'ESP32 DevKit (CP2102)',
   'carte',
   110,
   [
-    const BrocheDef('3V3', 'v3'),
+    const BrocheDef('3V3', 'v3', nom: '3V3 (3,3 V)'),
     const BrocheDef('GND', 'gnd'),
     const BrocheDef('VIN', 'vin', nom: 'VIN (5 V)'),
-    ..._numeriques(40, {2, 4, 5, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33},
-        entreeSeule: {34, 35, 36, 39},
-        seulement: {2, 4, 5, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33, 34, 35, 36, 39}),
+    for (final n in kGpioEsp32.toList()..sort())
+      BrocheDef('D$n', 'gpio',
+          nom: n == 12 ? 'GPIO12 ⚠' : 'GPIO$n',
+          droite: true,
+          pwm: !kGpioEntreeSeuleEsp32.contains(n),
+          entreeSeule: kGpioEntreeSeuleEsp32.contains(n)),
     const BrocheDef('GND2', 'gnd', nom: 'GND', droite: true),
   ],
   parametresDefaut: const {'interface': null},

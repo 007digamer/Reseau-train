@@ -14,6 +14,7 @@ import 'package:reseaux/logic/sim_session.dart';
 import 'package:reseaux/logic/topology.dart';
 import 'package:reseaux/model/cablage.dart';
 import 'package:reseaux/model/catalogue.dart';
+import 'package:reseaux/model/composants.dart';
 import 'package:reseaux/model/layout.dart';
 import 'package:reseaux/model/programme.dart';
 import 'package:reseaux/model/track_def.dart';
@@ -78,8 +79,8 @@ const brochesAvr = {
   'btn0': 'D11', 'btn1': 'D12', 'btn2': 'D13'
 };
 const brochesEsp = {
-  'in1': 'D16', 'in2': 'D17', 'in3': 'D18', 'a': 'D19', 'b': 'D23', 'en': 'D25', 'led': 'D26',
-  'btn0': 'D27', 'btn1': 'D32', 'btn2': 'D33'
+  'in1': 'D25', 'in2': 'D26', 'in3': 'D27', 'a': 'D18', 'b': 'D19', 'en': 'D23', 'led': 'D14',
+  'btn0': 'D32', 'btn1': 'D33', 'btn2': 'D4'
 };
 
 void ecrire(String nom, String code) {
@@ -341,5 +342,64 @@ void main() {
     s.dispose();
     await liaison.deconnecter();
     expect(liaison.prete, isFalse);
+  });
+
+  group('V3.2 : audit ESP32 (CP2102)', () {
+    Layout base(Map<String, String> pins) => plan('esp32', pins);
+    List<String> textes(Layout l) =>
+        [for (final p in validerCablage(l, resoudre, calculerTopologie(l, resoudre))) '${p.niveau.name}: ${p.texte}'];
+
+    test('le plan par défaut utilise des GPIO sûrs : aucun avertissement ESP32', () {
+      final t = textes(base(brochesEsp));
+      expect(t.where((x) => x.contains('GPIO') && !x.contains('JD-VCC')), isEmpty, reason: '$t');
+    });
+
+    test('un relais commandé depuis GPIO34 (entrée seule) est une erreur', () {
+      final l = base({...brochesEsp, 'in1': 'D34'});
+      final t = textes(l);
+      expect(t.any((x) => x.startsWith('erreur') && x.contains('GPIO34') && x.contains('entrée seule')), isTrue, reason: '$t');
+      final fw = genererFirmware(l, resoudre, calculerTopologie(l, resoudre)).code;
+      expect(fw, contains('GPIO34'));
+    });
+
+    test('GPIO12 refusé ; GPIO2, 5, 15 : avertissement de démarrage', () {
+      expect(textes(base({...brochesEsp, 'led': 'D12'})).any((x) => x.startsWith('erreur') && x.contains('GPIO12')), isTrue);
+      for (final n in [2, 5, 15]) {
+        final t = textes(base({...brochesEsp, 'led': 'D$n'}));
+        expect(t.any((x) => x.startsWith('avertissement') && x.contains('GPIO$n') && x.contains('strapping')), isTrue, reason: '$t');
+      }
+    });
+
+    test('broches 6 à 11, 0, 1 et 3 absentes de la carte', () {
+      final d = definitionComposant('esp32', const {})!;
+      for (final n in [0, 1, 3, 6, 7, 8, 9, 10, 11]) {
+        expect(d.broche('D$n'), isNull, reason: 'GPIO$n ne doit pas être proposée');
+      }
+      expect(d.broche('D34')!.entreeSeule, isTrue);
+      expect(d.broche('D21')!.nom, 'GPIO21');
+    });
+
+    test('relais 5 V actif bas : VCC sur VIN = avertissement ; sur 3V3 = rappel JD-VCC', () {
+      final l = base(brochesEsp);
+      l.cablage.fils.add(Fil('V1', c('K', 'VCC'), c('M', 'VIN')));
+      expect(textes(l).any((x) => x.startsWith('avertissement') && x.contains('3,3 V') && x.contains('JD-VCC')), isTrue);
+      final l2 = base(brochesEsp);
+      l2.cablage.fils.add(Fil('V2', c('K', 'VCC'), c('M', '3V3')));
+      expect(textes(l2).any((x) => x.startsWith('info') && x.contains('cavalier JD-VCC')), isTrue);
+    });
+
+    test('5 V du L298N sur 3V3 = erreur', () {
+      final l = base(brochesEsp);
+      l.cablage.fils.add(Fil('V3', c('P', '5V'), c('M', '3V3')));
+      expect(textes(l).any((x) => x.startsWith('erreur') && x.contains('3V3')), isTrue);
+    });
+
+    test('le croquis ESP32 refuse un paquet de cartes trop ancien', () {
+      final l = base(brochesEsp);
+      final code = genererFirmware(l, resoudre, calculerTopologie(l, resoudre)).code;
+      expect(code, contains('ESP_ARDUINO_VERSION_MAJOR < 3'));
+      final mega = plan('arduino_mega', brochesAvr);
+      expect(genererFirmware(mega, resoudre, calculerTopologie(mega, resoudre)).code.contains('ESP_ARDUINO_VERSION_MAJOR'), isFalse);
+    });
   });
 }

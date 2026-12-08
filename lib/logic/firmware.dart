@@ -6,6 +6,7 @@
 // brèves, une à la fois ; sans nouvelle de l'application pendant 3 s, la
 // traction est coupée.
 import '../model/cablage.dart';
+import '../model/composants.dart';
 import '../model/layout.dart';
 import '../model/track_def.dart';
 import 'arduino_codegen.dart';
@@ -82,9 +83,16 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
 
   // Contrôles de broches.
   final utilisees = <int, String>{};
-  void utilise(PinCarte? p, String quoi) {
+  void utilise(PinCarte? p, String quoi, {bool sortie = true}) {
     if (p == null) return;
     utilisees[p.numero] = quoi;
+    if (esp) {
+      if (sortie && kGpioEntreeSeuleEsp32.contains(p.numero)) {
+        warn.add('GPIO${p.numero} ($quoi) est une entrée seule de l\'ESP32 : choisir une autre broche.');
+      }
+      final note = kNotesGpioEsp32[p.numero];
+      if (note != null && p.numero != 21 && p.numero != 22) warn.add('GPIO${p.numero} ($quoi) : $note.');
+    }
     if (!esp && p.numero <= 1) warn.add('Broche ${p.broche} ($quoi) réservée à la liaison série USB.');
   }
 
@@ -112,7 +120,7 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     }
   }
   for (final e in m.boutons.entries) {
-    utilise(e.value, 'bouton ${e.key}');
+    utilise(e.value, 'bouton ${e.key}', sortie: false);
     if (esp && const {34, 35, 36, 39}.contains(e.value.numero)) {
       warn.add('Bouton ${e.key} sur GPIO${e.value.numero} : pas de résistance interne, en ajouter une (10 kΩ vers 3,3 V).');
     }
@@ -136,7 +144,12 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     w('// PN532 en I2C : SDA=${bn.sda} SCL=${bn.scl} IRQ=${bn.irq} RSTO=${bn.reset}');
   }
   w('#include <Arduino.h>');
-  if (esp) w('#include <WiFi.h>');
+  if (esp) {
+    w('#include <WiFi.h>');
+    w('#if !defined(ESP_ARDUINO_VERSION_MAJOR) || ESP_ARDUINO_VERSION_MAJOR < 3');
+    w('#error "Paquet de cartes « esp32 » d\'Espressif version 3.0 ou plus requis (analogWrite, WiFiServer::accept)."');
+    w('#endif');
+  }
   if (nfc) {
     w('#include <Wire.h>');
     w('#include <Adafruit_PN532.h>');

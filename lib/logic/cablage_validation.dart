@@ -1,6 +1,7 @@
 // V2 — Validation du câblage : compatibilité des types de broches, courts-
 // circuits évidents, broches requises non reliées, matériel non commandable.
 import '../model/cablage.dart';
+import '../model/composants.dart';
 import '../model/electrique.dart';
 import '../model/layout.dart';
 import 'alertes.dart';
@@ -176,6 +177,7 @@ List<Probleme> validerCablage(Layout l, DefResolver def, Topologie topo) {
   }
 
   _validerAlternatif(l, def, reseau, res);
+  _validerEsp32(l, def, reseau, res);
 
   // Broches requises non reliées (composants utilisés).
   for (final c in cab.composants) {
@@ -391,6 +393,91 @@ void _validerAlternatif(Layout l, DefResolver def, Reseau reseau, List<Probleme>
           }
         }
       }
+    }
+  }
+}
+
+
+/// V3.2 — contrôles propres à l'ESP32 DevKit : broches d'entrée seule,
+/// broches de démarrage, niveau 3,3 V face aux modules relais 5 V et
+/// alimentations à ne pas mélanger.
+void _validerEsp32(Layout l, DefResolver def, Reseau reseau, List<Probleme> res) {
+  final cab = l.cablage;
+  int? gpio(Borne b) {
+    if (b.genre != GenreBorne.composant) return null;
+    if (cab.composant(b.element)?.type != 'esp32') return null;
+    final m = RegExp(r'^D(\d+)$').firstMatch(b.broche);
+    return m == null ? null : int.parse(m.group(1)!);
+  }
+
+  bool estSortieLogique(Borne b) {
+    if (b.genre != GenreBorne.composant) return false;
+    final c = cab.composant(b.element);
+    final d = c?.def;
+    if (c == null || d == null) return false;
+    if (d.categorie == 'puissance' || d.categorie == 'relais') {
+      return d.broche(b.broche)?.type == 'logique';
+    }
+    return c.type == 'led' || c.type == 'ampoule';
+  }
+
+  final vus = <String>{};
+  for (final f in cab.fils) {
+    for (final (e, autre) in [(f.a, f.b), (f.b, f.a)]) {
+      final n = gpio(e);
+      if (n == null) continue;
+      final nom = 'GPIO$n';
+      final cle = '${e.cle}>${autre.cle}';
+      if (!vus.add(cle)) continue;
+      // Les LED / lampes sont câblées vers la masse : repérées par leur anode.
+      final sortie = estSortieLogique(autre);
+      if (sortie && kGpioEntreeSeuleEsp32.contains(n)) {
+        res.add(Probleme(Gravite.erreur,
+            '$nom est une entrée seule de l\'ESP32 (pas de sortie) : ${_nom(l, def, autre)} ne peut pas être commandé. Utilisez une autre broche.',
+            [e, autre]));
+      }
+      final note = kNotesGpioEsp32[n];
+      if (note != null && !(n == 21 || n == 22) ) {
+        res.add(Probleme(n == 12 ? Gravite.erreur : Gravite.avertissement, '$nom : $note', [e]));
+      }
+    }
+  }
+
+  // Modules relais : niveau logique et alimentation.
+  for (final c in cab.composants) {
+    if (c.def?.categorie != 'relais') continue;
+    final entrees = c.def!.broches.where((b) => b.type == 'logique').toList();
+    final surEsp = entrees.any((b) => reseau.membres(Borne.composant(c.id, b.id)).any((x) => gpio(x) != null));
+    if (!surEsp) continue;
+    final vcc = c.def!.broches.where((b) => b.type == 'vcc');
+    for (final b in vcc) {
+      final m = reseau.membres(Borne.composant(c.id, b.id));
+      final surVin = m.any((x) => x.genre == GenreBorne.composant && x.broche == 'VIN' && cab.composant(x.element)?.type == 'esp32');
+      final sur3v3 = m.any((x) => x.genre == GenreBorne.composant && x.broche == '3V3' && cab.composant(x.element)?.type == 'esp32');
+      if (surVin) {
+        res.add(Probleme(Gravite.avertissement,
+            '${c.nom} : module 5 V actif à l\'état bas commandé en 3,3 V. Au repos (3,3 V face à 5 V) le relais peut rester collé. '
+            'Alimentez l\'optocoupleur (VCC) en 3V3 et la bobine (JD-VCC, cavalier retiré) en 5 V.',
+            m.toList()));
+      } else if (sur3v3) {
+        res.add(Probleme(Gravite.info,
+            '${c.nom} : VCC sur 3V3. Retirez le cavalier JD-VCC et alimentez JD-VCC en 5 V (VIN ou alimentation externe) : '
+            'le 3V3 de l\'ESP32 ne peut pas fournir les bobines.',
+            m.toList()));
+      }
+    }
+  }
+
+  // Alimentations : le 5 V du L298N ne doit pas rejoindre le 3V3, ni VIN en parallèle de l'USB.
+  for (final c in cab.composants) {
+    if (c.type != 'l298n') continue;
+    final m = reseau.membres(Borne.composant(c.id, '5V'));
+    if (m.any((x) => x.genre == GenreBorne.composant && x.broche == '3V3' && cab.composant(x.element)?.type == 'esp32')) {
+      res.add(Probleme(Gravite.erreur, '${c.nom} : le 5 V du L298N est relié à la broche 3V3 de l\'ESP32 (carte détruite).', m.toList()));
+    } else if (m.any((x) => x.genre == GenreBorne.composant && x.broche == 'VIN' && cab.composant(x.element)?.type == 'esp32')) {
+      res.add(Probleme(Gravite.avertissement,
+          '${c.nom} : le 5 V du L298N alimente VIN de l\'ESP32 ; ne branchez pas l\'USB en même temps (deux sources 5 V en conflit).',
+          m.toList()));
     }
   }
 }
