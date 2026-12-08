@@ -358,8 +358,7 @@ class _CablageViewState extends State<CablageView> {
     for (final x in [a, b, ...res.membres(a), ...res.membres(b)]) {
       if (typeBorne(c.layout, c.def, x) == 'ac') return kCouleurFilAc;
     }
-    final n = kCouleursFils.length - 1; // la couleur « alternatif » est réservée
-    return kCouleursFils[cab.fils.length % n];
+    return kCouleursFilsBase[cab.fils.length % kCouleursFilsBase.length];
   }
 
   void _creerFil(Borne a, Borne b, List<Offset> coudes) {
@@ -1225,8 +1224,9 @@ class _CablageViewState extends State<CablageView> {
         Text('${_libelleBorne(fil.a)}  →  ${_libelleBorne(fil.b)}', style: const TextStyle(fontSize: 13)),
         const SizedBox(height: 8),
         Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final col in kCouleursFils)
+          for (final col in couleursProposees(fil, cab.fils))
             GestureDetector(
+              key: ValueKey('couleur-${col.toRadixString(16)}'),
               onTap: () => c.appliquer(() => fil.couleur = col),
               child: Container(
                 width: 28,
@@ -1234,10 +1234,33 @@ class _CablageViewState extends State<CablageView> {
                 decoration: BoxDecoration(
                   color: Color(col),
                   shape: BoxShape.circle,
-                  border: Border.all(color: fil.couleur == col ? p.texte : Colors.transparent, width: 3),
+                  border: Border.all(
+                      color: fil.couleur == col ? p.texte : p.bordure, width: fil.couleur == col ? 3 : 1),
                 ),
               ),
             ),
+          Tooltip(
+            message: 'Couleur personnalisée…',
+            child: GestureDetector(
+              key: const ValueKey('couleur-perso'),
+              onTap: () async {
+                final r = await dialogueCouleur(context, fil.couleur);
+                if (r != null) c.appliquer(() => fil.couleur = r);
+              },
+              child: Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: p.bordureForte, width: 1.5),
+                  gradient: const SweepGradient(colors: [
+                    Colors.red, Colors.yellow, Colors.green, Colors.cyan, Colors.blue, Colors.purple, Colors.red
+                  ]),
+                ),
+                child: const Icon(Icons.add, size: 16, color: Colors.white),
+              ),
+            ),
+          ),
         ]),
         _note(p, 'Glisser un coude ou un segment. Appui long : ajouter / retirer un coude.'),
         Wrap(spacing: 4, children: [
@@ -1270,4 +1293,83 @@ class _CablageViewState extends State<CablageView> {
               icon: IconeFine(Ic.poubelle, couleur: p.danger)),
         ),
       ];
+}
+
+
+/// Palette étendue + couleurs personnalisées déjà utilisées sur le plan +
+/// la couleur du fil s'il en a une autre.
+List<int> couleursProposees(Fil fil, [Iterable<Fil> autres = const []]) {
+  final res = [...kCouleursFils];
+  for (final x in [...autres, fil]) {
+    if (!res.contains(x.couleur)) res.add(x.couleur);
+  }
+  return res;
+}
+
+/// Couleur personnalisée : code hexadécimal ou curseurs rouge / vert / bleu.
+Future<int?> dialogueCouleur(BuildContext context, int initiale) {
+  var r = (initiale >> 16) & 0xFF, g = (initiale >> 8) & 0xFF, b = initiale & 0xFF;
+  final hexCtl = TextEditingController();
+  String hex() => '#${r.toRadixString(16).padLeft(2, '0')}${g.toRadixString(16).padLeft(2, '0')}${b.toRadixString(16).padLeft(2, '0')}'.toUpperCase();
+  hexCtl.text = hex();
+  return showDialog<int>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setS) {
+        Widget curseur(String nom, int v, Color c, ValueChanged<int> f) => Row(children: [
+              SizedBox(width: 18, child: Text(nom)),
+              Expanded(
+                child: Slider(
+                  value: v.toDouble(),
+                  max: 255,
+                  activeColor: c,
+                  onChanged: (x) => setS(() {
+                    f(x.round());
+                    hexCtl.text = hex();
+                  }),
+                ),
+              ),
+              SizedBox(width: 30, child: Text('$v')),
+            ]);
+        return AlertDialog(
+          title: const Text('Couleur du fil'),
+          content: SizedBox(
+            width: 320,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                height: 40,
+                decoration: BoxDecoration(
+                    color: Color.fromARGB(255, r, g, b), borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.grey)),
+              ),
+              const SizedBox(height: 8),
+              curseur('R', r, Colors.red, (x) => r = x),
+              curseur('V', g, Colors.green, (x) => g = x),
+              curseur('B', b, Colors.blue, (x) => b = x),
+              TextField(
+                key: const ValueKey('couleur-hex'),
+                controller: hexCtl,
+                decoration: const InputDecoration(labelText: 'Code hexadécimal (#RRGGBB)'),
+                onChanged: (t) {
+                  final m = RegExp(r'^#?([0-9a-fA-F]{6})$').firstMatch(t.trim());
+                  if (m == null) return;
+                  final v = int.parse(m.group(1)!, radix: 16);
+                  setS(() {
+                    r = (v >> 16) & 0xFF;
+                    g = (v >> 8) & 0xFF;
+                    b = v & 0xFF;
+                  });
+                },
+              ),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, 0xFF000000 | (r << 16) | (g << 8) | b),
+                child: const Text('Valider')),
+          ],
+        );
+      },
+    ),
+  );
 }

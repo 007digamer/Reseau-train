@@ -88,4 +88,15 @@ void main() {
     expect(find.byKey(const ValueKey('bandeau-alerte')), findsOneWidget);
     await t.pumpAndSettle();
   });
+
+  testWidgets('V3.2 : ongletInitial = 1 ouvre directement la Simulation', (t) async {
+    t.view.physicalSize = const Size(1280, 800);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(MaterialApp(
+        theme: construireTheme(Brightness.light),
+        home: ProjetScreen(layout: plan(), catalogue: catalogue(), ongletInitial: 1)));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(t.widgetList<IndexedStack>(find.byType(IndexedStack)).any((w) => w.index == 1 && w.children.length == 3), isTrue);
+  });
 }

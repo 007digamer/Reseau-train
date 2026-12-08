@@ -24,7 +24,11 @@ class ProjetScreen extends StatefulWidget {
     required this.layout,
     required this.catalogue,
     this.onCatalogueModifie,
+    this.ongletInitial = 0,
   });
+
+  /// 0 Conception · 1 Simulation (plein écran) · 2 NFC.
+  final int ongletInitial;
   final Layout layout;
   final Catalogue catalogue;
   final ValueChanged<Catalogue>? onCatalogueModifie;
@@ -45,6 +49,8 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
   void initState() {
     super.initState();
     c = EditorController(catalogue: widget.catalogue, layout: widget.layout);
+    _onglet = widget.ongletInitial.clamp(0, 2);
+    if (_immersif) WidgetsBinding.instance.addPostFrameCallback((_) => reglerPleinEcran(true));
     c.onModifie = () {
       _minuterie?.cancel();
       _minuterie = Timer(const Duration(seconds: 2), _sauver);

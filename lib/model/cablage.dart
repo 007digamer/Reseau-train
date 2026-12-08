@@ -130,6 +130,27 @@ class ComposantInstance {
 
 /// Couleurs de fils proposées (ARGB).
 const List<int> kCouleursFils = [
+  ...kCouleursFilsBase,
+  0xFF6E4B2E, // marron
+  0xFFFFFFFF, // blanc
+  0xFFBDC3C7, // gris clair
+  0xFF1ABC9C, // turquoise
+  0xFF5DADE2, // bleu clair
+  0xFF1B4F72, // bleu marine
+  0xFF82E0AA, // vert clair
+  0xFF145A32, // vert foncé
+  0xFFF8C471, // sable
+  0xFFFF5733, // rouge orangé
+  0xFF7B241C, // bordeaux
+  0xFFC39BD3, // lilas
+  0xFFF06292, // rose clair
+  0xFF424949, // anthracite
+  0xFFD4AC0D, // moutarde
+  kCouleurFilAc, // rose : 16 V alternatif (toujours en dernier)
+];
+
+/// Huit couleurs de base : distribuées tour à tour aux nouveaux fils.
+const List<int> kCouleursFilsBase = [
   0xFFC0392B, // rouge
   0xFF2C3E50, // noir
   0xFF2E86C1, // bleu
@@ -138,7 +159,6 @@ const List<int> kCouleursFils = [
   0xFF8E44AD, // violet
   0xFFF1C40F, // jaune
   0xFF7F8C8D, // gris
-  kCouleurFilAc, // rose : 16 V alternatif
 ];
 
 /// Couleur par défaut des fils reliés à la source 16 V alternatif.

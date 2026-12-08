@@ -16,7 +16,11 @@ import 'table_screen.dart';
 
 /// Écran d'accueil « Réseaux » : liste des plans.
 class ProjetsScreen extends StatefulWidget {
-  const ProjetsScreen({super.key});
+  const ProjetsScreen({super.key, this.ouvrirDernier = true});
+
+  /// V3.2 : au lancement, ouvre l'onglet Simulation (plein écran) du réseau le
+  /// plus récemment modifié, s'il existe.
+  final bool ouvrirDernier;
   @override
   State<ProjetsScreen> createState() => _ProjetsScreenState();
 }
@@ -25,6 +29,7 @@ class _ProjetsScreenState extends State<ProjetsScreen> {
   Catalogue? _catalogue;
   List<InfoProjet> _projets = [];
   String? _erreur;
+  bool _lancementFait = false;
 
   @override
   void initState() {
@@ -40,9 +45,15 @@ class _ProjetsScreenState extends State<ProjetsScreen> {
       _erreur = '$e';
     }
     if (mounted) setState(() {});
+    if (!_lancementFait) {
+      _lancementFait = true;
+      if (widget.ouvrirDernier && mounted && _catalogue != null && _projets.isNotEmpty) {
+        await _ouvrirId(_projets.first.id, onglet: 1); // liste triée : plus récent d'abord
+      }
+    }
   }
 
-  Future<void> _ouvrir(Layout l) async {
+  Future<void> _ouvrir(Layout l, {int onglet = 0}) async {
     final cat = _catalogue;
     if (cat == null) return;
     await Navigator.of(context).push(MaterialPageRoute<void>(
@@ -50,6 +61,7 @@ class _ProjetsScreenState extends State<ProjetsScreen> {
         layout: l,
         catalogue: cat,
         onCatalogueModifie: (c) => _catalogue = c,
+        ongletInitial: onglet,
       ),
     ));
     await _charger();
@@ -68,13 +80,13 @@ class _ProjetsScreenState extends State<ProjetsScreen> {
     await _ouvrir(l);
   }
 
-  Future<void> _ouvrirId(String id) async {
+  Future<void> _ouvrirId(String id, {int onglet = 0}) async {
     final s = await Storage.lireProjet(id);
     if (s == null) return;
     try {
       // Un projet V1 est migré à l'ouverture et réenregistré au format 1.2.
       final l = Layout.fromJson(jsonDecode(s) as Map<String, dynamic>);
-      await _ouvrir(l);
+      await _ouvrir(l, onglet: onglet);
     } catch (e) {
       _msg('Réseau illisible : $e');
     }

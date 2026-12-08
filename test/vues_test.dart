@@ -203,6 +203,34 @@ void main() {
     expect(tester(t, inter).value, isFalse);
     expect(t.takeException(), isNull);
   });
+
+  test('V3.2 : palette de fils étendue, sans doublon, « alternatif » en dernier', () {
+    expect(kCouleursFils.length, greaterThanOrEqualTo(20));
+    expect(kCouleursFils.toSet().length, kCouleursFils.length);
+    expect(kCouleursFils.last, kCouleurFilAc);
+    expect(kCouleursFilsBase.every(kCouleursFils.contains), isTrue);
+    final f = Fil('W1', const Borne.composant('A', 'x'), const Borne.composant('B', 'y'), couleur: 0xFF123456);
+    expect(couleursProposees(f).last, 0xFF123456, reason: 'couleur personnalisée conservée dans la liste');
+  });
+
+  testWidgets('V3.2 : couleur personnalisée par code hexadécimal', (t) async {
+    int? resultat;
+    await t.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (ctx) => TextButton(
+          onPressed: () async => resultat = await dialogueCouleur(ctx, 0xFF2E86C1),
+          child: const Text('ouvrir'),
+        ),
+      ),
+    ));
+    await t.tap(find.text('ouvrir'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('couleur-hex')), '#FF8800');
+    await t.pumpAndSettle();
+    await t.tap(find.text('Valider'));
+    await t.pumpAndSettle();
+    expect(resultat, 0xFFFF8800);
+  });
 }
 
 Switch tester(WidgetTester t, Finder f) => t.widget<Switch>(f);
