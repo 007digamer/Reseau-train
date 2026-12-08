@@ -34,6 +34,7 @@ import '../model/layout.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
 import '../widgets/num_field.dart';
+import 'assistant_perso.dart';
 
 part 'cablage_painter.dart';
 
@@ -282,41 +283,8 @@ class _CablageViewState extends State<CablageView> {
     }
   }
 
-  Future<Map<String, dynamic>?> _dialoguePerso([Map<String, dynamic>? existant]) {
-    final nom = TextEditingController(text: '${existant?['nom'] ?? 'Mon composant'}');
-    final brochesInit = existant == null
-        ? 'VCC : vcc\nGND : gnd\nIN : logique\nOUT : sortie'
-        : ecrireBrochesTexte(composantPerso(existant).broches);
-    final br = TextEditingController(text: brochesInit);
-    return showDialog<Map<String, dynamic>>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Composant personnalisé'),
-        content: SizedBox(
-          width: 440,
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            TextField(controller: nom, decoration: decoChamp(context, label: 'Nom')),
-            const SizedBox(height: 12),
-            const Text('Une broche par ligne : « id : type ». Préfixer par < ou > pour le côté.',
-                style: TextStyle(fontSize: 12)),
-            const SizedBox(height: 4),
-            Text('Types : ${kTypesBroches.join(', ')}', style: const TextStyle(fontSize: 11)),
-            const SizedBox(height: 8),
-            TextField(controller: br, maxLines: 9, decoration: decoChamp(context)),
-          ]),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, {
-                    'nom': nom.text.trim().isEmpty ? 'Composant' : nom.text.trim(),
-                    'broches': lireBrochesTexte(br.text),
-                  }),
-              child: const Text('OK')),
-        ],
-      ),
-    );
-  }
+  Future<Map<String, dynamic>?> _dialoguePerso([Map<String, dynamic>? existant]) =>
+      assistantComposantPerso(context, existant);
 
   void _supprimerComposant(String id) {
     c.appliquer(() {

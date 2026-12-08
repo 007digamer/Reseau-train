@@ -28,7 +28,7 @@ jobs:
           cache: true
       - run: flutter create --platforms=android --org fr.antoine --project-name reseaux .
       - run: flutter pub get
-      - run: flutter test test/vue3d_test.dart test/rendu3d_test.dart test/image_web_test.dart test/firmware_test.dart test/coupure_test.dart test/vues_test.dart test/alertes_test.dart
+      - run: flutter test test/vue3d_test.dart test/rendu3d_test.dart test/image_web_test.dart test/firmware_test.dart test/coupure_test.dart test/vues_test.dart test/alertes_test.dart test/assistant_perso_test.dart
         env:
           RENDU3D_OUT: ${{ github.workspace }}/rendus3d
       - uses: actions/upload-artifact@v4
