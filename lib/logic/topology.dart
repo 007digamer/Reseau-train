@@ -178,7 +178,19 @@ Topologie calculerTopologie(Layout layout, DefResolver def) {
   // 2. Coupures.
   final coupJonction = <String, String>{}; // clé connecteur -> type
   final coupDoubleChemin = <String>{};
-  for (final c in layout.coupures) {
+  // V3.2 : un rail de catégorie « coupure » (Jouef R618, double isolation)
+  // coupe les deux files au milieu de son premier chemin, même sans marqueur.
+  final coupuresEff = <Coupure>[...layout.coupures];
+  for (final r in layout.rails) {
+    final d = def(r.defId);
+    if (d.categorie != 'coupure' || d.chemins.isEmpty) continue;
+    if (layout.coupures.any((c) => c.pos.rail == r.id && c.pos.chemin != null)) {
+      continue;
+    }
+    coupuresEff.add(Coupure('auto:${r.id}',
+        Emplacement.surRail(r.id, 0, d.chemins[0].geom.length / 2)));
+  }
+  for (final c in coupuresEff) {
     final e = c.pos;
     if (!railsParId.containsKey(e.rail)) continue;
     if (e.connecteur != null) {
