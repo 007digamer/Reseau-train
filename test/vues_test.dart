@@ -154,7 +154,14 @@ void main() {
   testWidgets('V3.1 : appui long sur un aiguillage = position suivante ; interrupteur lumières', (t) async {
     final l = Layout.nouveau('t', 't');
     l.rails.add(RailInstance(id: 'R1', defId: 'jouef_aig_g', x: 400, y: 300));
-    l.cablage.composants.add(ComposantInstance(id: 'L1', type: 'led', nom: 'Feu'));
+    l.cablage.composants.addAll([
+      ComposantInstance(id: 'M1', type: 'arduino_mega', nom: 'Mega'),
+      ComposantInstance(id: 'L1', type: 'led', nom: 'Feu'),
+    ]);
+    // V3.2 : la lampe doit être câblée pour que l'interrupteur la commande.
+    l.cablage.fils
+      ..add(Fil('W1', const Borne.composant('M1', 'D13'), const Borne.composant('L1', 'A')))
+      ..add(Fil('W2', const Borne.composant('M1', 'GND'), const Borne.composant('L1', 'K')));
     final c = controleur(l);
     await afficher(
         t,
