@@ -277,6 +277,10 @@ class Layout {
   /// et le croquis plafonnent la tension de rail à cette valeur.
   double tensionRailMaxV;
 
+  /// V3.2 : carte visée par le croquis de pilotage (arduino_uno, arduino_mega,
+  /// esp32, autre) ; null = celle du câblage.
+  String? carteCible;
+
   /// V2.
   Cablage cablage;
   final List<Programme> programmes;
@@ -300,6 +304,7 @@ class Layout {
     this.tensionMinV = 10,
     this.tensionMaxV = 16,
     this.tensionRailMaxV = 12,
+    this.carteCible,
     Cablage? cablage,
     List<Programme>? programmes,
     List<TrainSimple>? trains,
@@ -352,6 +357,7 @@ class Layout {
         'electrique': {
           'tension_alimentation_V': {'min': tensionMinV, 'max': tensionMaxV},
           'tension_rail_max_V': tensionRailMaxV,
+          if (carteCible != null) 'carte_cible': carteCible,
           'puissance': 'à définir (1 canal pont en H par section)',
         },
         'capteurs': <dynamic>[],
@@ -396,6 +402,7 @@ class Layout {
       tensionMinV: _d(elec['min'], 10),
       tensionMaxV: _d(elec['max'], 16),
       tensionRailMaxV: _d(_m(j['electrique'])['tension_rail_max_V'], 12),
+      carteCible: _m(j['electrique'])['carte_cible'] is String ? _m(j['electrique'])['carte_cible'] as String : null,
       cablage: Cablage.fromJson(j['cablage']),
       programmes: _l(j['programmes']).map((e) => Programme.fromJson(_m(e))).toList(),
       trains: lireTrains(j['trains']),

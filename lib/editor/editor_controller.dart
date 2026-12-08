@@ -1454,6 +1454,8 @@ class EditorController extends ChangeNotifier {
     });
   }
 
+  void definirCarteCible(String? type) => _commit(() => layout.carteCible = type);
+
   void remplacerInterfaces(List<InterfaceArduino> l, double vMin, double vMax, [double? vRailMax]) =>
       _commit(() {
         layout.interfaces

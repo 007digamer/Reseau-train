@@ -10,7 +10,12 @@ import 'topology.dart';
 class CodeArduino {
   final String code;
   final List<String> avertissements;
-  const CodeArduino(this.code, this.avertissements);
+
+  /// V3.2 : raisons pour lesquelles le croquis est inadapté à la carte cible
+  /// (broche inexistante, PWM absente…). Vide = compatible.
+  final List<String> incompatibilites;
+  const CodeArduino(this.code, this.avertissements, [this.incompatibilites = const []]);
+  bool get adapte => incompatibilites.isEmpty;
 }
 
 String _id(String s) => s.replaceAll(RegExp(r'[^A-Za-z0-9_]'), '_');

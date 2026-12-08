@@ -536,4 +536,63 @@ void main() {
       expect(l2.cablage.composant('BX')!.def!.broches.length, 13);
     });
   });
+
+  group('V3.2 : carte cible du croquis (B14)', () {
+    CodeArduino gen(Layout l, {String? cible}) =>
+        genererFirmware(l, resoudre, calculerTopologie(l, resoudre), cible: cible);
+
+    test('carte du câblage ou carte identique : croquis adapté', () {
+      for (final (carte, pins) in [('arduino_mega', brochesAvr), ('arduino_uno', brochesAvr), ('esp32', brochesEsp)]) {
+        final l = plan(carte, pins);
+        expect(gen(l).adapte, isTrue, reason: '$carte : ${gen(l).incompatibilites}');
+        expect(gen(l, cible: carte).adapte, isTrue);
+      }
+    });
+
+    test('câblage Mega (D30) visé sur Uno : inadapté, signalé dans le croquis', () {
+      final l = plan('arduino_mega', {...brochesAvr, 'btn1': 'D30'});
+      expect(gen(l, cible: 'arduino_mega').adapte, isTrue);
+      final r = gen(l, cible: 'arduino_uno');
+      expect(r.adapte, isFalse);
+      expect(r.incompatibilites.any((x) => x.contains('D30') && x.contains('n\'existe pas sur l\'Arduino Uno')), isTrue);
+      expect(r.code, contains('INADAPTÉ'));
+      expect(r.code, contains('Carte visée : Arduino Uno (arduino_uno)'));
+      expect(r.avertissements.any((x) => x.contains('vise')), isTrue);
+    });
+
+    test('EN du L298N sur une broche sans PWM : inadapté (Uno D4), correct sur Mega D4', () {
+      final pins = {...brochesAvr, 'in1': 'D2', 'en': 'D4'};
+      final uno = gen(plan('arduino_uno', pins));
+      expect(uno.incompatibilites.any((x) => x.contains('sans PWM')), isTrue, reason: '${uno.incompatibilites}');
+      expect(gen(plan('arduino_mega', pins)).adapte, isTrue);
+    });
+
+    test('câblage Mega visé sur ESP32 : GPIO absents signalés', () {
+      final r = gen(plan('arduino_mega', brochesAvr), cible: 'esp32');
+      expect(r.adapte, isFalse);
+      expect(r.incompatibilites.any((x) => x.contains('absent ou réservé sur l\'ESP32')), isTrue);
+      expect(r.code, contains('#include <WiFi.h>'));
+    });
+
+    test('carte « autre » : croquis AVR générique sans contrôle de broche ; NFC refusé', () {
+      final l = plan('arduino_mega', {...brochesAvr, 'btn1': 'D30'});
+      final r = gen(l, cible: 'autre');
+      expect(r.adapte, isTrue);
+      expect(genererFirmware(l, resoudre, calculerTopologie(l, resoudre), cible: 'autre', nfc: true).adapte, isFalse);
+    });
+
+    test('liaison Wi-Fi sur une carte sans Wi-Fi : inadapté', () {
+      final l = plan('arduino_uno', brochesAvr);
+      l.interfaces.add(InterfaceArduino('I1', nom: 'Tablette', liaison: 'wifi'));
+      l.cablage.composant('M')!.params['interface'] = 'I1';
+      expect(gen(l).incompatibilites.any((x) => x.contains('Wi-Fi')), isTrue);
+      expect(gen(plan('esp32', brochesEsp)..interfaces.add(InterfaceArduino('I1', liaison: 'wifi'))).adapte, isTrue);
+    });
+
+    test('la carte cible est enregistrée dans le JSON', () {
+      final l = plan('arduino_mega', brochesAvr)..carteCible = 'esp32';
+      expect(Layout.fromJson(l.toJson()).carteCible, 'esp32');
+      expect(Layout.fromJson(plan('arduino_mega', brochesAvr).toJson()).carteCible, isNull);
+    });
+  });
 }

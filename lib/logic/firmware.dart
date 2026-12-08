@@ -66,15 +66,21 @@ Map<String, Sortie> lumieresLibres(Materiel m) {
 }
 
 CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
-    {String? carte, bool nfc = false, String ssid = 'Reseaux', String motDePasse = 'trains1234'}) {
+    {String? carte, String? cible, bool nfc = false, String ssid = 'Reseaux', String motDePasse = 'trains1234'}) {
   ComposantInstance? k = carte == null ? null : l.cablage.composant(carte);
   for (final c in l.cablage.composants) {
     if (k == null && (c.def?.estCarte ?? false)) k = c;
   }
   final warn = <String>[];
-  final type = k?.type ?? 'arduino_mega';
+  final typeCable = k?.type ?? 'arduino_mega';
+  // V3.2 : carte visée (choisie par l'utilisateur) ; par défaut, celle du câblage.
+  final type = cible == null || cible == 'auto' ? typeCable : cible;
   final esp = type == 'esp32';
+  final incompat = <String>[];
   if (k == null) warn.add('Aucune carte dans le câblage : croquis vide pour un Mega.');
+  if (type != typeCable && k != null) {
+    warn.add('Le câblage utilise « ${nomCarte(typeCable)} » mais le croquis vise « ${nomCarte(type)} » : vérifiez la correspondance des broches.');
+  }
   final m = deduireMateriel(l, def, topo, carte: k?.id);
   final relais = relaisLibres(m), lumieres = lumieresLibres(m);
   final aigs = m.aiguillages.keys.toList();
@@ -83,9 +89,11 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
 
   // Contrôles de broches.
   final utilisees = <int, String>{};
-  void utilise(PinCarte? p, String quoi, {bool sortie = true}) {
+  void utilise(PinCarte? p, String quoi, {bool sortie = true, bool pwm = false}) {
     if (p == null) return;
     utilisees[p.numero] = quoi;
+    final pbl = problemeBrocheCible(type, p, pwm: pwm);
+    if (pbl != null) incompat.add('${p.broche} ($quoi) : $pbl');
     if (esp) {
       if (sortie && kGpioEntreeSeuleEsp32.contains(p.numero)) {
         warn.add('GPIO${p.numero} ($quoi) est une entrée seule de l\'ESP32 : choisir une autre broche.');
@@ -105,7 +113,9 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   }
   for (final s in m.sections.values) {
     for (final p in [s.in1, s.in2, s.en, s.relais]) {
-      utilise(p, 'section ${s.sectionId}');
+      // La vitesse demande la PWM : sur ENx, ou sur IN1/IN2 si ENx est strappé.
+      final pwm = s.type == TypeSortie.l298n && (s.en != null ? p == s.en : (p == s.in1 || p == s.in2));
+      utilise(p, 'section ${s.sectionId}', pwm: pwm);
     }
   }
   for (final e in relais.entries) {
@@ -116,7 +126,7 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   }
   for (final p in m.plaques.values) {
     for (final x in [p.in1, p.in2, p.en]) {
-      utilise(x, 'plaque ${p.railId}');
+      utilise(x, 'plaque ${p.railId}', pwm: false);
     }
   }
   for (final e in m.boutons.entries) {
@@ -125,6 +135,12 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
       warn.add('Bouton ${e.key} sur GPIO${e.value.numero} : pas de résistance interne, en ajouter une (10 kΩ vers 3,3 V).');
     }
   }
+  // Liaison Wi-Fi demandée sur une carte qui n'en a pas.
+  final itf = l.interfaces.where((i) => i.id == k?.params['interface']);
+  if (itf.isNotEmpty && itf.first.liaison == 'wifi' && !esp) {
+    incompat.add('La liaison Wi-Fi de « ${itf.first.nom} » n\'est gérée que par l\'ESP32 : ${nomCarte(type)} n\'a pas de Wi-Fi (liaison USB uniquement).');
+  }
+  if (nfc && type == 'autre') incompat.add('Lecteur NFC : les broches I2C d\'une carte « autre » sont inconnues.');
   final bn = brochesNfc(type);
   if (nfc) {
     for (final p in [bn.sda, bn.scl, bn.irq, bn.reset]) {
@@ -135,7 +151,10 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   final o = StringBuffer();
   void w(String s) => o.writeln(s);
   w('// Généré par Réseaux V3 — croquis de pilotage');
-  w('// Carte : ${k?.nom ?? 'Arduino Mega'} ($type)');
+  w('// Carte visée : ${nomCarte(type)} ($type)');
+  for (final x in incompat) {
+    w('// ✖ INADAPTÉ : $x');
+  }
   for (final x in warn) {
     w('// ⚠ $x');
   }
@@ -563,7 +582,7 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   for (final x in warn) {
     if (!code.contains('// ⚠ $x')) code = code.replaceFirst('#include <Arduino.h>', '// ⚠ $x\n#include <Arduino.h>');
   }
-  return CodeArduino(code, warn);
+  return CodeArduino(code, warn, incompat);
 }
 
 /// Croquis complet pour une carte qui ne porte que le lecteur NFC.
@@ -572,4 +591,34 @@ String croquisLecteurNfc(String typeCarte) {
     ..cablage.composants.add(ComposantInstance(id: 'M', type: typeCarte, nom: 'Lecteur NFC ($typeCarte)'));
   TrackDef inconnu(String id) => TrackDef.inconnu(id);
   return genererFirmware(l, inconnu, calculerTopologie(l, inconnu), nfc: true).code;
+}
+
+
+/// Cartes proposées pour le croquis de pilotage.
+const Map<String, String> kCartesCibles = {
+  'arduino_uno': 'Arduino Uno',
+  'arduino_mega': 'Arduino Mega 2560',
+  'esp32': 'ESP32 DevKit (CP2102)',
+  'autre': 'Autre carte (AVR générique)',
+};
+
+String nomCarte(String type) => kCartesCibles[type] ?? type;
+
+const Set<int> _pwmUno = {3, 5, 6, 9, 10, 11};
+const Set<int> _pwmMega = {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 44, 45, 46};
+
+/// Pourquoi la broche [p] ne convient pas à la carte [type] ; null si elle convient.
+String? problemeBrocheCible(String type, PinCarte p, {bool pwm = false}) {
+  switch (type) {
+    case 'arduino_uno':
+      if (p.numero > 19) return 'n\'existe pas sur l\'Arduino Uno (D0–D13, A0–A5).';
+      if (pwm && !_pwmUno.contains(p.numero)) return 'sans PWM sur l\'Uno (PWM : 3, 5, 6, 9, 10, 11) : pas de réglage de vitesse.';
+    case 'arduino_mega':
+      if (p.numero > 69) return 'n\'existe pas sur l\'Arduino Mega.';
+      if (pwm && !_pwmMega.contains(p.numero)) return 'sans PWM sur le Mega (PWM : 2–13, 44–46) : pas de réglage de vitesse.';
+    case 'esp32':
+      if (p.broche.startsWith('A')) return 'broche analogique Arduino : utiliser un GPIO de l\'ESP32.';
+      if (!kGpioEsp32.contains(p.numero)) return 'GPIO${p.numero} absent ou réservé sur l\'ESP32 DevKit (flash, USB-série, BOOT).';
+  }
+  return null;
 }

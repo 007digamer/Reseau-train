@@ -14,10 +14,11 @@ Future<void> dialogueFirmware(BuildContext context, EditorController c, {bool nf
   ];
   var carte = cartes.isEmpty ? null : cartes.first.id;
   var avecNfc = nfc;
+  var cible = c.layout.carteCible; // null = carte du câblage
   return showDialog<void>(
     context: context,
     builder: (ctx) => StatefulBuilder(builder: (ctx, maj) {
-      final r = genererFirmware(c.layout, c.def, c.topo, carte: carte, nfc: avecNfc);
+      final r = genererFirmware(c.layout, c.def, c.topo, carte: carte, cible: cible, nfc: avecNfc);
       final p = Pal.of(ctx);
       return AlertDialog(
         title: const Text('Croquis de pilotage'),
@@ -32,11 +33,42 @@ Future<void> dialogueFirmware(BuildContext context, EditorController c, {bool nf
                   items: [for (final k in cartes) DropdownMenuItem(value: k.id, child: Text(k.nom))],
                   onChanged: (v) => maj(() => carte = v),
                 ),
+              DropdownButton<String?>(
+                key: const ValueKey('carte-cible'),
+                value: cible,
+                hint: const Text('Carte cible'),
+                items: [
+                  const DropdownMenuItem<String?>(value: null, child: Text('Carte du câblage')),
+                  for (final e in kCartesCibles.entries) DropdownMenuItem<String?>(value: e.key, child: Text(e.value)),
+                ],
+                onChanged: (v) {
+                  c.definirCarteCible(v);
+                  maj(() => cible = v);
+                },
+              ),
               Row(mainAxisSize: MainAxisSize.min, children: [
                 Checkbox(value: avecNfc, onChanged: (v) => maj(() => avecNfc = v ?? false)),
                 const Text('Avec lecteur NFC PN532'),
               ]),
             ]),
+            if (!r.adapte)
+              Container(
+                key: const ValueKey('croquis-inadapte'),
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                    color: p.danger.withAlpha(30),
+                    border: Border.all(color: p.danger),
+                    borderRadius: BorderRadius.circular(8)),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 90),
+                  child: SingleChildScrollView(
+                    child: Text('✖ Croquis inadapté à la carte cible — ne pas téléverser tel quel :\n• ${r.incompatibilites.join('\n• ')}',
+                        style: TextStyle(fontSize: 12, color: p.danger)),
+                  ),
+                ),
+              ),
             if (r.avertissements.isNotEmpty)
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 80),
