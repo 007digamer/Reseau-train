@@ -107,8 +107,7 @@ void main() {
     await t.pumpWidget(MaterialApp(
       theme: construireTheme(Brightness.light),
       home: Scaffold(
-        body: SingleChildScrollView(
-            child: FichePage(c: c, depot: depot, suivi: SuiviFiche('04A2B3C4'), onOuvrirAutre: (_) {})),
+        body: FichePage(c: c, depot: depot, suivi: SuiviFiche('04A2B3C4'), onOuvrirAutre: (_) {}),
       ),
     ));
     await t.pumpAndSettle();
