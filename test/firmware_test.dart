@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reseaux/editor/editor_controller.dart';
 import 'package:reseaux/logic/arduino_codegen.dart';
+import 'package:reseaux/logic/cablage_validation.dart';
 import 'package:reseaux/logic/firmware.dart';
 import 'package:reseaux/logic/protocole.dart';
 import 'package:reseaux/logic/reseau_electrique.dart';
