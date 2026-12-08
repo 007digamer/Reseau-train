@@ -402,4 +402,60 @@ void main() {
       expect(genererFirmware(mega, resoudre, calculerTopologie(mega, resoudre)).code.contains('ESP_ARDUINO_VERSION_MAJOR'), isFalse);
     });
   });
+
+  group('V3.2 : tensions d\'alimentation (B7/B8)', () {
+    Layout avecDc(double t, {double? acV}) {
+      final l = plan('arduino_mega', brochesAvr);
+      l.cablage.composants.add(ComposantInstance(id: 'DC', type: 'alim_12v', nom: 'DC', params: {'tension': t}));
+      l.cablage.fils
+        ..add(Fil('X1', c('DC', 'P'), c('P', '12V')))
+        ..add(Fil('X2', c('DC', 'M'), c('P', 'GND')));
+      if (acV != null) l.cablage.composants.firstWhere((k) => k.id == 'AC').params['tension'] = acV;
+      return l;
+    }
+
+    SourceSection source(Layout l) =>
+        deduireMateriel(l, resoudre, calculerTopologie(l, resoudre)).sections.values.single;
+
+    test('la tension réglée sur l\'alimentation continue est retrouvée par la simulation', () {
+      final src = source(avecDc(14));
+      expect(src.tensionAlim, 14);
+      expect(tensionRailV(src, 50), closeTo(6.0, 1e-9)); // (14 − 2) × 50 %
+      expect(tensionRailV(src, 0), 0);
+    });
+
+    test('la tension de rail est plafonnée (rail max 12 V)', () {
+      final src = source(avecDc(16));
+      expect(tensionRailV(src, 100), 12); // 14 V brut → plafonné
+      expect(tensionRailV(src, 100, railMax: 20), closeTo(14, 1e-9));
+      expect(pctMaxSection(src, 12), 85);
+      final l = avecDc(16);
+      final fw = genererFirmware(l, resoudre, calculerTopologie(l, resoudre)).code;
+      expect(fw, contains('PCT_MAX_SEC[1] = {85};'));
+      expect(fw, contains('constrain(pct, 0, PCT_MAX_SEC[i])'));
+    });
+
+    test('sans alimentation reconnue : 12 V par défaut', () {
+      final l = plan('arduino_mega', brochesAvr);
+      final src = source(l);
+      expect(src.tensionAlim, isNull);
+      expect(tensionRailV(src, 100), 10); // (12 − 2) × 100 %
+    });
+
+    test('validation : continu hors plage L298N et alternatif hors plage aiguillage', () {
+      List<String> t(Layout l) =>
+          [for (final p in validerCablage(l, resoudre, calculerTopologie(l, resoudre))) p.texte];
+      expect(t(avecDc(12)).where((x) => x.contains('hors de la plage')), isEmpty);
+      expect(t(avecDc(20)).any((x) => x.contains('hors de la plage admise (10 à 16 V)')), isTrue);
+      expect(t(avecDc(12, acV: 8)).any((x) => x.contains('alternatif hors de la plage')), isTrue);
+      expect(t(avecDc(12, acV: 16)).where((x) => x.contains('alternatif hors')), isEmpty);
+    });
+
+    test('la tension de rail maximale est sauvegardée dans le JSON', () {
+      final l = avecDc(14)..tensionRailMaxV = 9.5;
+      final l2 = Layout.fromJson(l.toJson());
+      expect(l2.tensionRailMaxV, 9.5);
+      expect(l2.cablage.composants.firstWhere((k) => k.id == 'DC').params['tension'], 14);
+    });
+  });
 }

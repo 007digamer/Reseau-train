@@ -178,6 +178,7 @@ List<Probleme> validerCablage(Layout l, DefResolver def, Topologie topo) {
 
   _validerAlternatif(l, def, reseau, res);
   _validerEsp32(l, def, reseau, res);
+  _validerTensions(l, reseau, res);
 
   // Broches requises non reliées (composants utilisés).
   for (final c in cab.composants) {
@@ -478,6 +479,39 @@ void _validerEsp32(Layout l, DefResolver def, Reseau reseau, List<Probleme> res)
       res.add(Probleme(Gravite.avertissement,
           '${c.nom} : le 5 V du L298N alimente VIN de l\'ESP32 ; ne branchez pas l\'USB en même temps (deux sources 5 V en conflit).',
           m.toList()));
+    }
+  }
+}
+
+/// Plage admise pour l'alternatif des moteurs d'aiguillage Jouef.
+const double kAcMinV = 12, kAcMaxV = 18;
+
+/// V3.2 — tensions réglées sur les alimentations : continu du L298N dans la
+/// plage du plan, alternatif des moteurs d'aiguillage, rail plafonné.
+void _validerTensions(Layout l, Reseau reseau, List<Probleme> res) {
+  String v(double x) => x.toStringAsFixed(1).replaceAll('.', ',');
+  for (final k in l.cablage.composants) {
+    final t = (k.params['tension'] as num?)?.toDouble();
+    if (t == null) continue;
+    if (k.type == 'alim_16vac' && (t < kAcMinV || t > kAcMaxV)) {
+      res.add(Probleme(Gravite.avertissement,
+          '${k.nom} : ${v(t)} V alternatif hors de la plage des moteurs d\'aiguillage (${kAcMinV.toStringAsFixed(0)} à ${kAcMaxV.toStringAsFixed(0)} V) : '
+          '${t < kAcMinV ? 'les aiguillages risquent de ne pas basculer' : 'risque de surchauffe des bobines'}.',
+          [Borne.composant(k.id, 'AC1')]));
+    }
+    if (k.type == 'alim_12v') {
+      final alimenteL298 = reseau
+          .membres(Borne.composant(k.id, 'P'))
+          .any((x) => x.genre == GenreBorne.composant && x.broche == '12V' && l.cablage.composant(x.element)?.type == 'l298n');
+      if (alimenteL298 && (t < l.tensionMinV || t > l.tensionMaxV)) {
+        res.add(Probleme(Gravite.avertissement,
+            '${k.nom} : ${v(t)} V sur le L298N, hors de la plage admise (${l.tensionMinV.toStringAsFixed(0)} à ${l.tensionMaxV.toStringAsFixed(0)} V).',
+            [Borne.composant(k.id, 'P')]));
+      } else if (alimenteL298 && t - kChuteL298n > l.tensionRailMaxV) {
+        res.add(Probleme(Gravite.info,
+            '${k.nom} : ${v(t)} V − chute du L298N = ${v(t - kChuteL298n)} V > tension de rail maximale ${v(l.tensionRailMaxV)} V : la consigne est plafonnée.',
+            [Borne.composant(k.id, 'P')]));
+      }
     }
   }
 }

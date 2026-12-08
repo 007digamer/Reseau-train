@@ -243,9 +243,11 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   // Sections.
   w('');
   w('// --- Traction ---');
+  w('// Plafond (%) : tension de rail max ${l.tensionRailMaxV.toStringAsFixed(1)} V, alimentation et chute L298N de ${kChuteL298n.toStringAsFixed(1)} V comprises.');
+  w('const int PCT_MAX_SEC[${secs.isEmpty ? 1 : secs.length}] = {${secs.isEmpty ? '100' : [for (final id in secs) m.sections[id]!.type == TypeSortie.l298n ? pctMaxSection(m.sections[id]!, l.tensionRailMaxV) : 100].join(', ')}};');
   w('int pctSection[${secs.isEmpty ? 1 : secs.length}];');
   w('void section(int i, int pct, bool avant) {');
-  w('  pct = constrain(pct, 0, 100);');
+  w('  pct = constrain(pct, 0, PCT_MAX_SEC[i]);');
   w('  pctSection[i] = pct;');
   for (var i = 0; i < secs.length; i++) {
     final s = m.sections[secs[i]]!;

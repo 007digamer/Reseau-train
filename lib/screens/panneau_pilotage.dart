@@ -241,10 +241,14 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         Expanded(child: _nom(p, 'Section $nom', source != null)),
-        if (toutOuRien)
-          Switch(value: etat.pct > 0, onChanged: (v) => s.commanderSection(id, pct: v ? 100 : 0))
+        if (toutOuRien) ...[
+          Text('${tensionRailV(source, etat.pct, railMax: s.c.layout.tensionRailMaxV).toStringAsFixed(1).replaceAll('.', ',')} V',
+              key: ValueKey('traction-$id'), style: TextStyle(fontSize: 12, color: p.texteDoux)),
+          Switch(value: etat.pct > 0, onChanged: (v) => s.commanderSection(id, pct: v ? 100 : 0)),
+        ]
         else ...[
-          Text('${etat.pct.round()} %', style: TextStyle(fontSize: 12, color: p.texteDoux)),
+          Text('${etat.pct.round()} % · ${tensionRailV(source, etat.pct, railMax: s.c.layout.tensionRailMaxV).toStringAsFixed(1).replaceAll('.', ',')} V',
+              key: ValueKey('traction-$id'), style: TextStyle(fontSize: 12, color: p.texteDoux)),
           const SizedBox(width: 6),
           OutlinedButton(
               onPressed: () => s.commanderSection(id, avant: !etat.avant),

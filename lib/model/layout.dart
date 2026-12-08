@@ -273,6 +273,10 @@ class Layout {
   final Map<String, int> compteurs;
   double tensionMinV, tensionMaxV;
 
+  /// V3.2 : tension maximale admise sur les rails (HO : 12 V). La simulation
+  /// et le croquis plafonnent la tension de rail à cette valeur.
+  double tensionRailMaxV;
+
   /// V2.
   Cablage cablage;
   final List<Programme> programmes;
@@ -295,6 +299,7 @@ class Layout {
     Map<String, int>? compteurs,
     this.tensionMinV = 10,
     this.tensionMaxV = 16,
+    this.tensionRailMaxV = 12,
     Cablage? cablage,
     List<Programme>? programmes,
     List<TrainSimple>? trains,
@@ -346,6 +351,7 @@ class Layout {
         'interfaces': interfaces.map((e) => e.toJson()).toList(),
         'electrique': {
           'tension_alimentation_V': {'min': tensionMinV, 'max': tensionMaxV},
+          'tension_rail_max_V': tensionRailMaxV,
           'puissance': 'à définir (1 canal pont en H par section)',
         },
         'capteurs': <dynamic>[],
@@ -389,6 +395,7 @@ class Layout {
       compteurs: comp,
       tensionMinV: _d(elec['min'], 10),
       tensionMaxV: _d(elec['max'], 16),
+      tensionRailMaxV: _d(_m(j['electrique'])['tension_rail_max_V'], 12),
       cablage: Cablage.fromJson(j['cablage']),
       programmes: _l(j['programmes']).map((e) => Programme.fromJson(_m(e))).toList(),
       trains: lireTrains(j['trains']),

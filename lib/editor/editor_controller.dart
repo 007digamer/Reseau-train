@@ -1454,7 +1454,7 @@ class EditorController extends ChangeNotifier {
     });
   }
 
-  void remplacerInterfaces(List<InterfaceArduino> l, double vMin, double vMax) =>
+  void remplacerInterfaces(List<InterfaceArduino> l, double vMin, double vMax, [double? vRailMax]) =>
       _commit(() {
         layout.interfaces
           ..clear()
@@ -1473,6 +1473,7 @@ class EditorController extends ChangeNotifier {
         }
         layout.tensionMinV = vMin;
         layout.tensionMaxV = vMax;
+        if (vRailMax != null) layout.tensionRailMaxV = vRailMax;
       });
 
   String nouvelIdInterface() =>

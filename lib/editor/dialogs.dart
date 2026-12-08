@@ -126,7 +126,7 @@ Future<void> dialogueInterfaces(BuildContext context, EditorController c) async 
       .map((i) => InterfaceArduino(i.id,
           nom: i.nom, carte: i.carte, liaison: i.liaison, adresse: i.adresse))
       .toList();
-  double? vMin = c.layout.tensionMinV, vMax = c.layout.tensionMaxV;
+  double? vMin = c.layout.tensionMinV, vMax = c.layout.tensionMaxV, vRail = c.layout.tensionRailMaxV;
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => StatefulBuilder(
@@ -136,13 +136,15 @@ Future<void> dialogueInterfaces(BuildContext context, EditorController c) async 
           width: 680,
           child: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Row(children: [
-                const Text('Tension d\'alimentation : '),
+              Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, runSpacing: 8, children: [
+                const Text('Plage admise pour l\'alimentation du L298N : '),
                 NumField(label: 'min', suffixe: 'V', immediat: true, largeur: 90,
                     value: vMin, onChanged: (v) => vMin = v),
-                const SizedBox(width: 8),
                 NumField(label: 'max', suffixe: 'V', immediat: true, largeur: 90,
                     value: vMax, onChanged: (v) => vMax = v),
+                const Text('Tension de rail maximale : '),
+                NumField(label: 'rail max', suffixe: 'V', immediat: true, largeur: 100,
+                    value: vRail, onChanged: (v) => vRail = v),
               ]),
               const SizedBox(height: 12),
               for (var i = 0; i < liste.length; i++)
@@ -212,7 +214,7 @@ Future<void> dialogueInterfaces(BuildContext context, EditorController c) async 
       ),
     ),
   );
-  if (ok == true) c.remplacerInterfaces(liste, vMin ?? 10, vMax ?? 16);
+  if (ok == true) c.remplacerInterfaces(liste, vMin ?? 10, vMax ?? 16, vRail ?? 12);
 }
 
 // ----------------------------------------------------------------- sections

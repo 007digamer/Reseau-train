@@ -33,6 +33,7 @@ import '../model/geometry.dart';
 import '../model/layout.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
+import '../widgets/num_field.dart';
 
 part 'cablage_painter.dart';
 
@@ -1097,6 +1098,23 @@ class _CablageViewState extends State<CablageView> {
             onChanged: (v) => c.appliquer(() => k.params['actif_bas'] = v),
           ),
         if (k.type == 'bouton') ..._reglagesBouton(p, k),
+        if (k.type == 'alim_12v' || k.type == 'alim_16vac')
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: NumField(
+              key: ValueKey('tension|${k.id}'),
+              label: k.type == 'alim_16vac' ? 'Tension alternative' : 'Tension continue',
+              suffixe: 'V',
+              immediat: true,
+              largeur: 160,
+              value: (k.params['tension'] as num?)?.toDouble() ?? (k.type == 'alim_16vac' ? 16 : 12),
+              onChanged: (v) {
+                if (v != null && v > 0 && v <= 48) c.appliquer(() => k.params['tension'] = v);
+              },
+            ),
+          ),
+        if (k.type == 'alim_12v')
+          _note(p, 'Plage conseillée pour le L298N : ${c.layout.tensionMinV.toStringAsFixed(0)} à ${c.layout.tensionMaxV.toStringAsFixed(0)} V. Tension de rail plafonnée à ${c.layout.tensionRailMaxV.toStringAsFixed(0)} V.'),
         if (k.type == 'alim_16vac')
           _note(p, '16 V alternatif : uniquement vers les contacts de relais et les moteurs d\'aiguillage.'),
         if (k.def?.estCarte ?? false) _note(p, 'Carte cible des programmes (export Arduino).'),

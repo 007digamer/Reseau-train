@@ -34,6 +34,13 @@ int? numeroBroche(String typeCarte, String broche) {
 
 enum TypeSortie { gpio, relais, l298n }
 
+/// Chute de tension d'un pont en H L298N (deux transistors bipolaires en série).
+const double kChuteL298n = 2.0;
+
+/// Tension d'alimentation supposée quand aucune alimentation continue n'est
+/// reconnue en amont du L298N.
+const double kTensionAlimDefaut = 12;
+
 /// Façon de mettre une charge sous tension : une broche, un relais ou une
 /// sortie de pont en H.
 class Sortie {
@@ -64,8 +71,12 @@ class SourceSection {
   /// l298n : en marche avant (polarité dessinée), IN1/IN2 valent
   /// (avantIn1, !avantIn1).
   final bool avantIn1;
+
+  /// Tension (V) de l'alimentation continue reliée au L298N, null si inconnue.
+  final double? tensionAlim;
   const SourceSection(this.sectionId, this.alimId, this.type,
-      {this.in1,
+      {this.tensionAlim,
+      this.in1,
       this.in2,
       this.en,
       this.relais,
@@ -275,9 +286,21 @@ class _Ctx {
     return null;
   }
 
+  /// Tension réglée sur l'alimentation continue branchée sur « +12V » du L298N.
+  double? tensionAlimentationL298(String compId) {
+    for (final x in res.membres(Borne.composant(compId, '12V'))) {
+      if (x.genre != GenreBorne.composant) continue;
+      final k = comp(x.element);
+      if (k == null || k.type != 'alim_12v') continue;
+      final t = k.params['tension'];
+      if (t is num) return t.toDouble();
+    }
+    return null;
+  }
+
   /// Canal de L298N relié à une paire de bornes (g, d) ; true = la borne
   /// [plus] est sur OUT1/OUT3.
-  ({PinCarte? in1, PinCarte? in2, PinCarte? en, bool avantIn1})? canalL298(
+  ({PinCarte? in1, PinCarte? in2, PinCarte? en, bool avantIn1, double? tension})? canalL298(
       Borne plus, Borne moins) {
     for (final x in res.membres(plus)) {
       if (x.genre != GenreBorne.composant) continue;
@@ -293,6 +316,7 @@ class _Ctx {
         in2: gpioDeBroche(c.id, bb),
         en: gpioDeBroche(c.id, en),
         avantIn1: k == 1 || k == 3,
+        tension: tensionAlimentationL298(c.id),
       );
     }
     return null;
@@ -312,7 +336,8 @@ class _Ctx {
           continue;
         }
         m.sections[sid] = SourceSection(sid, a.id, TypeSortie.l298n,
-            in1: cl.in1, in2: cl.in2, en: cl.en, avantIn1: cl.avantIn1);
+            in1: cl.in1, in2: cl.in2, en: cl.en, avantIn1: cl.avantIn1,
+            tensionAlim: cl.tension);
         continue;
       }
       final cm = commandeDuNet(plus);
@@ -417,3 +442,22 @@ List<(String, String)> ciblesBouton(Layout l, DefResolver def) => [
       for (final c in l.cablage.composants)
         if (c.type == 'led' || c.type == 'ampoule') ('lum:${c.id}', '${c.nom} (bascule)'),
     ];
+
+/// Tension (V) présente sur les rails d'une section pour une consigne [pct],
+/// plafonnée à [railMax]. L298N : (alimentation − chute) × rapport cyclique ;
+/// relais : tout ou rien, tension de l'alimentation.
+double tensionRailV(SourceSection? s, double pct, {double railMax = 12}) {
+  if (pct <= 0) return 0;
+  final v = s?.tensionAlim ?? kTensionAlimDefaut;
+  final brut = s?.type == TypeSortie.relais
+      ? v
+      : (v - kChuteL298n).clamp(0, double.infinity) * pct.clamp(0, 100) / 100;
+  return brut > railMax ? railMax : brut.toDouble();
+}
+
+/// Consigne maximale (%) pour que la tension de rail reste ≤ [railMax].
+int pctMaxSection(SourceSection s, double railMax) {
+  final plein = ((s.tensionAlim ?? kTensionAlimDefaut) - kChuteL298n);
+  if (plein <= 0 || plein <= railMax) return 100;
+  return (railMax / plein * 100).floor().clamp(0, 100);
+}
