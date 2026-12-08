@@ -92,7 +92,17 @@ class MoteurPlaque {
   const MoteurPlaque(this.railId, this.in1, this.in2, this.en, this.nbEtats, this.msParPas);
 }
 
+/// Inverseur de boîtier Jouef relié à un moteur d'aiguillage : [position] 0 = A, 1 = B.
+class ToucheBoitier {
+  final String boitierId;
+  final int toggle; // 1..n
+  final int position;
+  const ToucheBoitier(this.boitierId, this.toggle, this.position);
+}
+
 class Materiel {
+  /// Aiguillage -> état -> inverseur de boîtier Jouef qui l'alimente (16 V ~).
+  final Map<String, List<ToucheBoitier?>> boitiers = {};
   final Map<String, SourceSection> sections = {}; // par id de section
   final Map<String, List<Sortie?>> aiguillages = {}; // rail -> état -> commande
   final Map<String, MoteurPlaque> plaques = {};
@@ -286,6 +296,26 @@ class _Ctx {
     return null;
   }
 
+  /// Inverseur de boîtier Jouef relié à la borne [b] ; null s'il n'y en a pas ou
+  /// si le commun du boîtier n'est pas relié à l'alimentation alternative.
+  ToucheBoitier? boitierDuNet(Borne b) {
+    for (final x in res.membres(b)) {
+      if (x.genre != GenreBorne.composant) continue;
+      final c = comp(x.element);
+      if (c == null || c.type != 'boitier_jouef') continue;
+      final mm = RegExp(r'^T(\d+)([AB])$').firstMatch(x.broche);
+      if (mm == null) continue;
+      final alimente = res.membres(Borne.composant(c.id, 'COM')).any((y) =>
+          y.genre == GenreBorne.composant && comp(y.element)?.type == 'alim_16vac');
+      if (!alimente) {
+        m.problemes.add('${c.nom} : le commun n\'est pas relié à l\'alimentation 16 V alternatif');
+        return null;
+      }
+      return ToucheBoitier(c.id, int.parse(mm.group(1)!), mm.group(2) == 'A' ? 0 : 1);
+    }
+    return null;
+  }
+
   /// Tension réglée sur l'alimentation continue branchée sur « +12V » du L298N.
   double? tensionAlimentationL298(String compId) {
     for (final x in res.membres(Borne.composant(compId, '12V'))) {
@@ -351,16 +381,19 @@ class _Ctx {
       final d = def(r.defId);
       if (d.estAiguillage) {
         final liste = <Sortie?>[];
+        final touches = <ToucheBoitier?>[];
         for (var e = 0; e < d.etats.length; e++) {
           PointElectrique? pt;
           for (final p in d.pointsElectriques) {
             if (p.role == 'moteur_pos' && p.etat == e) pt = p;
           }
           liste.add(pt == null ? null : commandeDuNet(Borne.rail(r.id, pt.id)));
+          touches.add(pt == null ? null : boitierDuNet(Borne.rail(r.id, pt.id)));
           final voie = pt == null ? null : voieRelaisDuNet(Borne.rail(r.id, pt.id));
           if (voie != null) m.voiesAiguillage.add(voie);
         }
         if (liste.any((c) => c != null)) m.aiguillages[r.id] = liste;
+        if (touches.any((c) => c != null)) m.boitiers[r.id] = touches;
       }
       if (d.estPlaque) {
         final mo = d.pointsElectriques.where((p) => p.role == 'plaque_moteur').toList();

@@ -179,6 +179,7 @@ List<Probleme> validerCablage(Layout l, DefResolver def, Topologie topo) {
   _validerAlternatif(l, def, reseau, res);
   _validerEsp32(l, def, reseau, res);
   _validerTensions(l, reseau, res);
+  _validerBoitiers(l, def, reseau, res);
 
   // Broches requises non reliées (composants utilisés).
   for (final c in cab.composants) {
@@ -513,5 +514,39 @@ void _validerTensions(Layout l, Reseau reseau, List<Probleme> res) {
             [Borne.composant(k.id, 'P')]));
       }
     }
+  }
+}
+
+
+/// V3.2 — boîtier Jouef : le commun doit être alimenté en 16 V alternatif et
+/// chaque cosse utilisée doit aboutir à une bobine d'aiguillage.
+void _validerBoitiers(Layout l, DefResolver def, Reseau reseau, List<Probleme> res) {
+  for (final k in l.cablage.composants) {
+    if (k.type != 'boitier_jouef') continue;
+    final d = k.def!;
+    final com = Borne.composant(k.id, 'COM');
+    final cosses = [
+      for (final b in d.broches)
+        if (b.id != 'COM' && l.cablage.fils.any((f) => f.touche(Borne.composant(k.id, b.id)))) b
+    ];
+    final alimente = reseau.membres(com).any(
+        (x) => x.genre == GenreBorne.composant && l.cablage.composant(x.element)?.type == 'alim_16vac');
+    if (cosses.isNotEmpty && !alimente) {
+      res.add(Probleme(Gravite.avertissement,
+          '${k.nom} : le commun n\'est pas relié à l\'alimentation 16 V alternatif : les inverseurs ne commandent rien.',
+          [com]));
+    }
+    for (final b in cosses) {
+      final bobine = reseau.membres(Borne.composant(k.id, b.id)).any(
+          (x) => x.genre == GenreBorne.rail && typeBorne(l, def, x) == 'bobine');
+      if (!bobine) {
+        res.add(Probleme(Gravite.avertissement,
+            '${k.nom}.${b.nom} : cette cosse n\'aboutit à aucune bobine d\'aiguillage.',
+            [Borne.composant(k.id, b.id)]));
+      }
+    }
+    res.add(Probleme(Gravite.info,
+        '${k.nom} : brochage du boîtier Jouef modélisé (commun + 2 cosses A/B par inverseur) — à vérifier au multimètre sur le boîtier réel.',
+        [com]));
   }
 }

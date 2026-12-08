@@ -293,15 +293,43 @@ final ComposantDef _bouton = ComposantDef(
 );
 
 /// Composants intégrés, dans l'ordre de la palette.
+/// Boîtier de commande Jouef : [n] inverseurs. Modèle (à vérifier au
+/// multimètre sur le boîtier réel) : un seul fil commun (fil latéral) et, pour
+/// chaque inverseur, deux cosses de sortie A / B ; l'inverseur relie le commun
+/// à l'une ou à l'autre. 4 inverseurs = 8 cosses + 1 commun.
+const int kBoitierMin = 1, kBoitierMax = 8, kBoitierDefaut = 4;
+
+ComposantDef boitierJouef(int n) {
+  n = n.clamp(kBoitierMin, kBoitierMax);
+  return ComposantDef(
+    'boitier_jouef',
+    'Boîtier Jouef à $n inverseurs',
+    'commande',
+    120,
+    [
+      const BrocheDef('COM', 'contact', nom: 'Commun (fil latéral)', requis: true),
+      for (var k = 1; k <= n; k++) ...[
+        BrocheDef('T${k}A', 'contact', nom: 'Inter $k · A', droite: true, canal: '$k'),
+        BrocheDef('T${k}B', 'contact', nom: 'Inter $k · B', droite: true, canal: '$k'),
+      ],
+    ],
+    parametresDefaut: const {'n': kBoitierDefaut},
+  );
+}
+
 final List<ComposantDef> kComposantsIntegres = [
   _mega, _uno, _esp32, _l298n, _relais(1), _relais(2), _relais(4), _led, _ampoule, _bouton,
-  _alim, _alimAc,
+  boitierJouef(kBoitierDefaut), _alim, _alimAc,
 ];
 
 final Map<String, ComposantDef> _parType = {for (final d in kComposantsIntegres) d.type: d};
 
 /// Définition d'un composant : intégrée, ou perso (stockée dans l'instance).
 ComposantDef? definitionComposant(String type, Map<String, dynamic> params) {
+  if (type == 'boitier_jouef') {
+    final n = params['n'];
+    return boitierJouef(n is num ? n.toInt() : kBoitierDefaut);
+  }
   final d = _parType[type];
   if (d != null) return d;
   if (type == 'perso') return composantPerso(params);

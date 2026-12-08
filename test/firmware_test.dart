@@ -458,4 +458,82 @@ void main() {
       expect(l2.cablage.composants.firstWhere((k) => k.id == 'DC').params['tension'], 14);
     });
   });
+
+  group('V3.2 : boîtier Jouef (B13)', () {
+    Layout avecBoitier({bool alimente = true, int n = 4}) {
+      final l = Layout(id: 't', nom: 't');
+      l.rails.add(RailInstance(id: 'R1', defId: 'a'));
+      l.definitionsSecours
+        ..['a'] = aig.json
+        ..['d'] = droit.json;
+      l.cablage.composants.addAll([
+        ComposantInstance(id: 'AC', type: 'alim_16vac', nom: 'AC'),
+        ComposantInstance(id: 'BX', type: 'boitier_jouef', nom: 'Boîtier', params: {'n': n}),
+      ]);
+      final pts = aig.pointsElectriques;
+      final commun = pts.firstWhere((p) => p.role == 'moteur_commun').id;
+      final bob = pts.where((p) => p.role == 'moteur_pos').map((p) => p.id).toList();
+      var k = 0;
+      void f(Borne a, Borne b) => l.cablage.fils.add(Fil('W${++k}', a, b));
+      if (alimente) f(c('AC', 'AC1'), c('BX', 'COM'));
+      f(c('BX', 'T1A'), Borne.rail('R1', bob[0]));
+      f(c('BX', 'T1B'), Borne.rail('R1', bob[1]));
+      f(c('AC', 'AC2'), Borne.rail('R1', commun));
+      return l;
+    }
+
+    SimSession session(Layout l) => SimSession(
+        EditorController(
+            catalogue: Catalogue.construire(File('assets/catalogue/catalogue.json').readAsStringSync(), null),
+            layout: l),
+        liaison: Liaison(fabrique: (_) => FauxTransport(), periode: const Duration(hours: 1)));
+
+    test('catalogue : 4 inverseurs = commun + 8 cosses ; n réglable', () {
+      final d = definitionComposant('boitier_jouef', const {})!;
+      expect(d.broches.length, 9);
+      expect(d.broche('COM'), isNotNull);
+      expect([for (var k = 1; k <= 4; k++) ...['T${k}A', 'T${k}B']].every((b) => d.broche(b) != null), isTrue);
+      expect(kComposantsIntegres.any((x) => x.type == 'boitier_jouef'), isTrue);
+      expect(definitionComposant('boitier_jouef', {'n': 2})!.broches.length, 5);
+      expect(definitionComposant('boitier_jouef', {'n': 99})!.broches.length, 1 + 2 * kBoitierMax);
+    });
+
+    test('simulation : l\'inverseur commute l\'aiguillage câblé (commun alimenté en 16 V ~)', () {
+      final l = avecBoitier();
+      final s = session(l);
+      final m = materielDe(s.c);
+      expect(m.boitiers['R1']!.map((t) => t?.position), [0, 1]);
+      expect(s.basculerBoitier('BX', 1, 1), isNull);
+      expect(s.etatRail('R1'), 1);
+      expect(s.boitierPos('BX', 1), 1);
+      expect(s.basculerBoitier('BX', 1, 0), isNull);
+      expect(s.etatRail('R1'), 0);
+    });
+
+    test('inverseur non câblé ou commun non alimenté : action refusée, rien ne change', () {
+      final s = session(avecBoitier());
+      final err = s.basculerBoitier('BX', 3, 0);
+      expect(err, contains('n\'est relié à aucun moteur'));
+      expect(s.etatRail('R1'), 0);
+      final s2 = session(avecBoitier(alimente: false));
+      expect(s2.basculerBoitier('BX', 1, 1), contains('Action refusée'));
+      expect(s2.etatRail('R1'), 0);
+      expect(materielDe(s2.c).problemes.any((x) => x.contains('commun n\'est pas relié')), isTrue);
+    }, );
+
+    test('validation : commun non alimenté, cosse sans bobine, rappel « à vérifier »', () {
+      List<String> t(Layout l) =>
+          [for (final p in validerCablage(l, resoudre, calculerTopologie(l, resoudre))) '${p.niveau.name}: ${p.texte}'];
+      expect(t(avecBoitier()).any((x) => x.startsWith('info') && x.contains('à vérifier au multimètre')), isTrue);
+      expect(t(avecBoitier(alimente: false)).any((x) => x.startsWith('avertissement') && x.contains('commun')), isTrue);
+      final l = avecBoitier();
+      l.cablage.fils.add(Fil('Z', c('BX', 'T2A'), c('AC', 'AC1')));
+      expect(t(l).any((x) => x.contains('Inter 2 · A') && x.contains('aucune bobine')), isTrue);
+    });
+
+    test('JSON : le nombre d\'inverseurs est conservé', () {
+      final l2 = Layout.fromJson(avecBoitier(n: 6).toJson());
+      expect(l2.cablage.composant('BX')!.def!.broches.length, 13);
+    });
+  });
 }

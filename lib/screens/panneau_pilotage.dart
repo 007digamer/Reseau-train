@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../logic/firmware.dart';
+import '../model/composants.dart';
 import '../model/layout.dart';
 import '../logic/reseau_electrique.dart';
 import '../logic/sim_session.dart';
@@ -155,6 +156,7 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
         voies.add((ComposantInstanceRef(k.id, k.nom), n, sortie != null));
       }
     }
+    final boitiers = [for (final k in c.layout.cablage.composants) if (k.type == 'boitier_jouef') k];
     final progs = c.layout.programmes;
     final prog = progs.any((x) => x.id == _prog) ? _prog : (progs.isEmpty ? null : progs.first.id);
 
@@ -183,6 +185,34 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
         _nom(p, r.id, m.plaques.containsKey(r.id)),
         _choix([for (var e = 0; e < c.def(r.defId).etats.length; e++) 'Voie ${e + 1}'], s.etatRail(r.id),
             (e) => s.commanderPlaque(r.id, e)),
+      ],
+      if (boitiers.isNotEmpty) _titre(p, 'Boîtiers Jouef'),
+      for (final k in boitiers) ...[
+        Text(k.nom, style: TextStyle(fontSize: 12, color: p.texteDoux)),
+        for (var t = 1; t <= ((k.params['n'] as num?)?.toInt() ?? kBoitierDefaut).clamp(kBoitierMin, kBoitierMax); t++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Row(children: [
+              Expanded(child: _nom(p, 'Inverseur $t', m.boitiers.values.any((l) => l.any((x) => x != null && x.boitierId == k.id && x.toggle == t)))),
+              for (final pos in [0, 1])
+                Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: ChoiceChip(
+                    key: ValueKey('boitier-${k.id}-$t-${pos == 0 ? 'A' : 'B'}'),
+                    label: Text(pos == 0 ? 'A' : 'B'),
+                    selected: s.boitierPos(k.id, t) == pos,
+                    onSelected: (_) {
+                      final err = s.basculerBoitier(k.id, t, pos);
+                      if (err != null) {
+                        final mess = ScaffoldMessenger.of(context);
+                        mess.clearSnackBars();
+                        mess.showSnackBar(SnackBar(content: Text(err), backgroundColor: Colors.red.shade800, duration: const Duration(seconds: 6)));
+                      }
+                    },
+                  ),
+                ),
+            ]),
+          ),
       ],
       if (lampes.isNotEmpty) _titre(p, 'Lampes'),
       for (final k in lampes)
@@ -221,7 +251,7 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
                   child: const Text('Lancer')),
         ]),
       ],
-      if (aigs.isEmpty && sections.isEmpty && plaques.isEmpty && lampes.isEmpty && voies.isEmpty)
+      if (aigs.isEmpty && sections.isEmpty && plaques.isEmpty && lampes.isEmpty && voies.isEmpty && boitiers.isEmpty)
         Padding(
           padding: const EdgeInsets.only(top: 14),
           child: Text('Aucun appareil à commander sur ce réseau.', style: TextStyle(color: p.texteFaible)),

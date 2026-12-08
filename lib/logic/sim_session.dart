@@ -69,6 +69,34 @@ class SimSession extends ChangeNotifier {
     notifyListeners();
   }
 
+  // Boîtiers Jouef : commande manuelle, sans carte (16 V alternatif direct).
+  final Map<String, int> _boitiers = {};
+
+  /// Position (0 = A, 1 = B) de l'inverseur [toggle] du boîtier [id].
+  int boitierPos(String id, int toggle) => _boitiers['$id/$toggle'] ?? 0;
+
+  /// Bascule un inverseur de boîtier. Retourne `null` si exécuté, sinon le
+  /// message qui explique pourquoi c'est impossible (rien n'est modifié).
+  String? basculerBoitier(String id, int toggle, int position) {
+    final k = c.layout.cablage.composant(id);
+    if (k == null || k.type != 'boitier_jouef') return 'Boîtier $id introuvable dans le câblage.';
+    final m = materielDe(c);
+    for (final e in m.boitiers.entries) {
+      for (var etat = 0; etat < e.value.length; etat++) {
+        final t = e.value[etat];
+        if (t == null || t.boitierId != id || t.toggle != toggle || t.position != position) continue;
+        _boitiers['$id/$toggle'] = position;
+        moteur?.aiguillages[e.key] = etat;
+        _vuAig[e.key] = etat;
+        c.reglerEtatRail(e.key, etat); // la bobine reçoit les 16 V directement : pas de carte
+        notifyListeners();
+        return null;
+      }
+    }
+    return '${k.nom} : l\'inverseur $toggle (${position == 0 ? 'A' : 'B'}) n\'est relié à aucun moteur d\'aiguillage alimenté en 16 V alternatif '
+        '(commun → alimentation, sortie → bobine). Action refusée.';
+  }
+
   void commanderPlaque(String rail, int voie) {
     moteur?.plaques[rail] = voie;
     _vuPlq[rail] = voie;

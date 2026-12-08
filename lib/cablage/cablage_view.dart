@@ -1065,6 +1065,32 @@ class _CablageViewState extends State<CablageView> {
             onChanged: (v) => c.appliquer(() => k.params['actif_bas'] = v),
           ),
         if (k.type == 'bouton') ..._reglagesBouton(p, k),
+        if (k.type == 'boitier_jouef') ...[
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: NumField(
+              key: ValueKey('boitier-n|${k.id}'),
+              label: 'Nombre d\'inverseurs',
+              entier: true,
+              immediat: true,
+              largeur: 160,
+              value: ((k.params['n'] as num?)?.toInt() ?? kBoitierDefaut).toDouble(),
+              onChanged: (v) {
+                if (v == null) return;
+                final n = v.round().clamp(kBoitierMin, kBoitierMax);
+                if (n == (k.params['n'] as num?)?.toInt()) return;
+                c.appliquer(() {
+                  k.params['n'] = n;
+                  final d = boitierJouef(n);
+                  // Les fils reliés aux cosses supprimées sont retirés.
+                  cab.fils.removeWhere((f) => [f.a, f.b].any((b) =>
+                      b.genre == GenreBorne.composant && b.element == k.id && d.broche(b.broche) == null));
+                });
+              },
+            ),
+          ),
+          _note(p, 'Modèle : un commun (fil latéral) + 2 cosses A / B par inverseur. À vérifier au multimètre sur votre boîtier : relier le commun au 16 V ~, chaque cosse à une bobine d\'aiguillage.'),
+        ],
         if (k.type == 'alim_12v' || k.type == 'alim_16vac')
           Padding(
             padding: const EdgeInsets.only(top: 8),
