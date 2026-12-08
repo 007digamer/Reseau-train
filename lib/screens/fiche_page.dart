@@ -294,6 +294,11 @@ class _FichePageState extends State<FichePage> with WidgetsBindingObserver {
           );
     final corps = <Widget>[
       if (f.histoire.trim().isNotEmpty) ...[_titreSection(p, 'Histoire'), ..._recit(p, f.histoire)],
+      for (final s in f.sections)
+        if (!s.vide) ...[
+          _titreSection(p, s.titre.trim().isEmpty ? 'Sans titre' : s.titre.trim()),
+          ..._recit(p, s.texte),
+        ],
       if (f.images.length > 1) ...[
         _titreSection(p, 'Images'),
         Wrap(spacing: 10, runSpacing: 10, children: [
@@ -350,6 +355,49 @@ class _FichePageState extends State<FichePage> with WidgetsBindingObserver {
         onChanged: (v) => _modifie(() => f(v)),
       );
 
+  Widget _sectionEdition(Pal p, FicheTag f, int n) {
+    final s = f.sections[n];
+    return Container(
+      key: ObjectKey(s),
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(border: Border.all(color: p.bordure), borderRadius: BorderRadius.circular(10)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(child: _champ(ValueKey('st${identityHashCode(s)}'), s.titre, 'Titre de la section', (v) => s.titre = v)),
+          IconButton(
+              key: ValueKey('section-monter-$n'),
+              tooltip: 'Monter',
+              onPressed: n == 0
+                  ? null
+                  : () => _modifie(() {
+                        f.sections.removeAt(n);
+                        f.sections.insert(n - 1, s);
+                      }),
+              icon: const Icon(Icons.arrow_upward, size: 18)),
+          IconButton(
+              key: ValueKey('section-descendre-$n'),
+              tooltip: 'Descendre',
+              onPressed: n >= f.sections.length - 1
+                  ? null
+                  : () => _modifie(() {
+                        f.sections.removeAt(n);
+                        f.sections.insert(n + 1, s);
+                      }),
+              icon: const Icon(Icons.arrow_downward, size: 18)),
+          IconButton(
+              key: ValueKey('section-supprimer-$n'),
+              tooltip: 'Supprimer la section',
+              onPressed: () => _modifie(() => f.sections.remove(s)),
+              icon: IconeFine(Ic.poubelle, couleur: p.danger)),
+        ]),
+        const SizedBox(height: 8),
+        _champ(ValueKey('sx${identityHashCode(s)}'), s.texte, 'Texte', (v) => s.texte = v,
+            lignes: 4, indice: 'Une ligne « ## Titre » crée un sous-titre.'),
+      ]),
+    );
+  }
+
   Widget _vueEdition(Pal p, FicheTag f) {
     Widget retirer(VoidCallback fait) =>
         IconButton(tooltip: 'Retirer', onPressed: () => _modifie(fait), icon: IconeFine(Ic.poubelle, couleur: p.danger));
@@ -363,6 +411,20 @@ class _FichePageState extends State<FichePage> with WidgetsBindingObserver {
       _titreSection(p, 'Histoire'),
       _champ(const ValueKey('fiche-histoire'), f.histoire, 'Histoire', (v) => f.histoire = v,
           lignes: 6, indice: 'Une ligne « ## Titre » crée une section.'),
+      for (var n = 0; n < f.sections.length; n++)
+        _sectionEdition(p, f, n),
+      Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            key: const ValueKey('fiche-ajouter-section'),
+            onPressed: () => _modifie(() => f.sections.add(SectionFiche('Nouvelle section'))),
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Ajouter une section'),
+          ),
+        ),
+      ),
       _titreSection(p, 'Informations générales'),
       for (final i in f.infos)
         Padding(
