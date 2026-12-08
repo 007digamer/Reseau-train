@@ -6,15 +6,9 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'lib/view3d/**'
-      - 'lib/logic/topology.dart'
-      - 'test/rendu3d_test.dart'
-      - 'test/vue3d_test.dart'
-      - 'test/image_web_test.dart'
-      - 'test/firmware_test.dart'
-      - 'lib/logic/**'
-      - 'lib/cablage/**'
-      - 'lib/services/image_web.dart'
+      - 'lib/**'
+      - 'test/**'
+      - 'assets/**'
       - '.github/workflows/rendu3d.yml'
 
 jobs:
