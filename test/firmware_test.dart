@@ -193,8 +193,10 @@ void main() {
 
     expect(s.lampes, ['L', 'L2']);
     expect(s.toutesLumieresAllumees, isFalse);
+    expect(s.lampesCablees, ['L'], reason: 'L2 est posée mais non câblée');
     s.commanderLumiere('L', true);
-    expect(s.toutesLumieresAllumees, isFalse, reason: 'L2 reste éteinte');
+    expect(s.toutesLumieresAllumees, isTrue, reason: 'seules les lampes câblées comptent');
+    s.commanderLumiere('L', false);
     s.commanderToutesLumieres(true);
     await Future<void>.delayed(Duration.zero);
     expect(s.toutesLumieresAllumees, isTrue);
@@ -205,6 +207,76 @@ void main() {
     expect(s.toutesLumieresAllumees, isFalse);
     expect(s.lumiere('L'), isFalse);
     expect(faux.envoye.last, 'LUM L 0');
+    s.dispose();
+  });
+
+  test('V3.2 : appui simulé sur un bouton — exécuté si câblé, erreur explicite sinon', () {
+    final l = plan('arduino_mega', brochesAvr);
+    l.rails.add(RailInstance(id: 'R3', defId: 'a', x: 2000)); // aiguillage non câblé
+    l.cablage.composants.addAll([
+      ComposantInstance(id: 'B4', type: 'bouton', nom: 'B4', params: {'cible': 'aig:R3', 'etat': 1}),
+      ComposantInstance(id: 'B5', type: 'bouton', nom: 'B5', params: {'cible': 'aig:R1', 'etat': 1}), // non câblé
+      ComposantInstance(id: 'B6', type: 'bouton', nom: 'B6', params: {'cible': null}),
+      ComposantInstance(id: 'B7', type: 'bouton', nom: 'B7', params: {'cible': 'rel:K/4'}),
+    ]);
+    for (final (b, pin) in [('B4', 'D2'), ('B6', 'D3'), ('B7', 'D14')]) {
+      l.cablage.fils
+        ..add(Fil('X$b', c('M', pin), c(b, 'A')))
+        ..add(Fil('Y$b', c('M', 'GND'), c(b, 'B')));
+    }
+    l.definitionsSecours
+      ..['a'] = aig.json
+      ..['d'] = droit.json;
+    final ctl = EditorController(
+        catalogue: Catalogue.construire(File('assets/catalogue/catalogue.json').readAsStringSync(), null),
+        layout: l);
+    final s = SimSession(ctl, liaison: Liaison(fabrique: (_) => FauxTransport(), periode: const Duration(hours: 1)));
+
+    // Câblés : exécutés.
+    expect(s.appuyerBouton('B1'), isNull);
+    expect(ctl.rail('R1')!.etat, 1);
+    expect(s.appuyerBouton('B2'), isNull);
+    expect(s.lumiere('L'), isTrue);
+    expect(s.appuyerBouton('B2'), isNull);
+    expect(s.lumiere('L'), isFalse, reason: 'bascule');
+    expect(s.appuyerBouton('B3'), isNull);
+    expect(s.relais('K', 3), isTrue);
+
+    // Impossibles : message clair, rien ne change.
+    final e4 = s.appuyerBouton('B4');
+    expect(e4, allOf(contains('B4'), contains('R3'), contains('pas câblé'), contains('refusée')));
+    expect(ctl.rail('R3')!.etat, 0);
+    expect(s.appuyerBouton('B5'), contains('non câblé'), reason: 'bouton sans fils');
+    expect(s.appuyerBouton('B6'), contains('aucune action'));
+    expect(s.appuyerBouton('B7'), contains('pas câblée'), reason: 'voie 4 sans broche');
+    expect(s.appuyerBouton('ZZ'), contains('introuvable'));
+    s.dispose();
+  });
+
+  test('V3.2 : le contrôle du câblage signale un bouton dont la cible n\'est pas câblée', () {
+    final l = plan('arduino_mega', brochesAvr);
+    l.rails.add(RailInstance(id: 'R3', defId: 'a', x: 2000));
+    l.cablage.composants.add(ComposantInstance(id: 'B4', type: 'bouton', nom: 'B4', params: {'cible': 'aig:R3', 'etat': 0}));
+    l.cablage.fils
+      ..add(Fil('XB4', c('M', 'D2'), c('B4', 'A')))
+      ..add(Fil('YB4', c('M', 'GND'), c('B4', 'B')));
+    final topo = calculerTopologie(l, resoudre);
+    final pb = validerCablage(l, resoudre, topo);
+    expect(pb.where((x) => x.texte.contains('B4') && x.texte.contains('pas câblé')), isNotEmpty);
+    expect(pb.where((x) => x.texte.startsWith('B1') && x.texte.contains('pas câblé')), isEmpty);
+  });
+
+  test('V3.2 : sans lampe câblée, l\'interrupteur des lumières n\'a rien à commander', () async {
+    final l = Layout.nouveau('t', 't');
+    l.cablage.composants.add(ComposantInstance(id: 'L9', type: 'ampoule', nom: 'Non câblée'));
+    final ctl = EditorController(
+        catalogue: Catalogue.construire(File('assets/catalogue/catalogue.json').readAsStringSync(), null), layout: l);
+    final s = SimSession(ctl, liaison: Liaison(fabrique: (_) => FauxTransport(), periode: const Duration(hours: 1)));
+    expect(s.lampes, ['L9']);
+    expect(s.lampesCablees, isEmpty);
+    s.commanderToutesLumieres(true);
+    expect(s.lumiere('L9'), isFalse, reason: 'rien n\'est commandé');
+    expect(s.toutesLumieresAllumees, isFalse);
     s.dispose();
   });
 

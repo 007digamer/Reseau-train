@@ -272,6 +272,21 @@ List<Probleme> validerCablage(Layout l, DefResolver def, Topologie topo) {
       res.add(Probleme(Gravite.info, '${c.nom} : aucune action choisie', [a]));
     } else if (!cibles.contains(cible)) {
       res.add(Probleme(Gravite.avertissement, '${c.nom} : l\'élément commandé n\'existe plus', [a]));
+    } else {
+      final cl = '$cible';
+      final cable = cl.startsWith('aig:')
+          ? mat.aiguillages.containsKey(cl.substring(4))
+          : cl.startsWith('lum:')
+              ? mat.lumieres.containsKey(cl.substring(4))
+              : (() {
+                  final q = cl.substring(4).split('/');
+                  final v = q.length == 2 ? int.tryParse(q[1]) : null;
+                  return v != null && (mat.relais[q[0]]?.containsKey(v) ?? false);
+                })();
+      if (!cable) {
+        res.add(Probleme(Gravite.avertissement,
+            '${c.nom} : l\'élément commandé n\'est pas câblé à la carte, le bouton sera sans effet', [a]));
+      }
     }
   }
 

@@ -22,6 +22,7 @@ import '../editor/layout_painter.dart' show cheminsDe;
 import '../logic/alertes.dart';
 import '../logic/alertes_collecte.dart';
 import '../logic/cablage_validation.dart';
+import '../logic/sim_session.dart';
 import '../screens/alertes_ui.dart';
 import '../logic/reseau_electrique.dart';
 import '../logic/routage.dart';
@@ -54,8 +55,11 @@ class _Prise {
 }
 
 class CablageView extends StatefulWidget {
-  const CablageView({super.key, required this.c});
+  const CablageView({super.key, required this.c, this.session});
   final EditorController c;
+
+  /// Session de simulation : permet de simuler l'appui sur un bouton physique.
+  final SimSession? session;
 
   @override
   State<CablageView> createState() => _CablageViewState();
@@ -1173,7 +1177,28 @@ class _CablageViewState extends State<CablageView> {
         ),
       ],
       _note(p, 'Câbler une borne sur une E/S de la carte et l\'autre sur GND.'),
+      if (widget.session != null) ...[
+        const SizedBox(height: 8),
+        OutlinedButton(
+          key: ValueKey('appui-${k.id}'),
+          onPressed: () => _simulerAppui(k),
+          child: const Text('Simuler l\'appui'),
+        ),
+      ],
     ];
+  }
+
+  /// Exécute l'action du bouton dans la simulation ; une action impossible
+  /// affiche une erreur explicite et ne change rien.
+  void _simulerAppui(ComposantInstance k) {
+    final err = widget.session!.appuyerBouton(k.id);
+    final m = ScaffoldMessenger.of(context);
+    m.clearSnackBars();
+    m.showSnackBar(SnackBar(
+      content: Text(err ?? '${k.nom} : action exécutée.'),
+      backgroundColor: err == null ? null : Colors.red.shade800,
+      duration: Duration(seconds: err == null ? 2 : 6),
+    ));
   }
 
   List<Widget> _panneauFil(Pal p, Fil fil) => [

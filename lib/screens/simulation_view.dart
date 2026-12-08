@@ -168,10 +168,14 @@ class _SimulationViewState extends State<SimulationView> {
   Widget _interrupteurLumieres(Pal p) => ListenableBuilder(
         listenable: _session,
         builder: (context, _) {
-          final aucune = _session.lampes.isEmpty;
+          final aucune = _session.lampesCablees.isEmpty;
           final on = _session.toutesLumieresAllumees;
           return Tooltip(
-            message: aucune ? 'Aucune lampe dans le câblage' : 'Allumer / éteindre toutes les lumières',
+            message: aucune
+                ? (_session.lampes.isEmpty
+                    ? 'Aucune lampe dans le câblage'
+                    : 'Aucune lampe câblée à la carte : câble une lampe dans l\'onglet Câblage')
+                : 'Allumer / éteindre toutes les lumières',
             child: Material(
               key: const ValueKey('interrupteur-lumieres'),
               color: p.surface.withAlpha(0xD0),
@@ -199,7 +203,7 @@ class _SimulationViewState extends State<SimulationView> {
       case ModeSimulation.vue3d:
         return Vue3D(c: c, session: _session, epuree: widget.plein, surAppareilLong: _surAppareilLong);
       case ModeSimulation.cablage:
-        return CablageView(c: c);
+        return CablageView(c: c, session: _session);
       case ModeSimulation.blocs:
         return BlocsView(c: c, session: _session);
     }

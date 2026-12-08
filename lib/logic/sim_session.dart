@@ -100,21 +100,27 @@ class SimSession extends ChangeNotifier {
           if (k.type == 'led' || k.type == 'ampoule') k.id
       ];
 
-  /// Vrai quand il y a des lampes et qu'elles sont toutes allumées.
+  /// Lampes effectivement câblées à une sortie de la carte : les seules que
+  /// l'interrupteur général peut commander (une lampe posée mais non câblée
+  /// ne peut pas s'allumer).
+  List<String> get lampesCablees {
+    final cablees = materielDe(c).lumieres.keys.toSet();
+    return [for (final id in lampes) if (cablees.contains(id)) id];
+  }
+
+  /// Vrai quand au moins une lampe est câblée et que toutes le sont allumées.
   bool get toutesLumieresAllumees {
-    final l = lampes;
+    final l = lampesCablees;
     return l.isNotEmpty && l.every(lumiere);
   }
 
-  /// Interrupteur général : allume ou éteint toutes les lampes. Seules les
-  /// lampes câblées à la carte reçoivent une commande.
+  /// Interrupteur général : allume ou éteint les lampes câblées.
   void commanderToutesLumieres(bool on) {
-    final cablees = materielDe(c).lumieres.keys.toSet();
-    for (final id in lampes) {
+    for (final id in lampesCablees) {
       (moteur?.lumieres ?? _lumieres)[id] = on;
       _lumieres[id] = on;
       _vuLum[id] = on;
-      if (cablees.contains(id)) liaison.envoyer(cmdLumiere(id, on));
+      liaison.envoyer(cmdLumiere(id, on));
     }
     notifyListeners();
   }
@@ -126,6 +132,61 @@ class SimSession extends ChangeNotifier {
     _vuRel[cle] = on;
     liaison.envoyer(cmdRelais(comp, voie, on));
     notifyListeners();
+  }
+
+  /// Simule l'appui sur un bouton physique du câblage : exécute son action
+  /// exactement comme la carte (aiguillage vers la position choisie, bascule
+  /// d'un relais ou d'une lampe). Retourne `null` si l'action est exécutée, ou
+  /// le message d'erreur qui explique pourquoi elle est impossible (rien n'est
+  /// alors modifié).
+  String? appuyerBouton(String idBouton) {
+    final k = c.layout.cablage.composant(idBouton);
+    if (k == null || k.type != 'bouton') return 'Bouton $idBouton introuvable dans le câblage.';
+    final m = materielDe(c);
+    if (!m.boutons.containsKey(k.id)) {
+      return '${k.nom} : bouton non câblé. Relie une borne à une E/S de la carte et l\'autre à la masse (GND).';
+    }
+    final cible = '${k.params['cible'] ?? ''}';
+    if (cible.isEmpty) return '${k.nom} : aucune action choisie (choisis « Action du bouton »).';
+    if (cible.startsWith('aig:')) {
+      final id = cible.substring(4);
+      final r = c.rail(id);
+      if (r == null) return '${k.nom} : l\'aiguillage $id n\'existe plus sur le réseau.';
+      if (!c.def(r.defId).estAiguillage) return '${k.nom} : le rail $id n\'est pas un aiguillage.';
+      final nb = c.def(r.defId).etats.length;
+      final etat = (k.params['etat'] as num?)?.toInt() ?? 0;
+      if (etat < 0 || etat >= nb) {
+        return '${k.nom} : la position ${etat + 1} n\'existe pas sur l\'aiguillage $id ($nb positions).';
+      }
+      if (!m.aiguillages.containsKey(id)) {
+        return '${k.nom} : l\'aiguillage $id n\'est pas câblé à la carte (relais + moteur). Action refusée.';
+      }
+      final sorties = m.aiguillages[id]!;
+      if (etat >= sorties.length || sorties[etat] == null) {
+        return '${k.nom} : la position ${etat + 1} de l\'aiguillage $id n\'a pas de relais câblé. Action refusée.';
+      }
+      commanderAiguillage(id, etat);
+      return null;
+    }
+    if (cible.startsWith('rel:')) {
+      final cle = cible.substring(4);
+      final parts = cle.split('/');
+      final voie = parts.length == 2 ? int.tryParse(parts[1]) : null;
+      if (voie == null || !(m.relais[parts[0]]?.containsKey(voie) ?? false)) {
+        return '${k.nom} : la voie $cle du relais n\'est pas câblée à la carte. Action refusée.';
+      }
+      commanderRelais(parts[0], voie, !relais(parts[0], voie));
+      return null;
+    }
+    if (cible.startsWith('lum:')) {
+      final id = cible.substring(4);
+      if (!m.lumieres.containsKey(id)) {
+        return '${k.nom} : la lampe $id n\'est pas câblée à la carte. Action refusée.';
+      }
+      commanderLumiere(id, !lumiere(id));
+      return null;
+    }
+    return '${k.nom} : action inconnue ($cible).';
   }
 
   /// Arrêt d'urgence : programme stoppé, traction coupée partout.
