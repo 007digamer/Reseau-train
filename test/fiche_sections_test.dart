@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reseaux/editor/editor_controller.dart';
 import 'package:reseaux/model/catalogue.dart';
 import 'package:reseaux/model/fiche.dart';
+import 'package:reseaux/model/trains.dart';
 import 'package:reseaux/model/layout.dart';
 import 'package:reseaux/screens/fiche_page.dart';
 import 'package:reseaux/services/fiches.dart';
