@@ -1,6 +1,5 @@
 // V4 : mise en avant d'une ligne en simulation (plan, 3D, panneau) et cache du
 // matériel déduit du câblage.
-import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -147,8 +146,6 @@ void main() {
     final apres = await dessiner();
     expect(await pixel(apres, p1), await pixel(avant, p1));
     expect(await pixel(apres, p2), isNot(await pixel(avant, p2)));
-    final png = (await apres.toByteData(format: ui.ImageByteFormat.png))!;
-    _journal('plan', png.buffer.asUint8List());
   });
 
   test('3D : estomper change les couleurs, pas la géométrie', () {
@@ -170,13 +167,4 @@ void main() {
         cam.projeter(milieu(c, 'R12').dx, 0, milieu(c, 'R12').dy, const Size(900, 600))!);
     expect(g, ligneDe(c, 'A2'));
   });
-}
-
-// TEMPORAIRE : image dans le journal CI, pour contrôle visuel.
-void _journal(String nom, List<int> octets) {
-  final b = base64Encode(octets);
-  for (var i = 0; i < b.length; i += 900) {
-    // ignore: avoid_print
-    print('IMG $nom ${b.substring(i, i + 900 > b.length ? b.length : i + 900)}');
-  }
 }
