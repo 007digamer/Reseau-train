@@ -13,6 +13,7 @@ import 'package:reseaux/model/catalogue.dart';
 import 'package:reseaux/model/layout.dart';
 import 'package:reseaux/screens/simulation_view.dart';
 import 'package:reseaux/theme/theme.dart';
+import 'package:reseaux/view3d/scene3d.dart';
 import 'package:reseaux/view3d/vue3d.dart';
 
 /// Deux voies parallèles, chacune avec son alimentation.
