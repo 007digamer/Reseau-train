@@ -302,6 +302,34 @@ void main() {
     ecrire('mega_programme', code);
   });
 
+  test('V4.0.1 : appui long = commande manuelle refusée si l\'aiguillage n\'est pas câblé', () {
+    SimSession ouvrir(Layout l) {
+      l.definitionsSecours
+        ..['a'] = aig.json
+        ..['d'] = droit.json;
+      return SimSession(
+          EditorController(
+              catalogue: Catalogue.construire(File('assets/catalogue/catalogue.json').readAsStringSync(), null),
+              layout: l),
+          liaison: Liaison(fabrique: (_) => FauxTransport(), periode: const Duration(hours: 1)));
+    }
+
+    final cable = ouvrir(plan('arduino_mega', brochesAvr));
+    expect(cable.commanderAiguillageManuel('R1', 1), isNull);
+    expect(cable.etatRail('R1'), 1);
+
+    // Même plan sans les fils du relais d'aiguillage : refusé, rien ne bouge.
+    final l = plan('arduino_mega', brochesAvr);
+    l.cablage.fils.removeWhere((w) => w.a.element == 'K' || w.b.element == 'K');
+    final non = ouvrir(l);
+    expect(non.commanderAiguillageManuel('R1', 1), contains('non câblé'));
+    expect(non.etatRail('R1'), 0);
+    expect(non.plaqueRefusee('R1'), contains('non câblée'));
+    // Rail absent du câblage : même refus.
+    expect(ouvrir(Layout(id: 'v', nom: 'v')..rails.add(RailInstance(id: 'R1', defId: 'a'))).commanderAiguillageManuel('R1', 1),
+        contains('non câblé'));
+  });
+
   test('liaison et session : commandes envoyées, boutons physiques reçus', () async {
     final faux = FauxTransport();
     final liaison = Liaison(fabrique: (_) => faux, periode: const Duration(hours: 1));

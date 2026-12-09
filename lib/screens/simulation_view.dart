@@ -127,20 +127,33 @@ class _SimulationViewState extends State<SimulationView> {
     final d = widget.c.def(r.defId);
     HapticFeedback.mediumImpact();
     if (d.estPlaque) {
+      final refus = _session.plaqueRefusee(r.id);
+      if (refus != null) {
+        _message(refus, long: true);
+        return;
+      }
       _choisirVoie(r);
       return;
     }
     if (!d.estAiguillage) return;
     final e = (_session.etatRail(r.id) + 1) % d.etats.length;
-    _session.commanderAiguillage(r.id, e);
+    final refus = _session.commanderAiguillageManuel(r.id, e);
+    if (refus != null) {
+      _message(refus, long: true);
+      return;
+    }
     final nom = e < d.nomsEtats.length ? d.nomsEtats[e] : 'Position ${e + 1}';
+    _message('Aiguillage ${r.id} : $nom');
+  }
+
+  void _message(String texte, {bool long = false}) {
     final m = ScaffoldMessenger.maybeOf(context);
     m?.clearSnackBars();
     m?.showSnackBar(SnackBar(
-        content: Text('Aiguillage ${r.id} : $nom'),
-        duration: const Duration(milliseconds: 1400),
+        content: Text(texte),
+        duration: Duration(milliseconds: long ? 3200 : 1400),
         behavior: SnackBarBehavior.floating,
-        width: 280));
+        width: long ? 420 : 280));
   }
 
   Future<void> _choisirVoie(RailInstance r) async {

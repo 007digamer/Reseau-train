@@ -162,6 +162,22 @@ void main() {
     l.cablage.fils
       ..add(Fil('W1', const Borne.composant('M1', 'D13'), const Borne.composant('L1', 'A')))
       ..add(Fil('W2', const Borne.composant('M1', 'GND'), const Borne.composant('L1', 'K')));
+    // V4.0.1 : l'aiguillage doit être câblé (relais + moteur) pour obéir.
+    final aigD = controleur(Layout.nouveau('x', 'x')).def('jouef_aig_g');
+    final pts = aigD.pointsElectriques;
+    final commun = pts.firstWhere((p) => p.role == 'moteur_commun').id;
+    final pos = pts.where((p) => p.role == 'moteur_pos').map((p) => p.id).toList();
+    l.cablage.composants.add(ComposantInstance(id: 'AC', type: 'alim_16vac', nom: 'AC'));
+    l.cablage.composants.add(ComposantInstance(id: 'RL', type: 'relais_2', nom: 'Relais'));
+    var n = 10;
+    void f(Borne a, Borne b) => l.cablage.fils.add(Fil('W${n++}', a, b));
+    f(const Borne.composant('AC', 'AC1'), const Borne.composant('RL', 'COM1'));
+    f(const Borne.composant('AC', 'AC1'), const Borne.composant('RL', 'COM2'));
+    f(const Borne.composant('RL', 'NO1'), Borne.rail('R1', pos[0]));
+    f(const Borne.composant('RL', 'NO2'), Borne.rail('R1', pos[1]));
+    f(const Borne.composant('AC', 'AC2'), Borne.rail('R1', commun));
+    f(const Borne.composant('M1', 'D4'), const Borne.composant('RL', 'IN1'));
+    f(const Borne.composant('M1', 'D5'), const Borne.composant('RL', 'IN2'));
     final c = controleur(l);
     await afficher(
         t,
@@ -202,6 +218,14 @@ void main() {
     await t.pumpAndSettle();
     expect(tester(t, inter).value, isFalse);
     expect(t.takeException(), isNull);
+
+    // V4.0.1 : sans câblage, l'appui long est refusé avec un message.
+    c.appliquer(() => c.layout.cablage.fils.removeWhere((w) => w.a.element == 'RL' || w.b.element == 'RL'));
+    await t.longPressAt(p);
+    await t.pump();
+    expect(c.rail('R1')!.etat, 0);
+    expect(find.textContaining('non câblé'), findsWidgets);
+    await t.pumpAndSettle(const Duration(seconds: 4));
   });
 
   test('V3.2 : palette de fils étendue, sans doublon, « alternatif » en dernier', () {

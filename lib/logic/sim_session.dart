@@ -69,6 +69,29 @@ class SimSession extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Commande manuelle (appui long) : un aiguillage non câblé ne bouge pas,
+  /// comme sur le réseau réel. Retourne `null` si exécutée, sinon le motif du refus.
+  String? commanderAiguillageManuel(String rail, int etat) {
+    final m = materielDe(c);
+    final sorties = m.aiguillages[rail];
+    if (sorties != null && etat >= 0 && etat < sorties.length && sorties[etat] != null) {
+      commanderAiguillage(rail, etat);
+      return null;
+    }
+    if (m.boitiers.containsKey(rail)) {
+      return 'Aiguillage $rail : commandé par un boîtier Jouef (voir « Boîtiers Jouef » dans le pilotage). Action refusée.';
+    }
+    if (sorties != null) {
+      return 'Aiguillage $rail : la position ${etat + 1} n\'a pas de relais câblé. Action refusée.';
+    }
+    return 'Aiguillage $rail non câblé (relais + moteur, ou boîtier Jouef). Action refusée.';
+  }
+
+  /// Idem pour une plaque tournante : motif du refus, ou `null` si câblée.
+  String? plaqueRefusee(String rail) => materielDe(c).plaques.containsKey(rail)
+      ? null
+      : 'Plaque tournante $rail non câblée (moteur + carte). Action refusée.';
+
   // Boîtiers Jouef : commande manuelle, sans carte (16 V alternatif direct).
   final Map<String, int> _boitiers = {};
 
