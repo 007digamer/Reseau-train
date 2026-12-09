@@ -49,8 +49,9 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
             style: TextStyle(fontSize: 11, letterSpacing: 1, fontWeight: FontWeight.w700, color: p.texteFaible)),
       );
 
-  Widget _nom(Pal p, String t, bool cable) => Row(children: [
-        Flexible(child: Text(t, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14))),
+  /// « non câblé » passe à la ligne quand la place manque (pas de débordement).
+  Widget _nom(Pal p, String t, bool cable) => Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+        Text(t, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14)),
         if (!cable) Text('  non câblé', style: TextStyle(fontSize: 11, color: p.texteFaible)),
       ]);
 
