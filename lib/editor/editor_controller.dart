@@ -11,6 +11,7 @@ import 'package:flutter/painting.dart';
 import '../logic/alertes.dart';
 import '../logic/courant.dart';
 import '../logic/history.dart';
+import '../logic/reseau_electrique.dart';
 import '../logic/topology.dart';
 import '../model/catalogue.dart';
 import '../model/geometry.dart';
@@ -182,10 +183,61 @@ class EditorController extends ChangeNotifier {
     _apresModification();
   }
 
+  /// Incrémenté à chaque modification du plan : sert à invalider les caches
+  /// (matériel déduit du câblage, maillage 3D).
+  int revision = 0;
+  Materiel? _materiel;
+
+  /// Matériel déduit du câblage, recalculé seulement après une modification.
+  Materiel get materiel => _materiel ??= deduireMateriel(layout, def, topo);
+
+  /// V4 : ligne (section alimentée) mise en avant en simulation ; les autres
+  /// sont estompées. Null : tout le réseau. Réglage d'affichage, non enregistré.
+  String? ligneIsolee;
+
+  /// Met une ligne en avant ; la même ligne à nouveau (ou null) = tout voir.
+  void isolerLigne(String? sectionId) {
+    final v = sectionId == null || sectionId == ligneIsolee || !topo.sectionsAlimentees.contains(sectionId)
+        ? null
+        : sectionId;
+    if (v == ligneIsolee) return;
+    ligneIsolee = v;
+    notifyListeners();
+  }
+
+  /// Vrai si le segment ne fait pas partie de la ligne mise en avant.
+  bool segmentEstompe(String cle) => ligneIsolee != null && topo.sectionParSegment[cle] != ligneIsolee;
+
+  /// Ligne (section alimentée) la plus proche d'un point du monde.
+  String? ligneSous(Offset monde) {
+    final tol = kLargeurBallast / 2 + 12 / scale;
+    String? best;
+    var bestD = tol;
+    for (final r in layout.rails.reversed) {
+      if (!estActif(r)) continue;
+      final d = def(r.defId);
+      final local = Pose.worldToLocal(monde, r.pose);
+      if (local.distance > d.rayonEnglobant + tol) continue;
+      for (var pi = 0; pi < d.chemins.length; pi++) {
+        final (dist, t) = d.chemins[pi].geom.nearest(local);
+        if (dist >= bestD) continue;
+        final ts = topo.coupuresParChemin[cleChemin(r.id, pi)] ?? const <double>[];
+        final sid = topo.sectionParSegment[cleSegment(r.id, pi, ts.where((x) => x < t).length)];
+        if (sid == null || !topo.sectionsAlimentees.contains(sid)) continue;
+        bestD = dist;
+        best = sid;
+      }
+    }
+    return best;
+  }
+
   void _apresModification({bool enregistrer = true}) {
     layout.modifie = DateTime.now();
     topo = calculerTopologie(layout, def);
     courant = calculerCourant(layout, def, topo);
+    revision++;
+    _materiel = null;
+    if (ligneIsolee != null && !topo.sectionsAlimentees.contains(ligneIsolee)) ligneIsolee = null;
     notifyListeners();
     if (enregistrer) onModifie?.call();
   }

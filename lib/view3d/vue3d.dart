@@ -30,12 +30,14 @@ class _Vue3DState extends State<Vue3D> {
   bool _clicDroit = false;
   double _echellePrec = 1;
   Size _taille = Size.zero;
+  int _revision = 0;
 
   Camera3D get cam => widget.session.camera3d;
 
   @override
   void initState() {
     super.initState();
+    _revision = widget.c.revision;
     widget.c.addListener(_planModifie);
   }
 
@@ -45,7 +47,11 @@ class _Vue3DState extends State<Vue3D> {
     super.dispose();
   }
 
+  /// Le maillage n'est reconstruit que si le plan a vraiment changé (pas pour
+  /// un cadrage ou une ligne mise en avant).
   void _planModifie() {
+    if (_revision == widget.c.revision) return;
+    _revision = widget.c.revision;
     _scene = null;
   }
 
@@ -81,6 +87,8 @@ class _Vue3DState extends State<Vue3D> {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onDoubleTap: _recentrer,
+              onTapUp: (d) => c.isolerLigne(ligneSousEcran(c.layout, c.def, c.topo, cam, _taille, d.localPosition,
+                  exag: widget.session.exagerationZ)),
               onLongPressStart: widget.surAppareilLong == null
                   ? null
                   : (d) {
@@ -112,6 +120,7 @@ class _Vue3DState extends State<Vue3D> {
                     cam: cam,
                     couleurSegment: widget.session.couleurSegment,
                     fond: p.canvas,
+                    estompe: c.ligneIsolee == null ? null : c.segmentEstompe,
                     trains: construireTrains(c.layout, c.def, widget.session.exagerationZ),
                   ),
                 ),

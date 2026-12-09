@@ -73,9 +73,9 @@ Layout ovaleCablee() {
 
 void main() {
   test('format V3 et migration d\'un plan « reseau-jouef » 1.2', () {
-    expect(kVersionFormat, '3.2');
+    expect(kVersionFormat, '4.0');
     final m = migrerProjet({'format': 'reseau-jouef', 'version_format': '1.2', 'id': 'a', 'nom': 'a'});
-    expect(m['version_format'], '3.2');
+    expect(m['version_format'], '4.0');
     expect(m['format'], 'reseaux');
     expect(Layout(id: 'n', nom: 'n').toJson()['format'], 'reseaux');
     expect(m['cablage'], isA<Map>());
@@ -84,9 +84,9 @@ void main() {
     expect(l.cablage.vide, isTrue);
   });
 
-  test('migration V3.1 (format 3.0) -> V3.2', () {
+  test('migration V3.1 (format 3.0) -> V4', () {
     final m = migrerProjet({'format': 'reseaux', 'version_format': '3.0', 'id': 'a', 'nom': 'a'});
-    expect(m['version_format'], '3.2');
+    expect(m['version_format'], '4.0');
     expect(m['migre_depuis'], '3.0');
     expect(() => migrerProjet({'format': 'reseaux', 'version_format': '9.0'}), throwsFormatException);
   });

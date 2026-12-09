@@ -7,6 +7,7 @@
 // V3.2 : format 3.2 (tensions d'alimentation, sections de fiche, carte cible,
 //        couleurs de fils libres, boîtier d'interrupteurs) : champs optionnels
 //        avec valeurs par défaut ; migration 3.0/3.1 -> 3.2 = simple montée de version.
+// V4   : format 4.0, aucun champ nouveau (3.2 -> 4.0 = montée de version).
 // V1.2 : projet {format: "reseau-jouef", version_format: "1.2", …}
 //        rails[].notes ajouté ; rails_custom fusionné dans definitions.
 //        catalogue {format: "catalogue-rails", version_format: "1.2"}

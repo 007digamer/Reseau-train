@@ -36,6 +36,11 @@ class Maillage {
   final List<double> ombre = []; // facteur de luminosité (1 = couleur telle quelle)
   final List<bool> table = []; // triangle du plateau
 
+  /// Segment auquel appartient le triangle (pour estomper une ligne entière,
+  /// flancs et rails compris), ou -1. Repris de [groupeCourant].
+  final List<int> groupe = [];
+  int groupeCourant = -1;
+
   int get nbTriangles => couleur.length;
 
   void tri(List<double> a, List<double> b, List<double> c, int col,
@@ -49,6 +54,7 @@ class Maillage {
     biais.add(b0);
     ombre.add(sh);
     table.add(plateau);
+    groupe.add(groupeCourant);
   }
 
   /// Quadrilatère a-b / c-d (a face à c, b face à d).
@@ -84,6 +90,16 @@ int ombrer(int argb, double f) {
   final a = (argb >> 24) & 0xFF;
   int c(int v) => (v * f).round().clamp(0, 255).toInt();
   return (a << 24) | (c((argb >> 16) & 0xFF) << 16) | (c((argb >> 8) & 0xFF) << 8) | c(argb & 0xFF);
+}
+
+/// Fond [argb] vers [voile] (élément estompé), sans changer son opacité.
+int voiler(int argb, int voile, [double f = 0.78]) {
+  int c(int dec) {
+    final a = (argb >> dec) & 0xFF, b = (voile >> dec) & 0xFF;
+    return (a + (b - a) * f).round();
+  }
+
+  return (argb & 0xFF000000) | (c(16) << 16) | (c(8) << 8) | c(0);
 }
 
 class PointCamera {
@@ -255,7 +271,7 @@ class _Tri {
 }
 
 Projection projeterMaillages(List<Maillage> maillages, Camera3D cam, Size taille,
-    [Int32List? couleursSegments]) {
+    [Int32List? couleursSegments, List<bool>? estompes, int voile = 0xFFCFC8B8]) {
   final f = Camera3D.focale(taille);
   final cx = taille.width / 2, cy = taille.height / 2;
   final cyw = math.cos(cam.yaw), syw = math.sin(cam.yaw);
@@ -281,6 +297,8 @@ Projection projeterMaillages(List<Maillage> maillages, Camera3D cam, Size taille
           ? couleursSegments[s]
           : m.couleur[ti];
       if (m.ombre[ti] != 1.0) col = ombrer(col, m.ombre[ti]);
+      final g = m.groupe[ti];
+      if (estompes != null && g >= 0 && g < estompes.length && estompes[g]) col = voiler(col, voile);
       // Cas courant : triangle entièrement devant le plan proche, sans
       // allocation, et abandonné s'il est hors de l'écran.
       if (vd[0] >= kPlanProche && vd[1] >= kPlanProche && vd[2] >= kPlanProche) {

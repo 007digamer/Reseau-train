@@ -10,6 +10,7 @@ import '../model/layout.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
 import '../view3d/vue3d.dart';
+import 'barre_lignes.dart';
 import 'panneau_pilotage.dart';
 
 enum ModeSimulation { plan, vue3d, cablage, blocs }
@@ -197,9 +198,9 @@ class _SimulationViewState extends State<SimulationView> {
     final c = widget.c;
     switch (_mode) {
       case ModeSimulation.plan:
-        return ListenableBuilder(
-            listenable: _session,
-            builder: (context, _) => EditorCanvas(c: c, lectureSeule: true, surAppareilLong: _surAppareilLong));
+        // Le plan se redessine seul quand le contrôleur change : pas de
+        // reconstruction à chaque pas d'un programme.
+        return EditorCanvas(c: c, lectureSeule: true, surAppareilLong: _surAppareilLong);
       case ModeSimulation.vue3d:
         return Vue3D(c: c, session: _session, epuree: widget.plein, surAppareilLong: _surAppareilLong);
       case ModeSimulation.cablage:
@@ -218,8 +219,16 @@ class _SimulationViewState extends State<SimulationView> {
             bottom: 0,
             child: PanneauPilotage(session: _session, onFermer: () => setState(() => _panneau = false)),
           ),
-        if (_mode == ModeSimulation.plan || _mode == ModeSimulation.vue3d)
+        if (_mode == ModeSimulation.plan || _mode == ModeSimulation.vue3d) ...[
+          Positioned(
+            left: _panneau ? kLargeurPanneau + 12 : 12,
+            right: 170, // place de l'interrupteur des lumières
+            // Hors plein écran, la 3D affiche son aide tout en bas.
+            bottom: _mode == ModeSimulation.vue3d && !widget.plein ? 32 : 12,
+            child: Align(alignment: Alignment.bottomLeft, child: BarreLignes(c: widget.c)),
+          ),
           Positioned(right: 12, bottom: 12, child: _interrupteurLumieres(Pal.of(context))),
+        ],
       ]);
 
   Widget _pleinEcran(Pal p) {

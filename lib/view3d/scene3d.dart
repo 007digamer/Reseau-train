@@ -163,6 +163,7 @@ class Scene3D {
           }
           final ks = cleSegment(r.id, pi, math.min(k, nSeg - 1));
           final si = idx[ks] ?? -1;
+          m.groupeCourant = si;
           // Ballast : dessus (couleur de section) + épaulements.
           m.quad(bg[i], bd[i], bg[i + 1], bd[i + 1], cBallast, s: si, b0: bB, sh: shB);
           m.quad(pg[i], bg[i], pg[i + 1], bg[i + 1], ombrer(cBallast, 0.82 * shB), b0: bB);
@@ -210,11 +211,14 @@ class Scene3D {
           }
         }
         // Traverses (détail de près) ; poutres du pont de la plaque.
+        m.groupeCourant = det.groupeCourant = idx[cleSegment(r.id, pi, 0)] ?? -1;
         traverses(det, ch, pose, zde, zvers, exag, d.estAiguillage ? d.chemins.sublist(0, pi) : const []);
         if (d.selonEtat) detailPont(m, l, r, d, ch, exag);
       }
+      m.groupeCourant = idx[cleSegment(r.id, d.selonEtat ? cheminsActifs(r, d).firstOrNull ?? 0 : 0, 0)] ?? -1;
       if (d.estAiguillage) detailAiguillage(m, l, r, d, exag);
       if (d.plaque != null) detailPlaque(m, l, r, d, exag);
+      m.groupeCourant = det.groupeCourant = -1;
     }
     // Table (support) : chants puis plateau (couche « table »).
     for (final s in l.support) {
@@ -313,6 +317,44 @@ RailInstance? appareilSousEcran(
   return best;
 }
 
+/// Ligne (section alimentée) la plus proche d'un point de l'écran, en 3D.
+String? ligneSousEcran(
+    Layout l, DefResolver def, Topologie t, Camera3D cam, Size taille, Offset ecran,
+    {double exag = 1, double rayonPx = 30}) {
+  final rails = {for (final r in l.rails) r.id: r};
+  String? best;
+  var bestD = rayonPx;
+  for (final s in t.segments.values) {
+    final sid = t.sectionParSegment[s.cle];
+    final r = rails[s.rail];
+    if (r == null || sid == null || !t.sectionsAlimentees.contains(sid)) continue;
+    final ch = def(r.defId).chemins[s.chemin];
+    final len = ch.geom.length;
+    if (len <= 0) continue;
+    final zde = altitudeConnecteur(l, r, ch.de);
+    final zvers = ch.vers >= 0 ? altitudeConnecteur(l, r, ch.vers) : zde;
+    Offset? avant;
+    for (var i = 0; i <= 8; i++) {
+      final u = s.t0 + (s.t1 - s.t0) * i / 8;
+      final w = ch.geom.poseAt(u).toWorld(r.pose);
+      final e = cam.projeter(w.x, (zde + (zvers - zde) * u / len) * exag, w.y, taille);
+      if (e != null && avant != null) {
+        // Distance du point au petit segment projeté.
+        final v = e - avant;
+        final n = v.distanceSquared;
+        final k = n == 0 ? 0.0 : (((ecran - avant).dx * v.dx + (ecran - avant).dy * v.dy) / n).clamp(0.0, 1.0);
+        final dist = (ecran - (avant + v * k.toDouble())).distance;
+        if (dist < bestD) {
+          bestD = dist;
+          best = sid;
+        }
+      }
+      avant = e;
+    }
+  }
+  return best;
+}
+
 /// Trains (maillage dynamique léger) : un bloc par train positionné.
 Maillage construireTrains(Layout l, DefResolver def, double exag) {
   final m = Maillage();
@@ -346,7 +388,11 @@ class Peintre3D extends CustomPainter {
     required this.couleurSegment,
     required this.fond,
     this.trains,
+    this.estompe,
   });
+
+  /// Vrai pour les segments à estomper (null : aucune ligne mise en avant).
+  final bool Function(String segKey)? estompe;
 
   final Scene3D scene;
   final Camera3D cam;
@@ -364,7 +410,9 @@ class Peintre3D extends CustomPainter {
       segCol[i] = couleurSegment(scene.segCles[i]).toARGB32();
     }
     final t = trains;
-    final pr = projeterMaillages([scene.statique, if (cam.dist < kDistDetail) scene.detail, if (t != null) t], cam, size, segCol);
+    final e = estompe;
+    final pr = projeterMaillages([scene.statique, if (cam.dist < kDistDetail) scene.detail, if (t != null) t], cam, size,
+        segCol, e == null ? null : [for (final k in scene.segCles) e(k)]);
     if (pr.nbTriangles > 0) {
       final vert = ui.Vertices.raw(ui.VertexMode.triangles, pr.xy, colors: pr.couleurs);
       canvas.drawVertices(vert, BlendMode.dst, Paint());

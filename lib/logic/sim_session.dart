@@ -393,6 +393,8 @@ class SimSession extends ChangeNotifier {
     final sid = c.topo.sectionParSegment[ks];
     final base = c.couleurSection(sid);
     const neutre = Color(0xFFB5AFA3);
+    // V4 : la ligne mise en avant reste en couleur vive.
+    if (sid != null && sid == c.ligneIsolee) return base.withAlpha(255);
     final sections = moteur?.sections ?? _sections;
     if (moteur == null && !sections.values.any((s) => s.pct > 0)) return Color.lerp(neutre, base, 0.55)!;
     final pct = (sid == null ? null : sections[sid]?.pct) ?? 0;
@@ -406,10 +408,11 @@ class SimSession extends ChangeNotifier {
     if (moteur != null || _sections.values.any((s) => s.pct > 0)) liaison.envoyer('STOP');
     _minuterie?.cancel();
     _abo?.cancel();
+    c.ligneIsolee = null; // la mise en avant ne survit pas à la simulation
     liaison.removeListener(_surLiaison);
     super.dispose();
   }
 }
 
 /// Matériel commandable du plan courant.
-Materiel materielDe(EditorController c) => deduireMateriel(c.layout, c.def, c.topo);
+Materiel materielDe(EditorController c) => c.materiel;

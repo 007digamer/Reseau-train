@@ -134,6 +134,8 @@ class _EditorCanvasState extends State<EditorCanvas> {
               key: _cle,
               behavior: HitTestBehavior.opaque,
               onDoubleTap: c.ajusterVue,
+              // V4 : toucher une voie met sa ligne en avant ; à côté = tout voir.
+              onTapUp: (d) => c.isolerLigne(c.ligneSous(c.versMonde(d.localPosition))),
               onLongPressStart: widget.surAppareilLong == null
                   ? null
                   : (d) {

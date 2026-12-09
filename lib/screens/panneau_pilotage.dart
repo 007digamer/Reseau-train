@@ -268,9 +268,16 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
   Widget _traction(Pal p, String id, String nom, SourceSection? source) {
     final etat = s.section(id);
     final toutOuRien = source?.type == TypeSortie.relais;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    final isolee = s.c.ligneIsolee;
+    final bloc = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
-        Expanded(child: _nom(p, 'Section $nom', source != null)),
+        Expanded(
+            child: InkWell(
+                key: ValueKey('ligne-panneau-$id'),
+                onTap: () => s.c.isolerLigne(id),
+                child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: _nom(p, 'Section $nom', source != null)))),
         if (toutOuRien) ...[
           Text('${tensionRailV(source, etat.pct, railMax: s.c.layout.tensionRailMaxV).toStringAsFixed(1).replaceAll('.', ',')} V',
               key: ValueKey('traction-$id'), style: TextStyle(fontSize: 12, color: p.texteDoux)),
@@ -293,6 +300,8 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
           onChanged: (v) => s.commanderSection(id, pct: v),
         ),
     ]);
+    // V4 : les autres lignes sont estompées mais restent commandables.
+    return Opacity(opacity: isolee == null || isolee == id ? 1 : 0.4, child: bloc);
   }
 
   @override

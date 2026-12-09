@@ -231,12 +231,12 @@ Courant calculerCourant(Layout l, DefResolver def, Topologie t) {
     return null;
   }
 
-  RailInstance? rail(String id) {
-    for (final x in l.rails) {
-      if (x.id == id) return x;
-    }
-    return null;
+  // Index par identifiant (évite un parcours complet à chaque jonction).
+  final parId = <String, RailInstance>{};
+  for (final x in l.rails) {
+    parId.putIfAbsent(x.id, () => x);
   }
+  RailInstance? rail(String id) => parId[id];
 
   // Coupures par emplacement.
   final coupJonction = <String, Coupure>{};

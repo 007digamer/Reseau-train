@@ -1,13 +1,14 @@
 // Version de l'application et du format de fichier.
 // À incrémenter à chaque livraison (V1.2, V1.3, V2…), avec « version » dans
-// pubspec.yaml (versionName Android = 3.2.0).
+// pubspec.yaml (versionName Android = 4.0.0).
 const String kNomApp = 'Réseaux';
-const String kVersionApp = 'V3.2';
+const String kVersionApp = 'V4';
 
 /// Version du format JSON des projets et des catalogues.
+/// 4.0 : aucun champ nouveau (V4 : mise en avant d'une ligne, optimisations).
 /// 3.2 : tensions d'alimentation, sections libres des fiches NFC, carte cible
 /// de pilotage, couleurs de fils personnalisées, boîtier d'interrupteurs.
-const String kVersionFormat = '3.2';
+const String kVersionFormat = '4.0';
 
 /// Compare deux versions « majeur.mineur » : <0, 0 ou >0.
 int comparerVersions(String a, String b) {

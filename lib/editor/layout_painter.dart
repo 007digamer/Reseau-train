@@ -16,6 +16,27 @@ class _DefPaths {
   final List<Path> rails = [];
   final List<Path> bords = [];
   final Path traverses = Path();
+
+  /// Tronçons entre coupures (axe et deux files), calculés une seule fois.
+  final Map<(int, double, double), _Troncon> troncons = {};
+}
+
+class _Troncon {
+  _Troncon(this.centre, this.gauche, this.droite);
+  final Path centre, gauche, droite;
+}
+
+_Troncon _troncon(TrackDef d, int pi, double t0, double t1) {
+  final m = cheminsDe(d).troncons;
+  final cle = (pi, t0, t1);
+  final deja = m[cle];
+  if (deja != null) return deja;
+  if (m.length > 64) m.clear(); // coupures déplacées souvent : cache borné
+  final poses = d.chemins[pi].geom.samplePoses(t0, t1);
+  return m[cle] = _Troncon(
+      _polyligne([for (final s in poses) s.offset]),
+      _polyligne(_decale(poses, kEcartement / 2)),
+      _polyligne(_decale(poses, -kEcartement / 2)));
 }
 
 final Expando<_DefPaths> _cache = Expando<_DefPaths>();
@@ -105,7 +126,10 @@ class LayoutPainter extends CustomPainter {
     final rails = List<RailInstance>.of(c.layout.rails)
       ..sort((a, b) => c.niveauDe(a.niveau).altitude.compareTo(c.niveauDe(b.niveau).altitude));
     final details = c.scale >= 0.6;
+    final marge = kLargeurBallast + 20 * px;
     for (final r in rails) {
+      // Rail entièrement hors de l'écran : rien à dessiner.
+      if (!vue.inflate(c.def(r.defId).rayonEnglobant + marge).contains(Offset(r.x, r.y))) continue;
       _rail(canvas, r, px, details);
     }
     if (!lectureSeule) _connecteursLibres(canvas, px);
@@ -180,7 +204,23 @@ class LayoutPainter extends CustomPainter {
   void _rail(Canvas canvas, RailInstance r, double px, bool details) {
     final d = c.def(r.defId);
     final dp = cheminsDe(d);
-    final dim = !c.estActif(r);
+    final inactif = !c.estActif(r);
+    // V4 : segments hors de la ligne mise en avant (simulation seulement).
+    final ligne = lectureSeule ? c.ligneIsolee : null;
+    var dedans = 0, total = 0;
+    if (ligne != null) {
+      for (var pi = 0; pi < d.chemins.length; pi++) {
+        for (var k = 0;; k++) {
+          final ks = cleSegment(r.id, pi, k);
+          if (!c.topo.segments.containsKey(ks)) break;
+          total++;
+          if (!c.segmentEstompe(ks)) dedans++;
+        }
+      }
+    }
+    final horsLigne = ligne != null && dedans == 0;
+    final mixte = ligne != null && dedans > 0 && dedans < total;
+    final dim = inactif || horsLigne;
     final actifs = cheminsActifs(r, d);
     final plaque = d.plaque;
     // Plaque tournante : seul le pont aligné est dessiné.
@@ -241,17 +281,18 @@ class LayoutPainter extends CustomPainter {
       if (!visible(pi)) continue;
       final ts = c.topo.coupuresParChemin[cleChemin(r.id, pi)];
       if (ts == null || ts.isEmpty) {
-        final col = c.couleurSection(c.topo.sectionParSegment[cleSegment(r.id, pi, 0)]);
-        trait.color = _avecAlpha(col, alphaBallast);
+        final ks = cleSegment(r.id, pi, 0);
+        final col = c.couleurSection(c.topo.sectionParSegment[ks]);
+        trait.color = _avecAlpha(col, ligne != null && c.segmentEstompe(ks) ? 0x28 : alphaBallast);
         canvas.drawPath(dp.centres[pi], trait);
       } else {
         final g = d.chemins[pi].geom;
         final bornes = <double>[0, ...ts, g.length];
         for (var k = 0; k < bornes.length - 1; k++) {
-          final col = c.couleurSection(c.topo.sectionParSegment[cleSegment(r.id, pi, k)]);
-          trait.color = _avecAlpha(col, alphaBallast);
-          final poses = g.samplePoses(bornes[k], bornes[k + 1]);
-          canvas.drawPath(_polyligne([for (final s in poses) s.offset]), trait);
+          final ks = cleSegment(r.id, pi, k);
+          final col = c.couleurSection(c.topo.sectionParSegment[ks]);
+          trait.color = _avecAlpha(col, ligne != null && c.segmentEstompe(ks) ? 0x28 : alphaBallast);
+          canvas.drawPath(_troncon(d, pi, bornes[k], bornes[k + 1]).centre, trait);
         }
       }
     }
@@ -280,10 +321,28 @@ class LayoutPainter extends CustomPainter {
     for (var pi = 0; pi < d.chemins.length; pi++) {
       if (!visible(pi)) continue;
       final actif = actifs.contains(pi);
+      final couleur = actif ? p.rail : p.railInactif;
       pRail
-        ..color = _dim(actif ? p.rail : p.railInactif, dim)
+        ..color = _dim(couleur, dim)
         ..strokeWidth = details ? math.max(1.4, 1.1 * px) : math.max(2.6, 1.4 * px);
-      canvas.drawPath(details ? dp.rails[pi] : dp.centres[pi], pRail);
+      if (!mixte) {
+        canvas.drawPath(details ? dp.rails[pi] : dp.centres[pi], pRail);
+        continue;
+      }
+      // Rail à cheval sur deux lignes : file par file, tronçon par tronçon.
+      final ts = c.topo.coupuresParChemin[cleChemin(r.id, pi)] ?? const <double>[];
+      final bornes = <double>[0, ...ts, d.chemins[pi].geom.length];
+      for (var k = 0; k < bornes.length - 1; k++) {
+        pRail.color = _dim(couleur, inactif || c.segmentEstompe(cleSegment(r.id, pi, k)));
+        final tr = _troncon(d, pi, bornes[k], bornes[k + 1]);
+        if (details) {
+          canvas
+            ..drawPath(tr.gauche, pRail)
+            ..drawPath(tr.droite, pRail);
+        } else {
+          canvas.drawPath(tr.centre, pRail);
+        }
+      }
     }
 
     if (c.afficherCourant && !dim) _courant(canvas, r, d, px, visible);
@@ -321,15 +380,15 @@ class LayoutPainter extends CustomPainter {
         final ks = cleSegment(r.id, pi, k);
         final gs = c.courant.gauche[ks], ds = c.courant.droite[ks];
         if (gs == null && ds == null) continue;
-        final poses = g.samplePoses(bornes[k], bornes[k + 1]);
-        void file(bool gauche, bool plus) {
+        if (lectureSeule && c.segmentEstompe(ks)) continue;
+        final tr = _troncon(d, pi, bornes[k], bornes[k + 1]);
+        void file(Path chemin, bool plus) {
           trait.color = plus ? _kPlus : _kMoins;
-          canvas.drawPath(
-              _polyligne(_decale(poses, gauche ? kEcartement / 2 : -kEcartement / 2)), trait);
+          canvas.drawPath(chemin, trait);
         }
 
-        if (gs != null) file(true, gs);
-        if (ds != null) file(false, ds);
+        if (gs != null) file(tr.gauche, gs);
+        if (ds != null) file(tr.droite, ds);
       }
     }
   }
@@ -364,7 +423,8 @@ class LayoutPainter extends CustomPainter {
       canvas.drawLine(a, b, Paint()
         ..strokeWidth = math.max(4.0, 4 * px)
         ..strokeCap = StrokeCap.round
-        ..color = cp.type == 'double' ? p.coupureDouble : p.coupureSimple);
+        ..color = _dim(cp.type == 'double' ? p.coupureDouble : p.coupureSimple,
+            lectureSeule && c.ligneIsolee != null && !_coupureDeLaLigne(cp)));
     }
     for (final al in c.layout.alimentations) {
       final pose = c.poseEmplacement(al.pos);
@@ -374,7 +434,8 @@ class LayoutPainter extends CustomPainter {
       if (c.marqueurSelectionne == al.id && !lectureSeule) {
         canvas.drawCircle(o, rayon + 4 * px, Paint()..color = p.selection);
       }
-      canvas.drawCircle(o, rayon, Paint()..color = p.alim);
+      final hors = lectureSeule && c.ligneIsolee != null && c.topo.sectionParAlim[al.id] != c.ligneIsolee;
+      canvas.drawCircle(o, rayon, Paint()..color = _dim(p.alim, hors));
       final z = Path()
         ..moveTo(o.dx + rayon * 0.15, o.dy - rayon * 0.7)
         ..lineTo(o.dx - rayon * 0.35, o.dy + rayon * 0.1)
@@ -383,8 +444,18 @@ class LayoutPainter extends CustomPainter {
         ..lineTo(o.dx + rayon * 0.35, o.dy - rayon * 0.1)
         ..lineTo(o.dx - rayon * 0.05, o.dy - rayon * 0.1)
         ..close();
-      canvas.drawPath(z, Paint()..color = p.alimSymbole);
+      canvas.drawPath(z, Paint()..color = _dim(p.alimSymbole, hors));
     }
+  }
+
+  /// La coupure borde-t-elle la ligne mise en avant ?
+  bool _coupureDeLaLigne(Coupure cp) {
+    final rails = {cp.pos.rail};
+    if (cp.pos.connecteur != null) {
+      final autre = c.topo.partenaire[cleConn(cp.pos.rail, cp.pos.connecteur!)];
+      if (autre != null) rails.add(autre.rail);
+    }
+    return c.section(c.ligneIsolee!)?.rails.any(rails.contains) ?? false;
   }
 
   void _etiquettesAlim(Canvas canvas) {
@@ -392,6 +463,7 @@ class LayoutPainter extends CustomPainter {
       final pose = c.poseEmplacement(al.pos);
       if (pose == null) continue;
       final sid = c.topo.sectionParAlim[al.id];
+      if (lectureSeule && c.ligneIsolee != null && sid != c.ligneIsolee) continue;
       final s = sid == null ? null : c.section(sid);
       final texte = '${al.id}${s != null ? ' → ${s.nom}' : ''}'
           '${al.sortie != null ? ' (sortie ${al.sortie})' : ''}';
