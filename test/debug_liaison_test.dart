@@ -115,6 +115,8 @@ void main() {
     await t.tap(find.byKey(const ValueKey('debug-fermer')));
     expect(ferme, isTrue);
     expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+    await t.runAsync(l.deconnecter); // arrête le minuteur de la liaison
   });
 
   testWidgets('Simulation : bouton de débogage ouvre la fenêtre', (t) async {
