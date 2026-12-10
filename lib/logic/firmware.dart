@@ -249,12 +249,16 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('  if (enCoursAig >= 0) {');
   w('    if (t - finImpulsion >= IMPULSION_MS) {');
   w('      bobine(enCoursAig, enCoursEtat, false);');
+  w('      envoyer(String("DBG BOBINE OFF ") + ID_AIG[enCoursAig] + " " + enCoursEtat);');
   w('      envoyer(String("ETAT AIG ") + ID_AIG[enCoursAig] + " " + enCoursEtat);');
   w('      enCoursAig = -1; finRepos = t;');
   w('    }');
   w('  } else if (tete != queue && t - finRepos >= REPOS_MS) {');
   w('    int a = fileAig[tete], e = fileEtat[tete]; tete = (tete + 1) % FILE_MAX;');
-  w('    if (bobine(a, e, true)) { enCoursAig = a; enCoursEtat = e; finImpulsion = t; }');
+  w('    if (bobine(a, e, true)) {');
+  w('      enCoursAig = a; enCoursEtat = e; finImpulsion = t;');
+  w('      envoyer(String("DBG BOBINE ON ") + ID_AIG[a] + " " + e + " pendant " + IMPULSION_MS + " ms");');
+  w('    }');
   w('    else envoyer(String("ERR:position non cablee ") + ID_AIG[a]);');
   w('  }');
   w('}');

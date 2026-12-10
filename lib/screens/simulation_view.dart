@@ -11,6 +11,7 @@ import '../theme/icones.dart';
 import '../theme/theme.dart';
 import '../view3d/vue3d.dart';
 import 'barre_lignes.dart';
+import 'debug_liaison.dart';
 import 'panneau_pilotage.dart';
 
 enum ModeSimulation { plan, vue3d, cablage, blocs }
@@ -36,6 +37,7 @@ class _SimulationViewState extends State<SimulationView> {
   late final SimSession _session = SimSession(widget.c);
   ModeSimulation _mode = ModeSimulation.plan;
   bool _panneau = false;
+  bool _debug = false; // fenêtre de débogage de la liaison
 
   @override
   void initState() {
@@ -143,7 +145,11 @@ class _SimulationViewState extends State<SimulationView> {
       return;
     }
     final nom = e < d.nomsEtats.length ? d.nomsEtats[e] : 'Position ${e + 1}';
-    _message('Aiguillage ${r.id} : $nom');
+    // Sans carte prête, seul l'écran change : aucune impulsion n'est envoyée.
+    _message(_session.liaison.prete
+        ? 'Aiguillage ${r.id} : $nom'
+        : 'Aiguillage ${r.id} : $nom — carte non connectée, rien n\'est envoyé au relais',
+        long: !_session.liaison.prete);
   }
 
   void _message(String texte, {bool long = false}) {
@@ -265,6 +271,10 @@ class _SimulationViewState extends State<SimulationView> {
           const SizedBox(height: 10),
           _flottant(p, const ValueKey('flottant-quitter'), Ic.reduire, 'Quitter le plein écran',
               () => widget.onPlein(false)),
+          const SizedBox(height: 10),
+          _flottant(p, const ValueKey('flottant-debug'), Ic.debug, 'Débogage : échanges avec la carte',
+              () => setState(() => _debug = !_debug),
+              actif: _debug),
         ]),
       ),
     ]);
@@ -290,6 +300,8 @@ class _SimulationViewState extends State<SimulationView> {
               const SizedBox(height: 8),
               _bouton(p, Ic.options, 'Pilotage des appareils', () => setState(() => _panneau = !_panneau),
                   actif: _panneau),
+              _bouton(p, Ic.debug, 'Débogage : échanges avec la carte', () => setState(() => _debug = !_debug),
+                  actif: _debug),
               ListenableBuilder(
                 listenable: _session,
                 builder: (context, _) => _session.actif
@@ -311,7 +323,18 @@ class _SimulationViewState extends State<SimulationView> {
         const SingleActivator(LogicalKeyboardKey.escape): () =>
             widget.plein ? widget.onPlein(false) : widget.onQuitter(),
       },
-      child: Focus(focusNode: _focus, child: widget.plein ? _pleinEcran(p) : _fenetre(p)),
+      child: Focus(
+          focusNode: _focus,
+          child: Stack(children: [
+            Positioned.fill(child: widget.plein ? _pleinEcran(p) : _fenetre(p)),
+            if (_debug)
+              Positioned(
+                left: widget.plein ? 0 : 54,
+                right: 0,
+                bottom: 0,
+                child: DebugLiaison(liaison: _session.liaison, onFermer: () => setState(() => _debug = false)),
+              ),
+          ])),
     );
   }
 }

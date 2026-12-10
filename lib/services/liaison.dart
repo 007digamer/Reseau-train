@@ -13,6 +13,7 @@ import '../logic/protocole.dart';
 import 'nfc.dart';
 import 'serie.dart';
 import 'storage.dart';
+import 'trace.dart';
 
 enum ModeLiaison { usb, wifi }
 
@@ -77,6 +78,9 @@ class Liaison extends ChangeNotifier {
   List<PortSerie> ports = const [];
   final List<String> journal = [];
 
+  /// Tout ce qui est envoyé ou reçu, pour la fenêtre de débogage.
+  final Trace trace = Trace();
+
   TransportSerie? _transport;
   TransportSerie? _listeur;
   StreamSubscription<String>? _abo;
@@ -138,6 +142,8 @@ class Liaison extends ChangeNotifier {
   Future<void> connecter() async {
     await _fermer();
     final g = ++_generation;
+    trace.ajouter(SensTrace.info,
+        'Connexion ${mode == ModeLiaison.wifi ? 'Wi-Fi $hote:$port' : 'USB ${portUsb ?? '(premier port)'} à $baud bauds'}');
     etat = EtatLiaison.connexion;
     message = 'Connexion…';
     notifyListeners();
@@ -161,6 +167,7 @@ class Liaison extends ChangeNotifier {
       await t.ouvrir(cible, mode == ModeLiaison.wifi ? port : baud);
       if (g != _generation) return;
       message = '${cible.nom} ouvert — attente de la carte…';
+      trace.ajouter(SensTrace.info, '${cible.nom} ouvert — attente de « PRET » (un Arduino USB redémarre à l\'ouverture)');
       _silence = 0;
       _battement = Timer.periodic(periode, (_) => _battre());
       notifyListeners();
@@ -180,6 +187,7 @@ class Liaison extends ChangeNotifier {
       etat = EtatLiaison.connexion;
       message = '$raison (port gardé ouvert)';
       _noter('$raison — port gardé ouvert');
+      trace.ajouter(SensTrace.alerte, '$raison — port gardé ouvert');
       notifyListeners();
     }
     if (muette && _silence % 3 == 0) _verifierPresence();
@@ -209,6 +217,7 @@ class Liaison extends ChangeNotifier {
   void _surTexte(String morceau) {
     for (final ligne in _decoupeur.ajouter(morceau)) {
       _silence = 0;
+      trace.ajouter(ligne.trim().startsWith('ERR') ? SensTrace.alerte : SensTrace.rx, ligne.trimRight());
       final m = lireMessage(ligne);
       if (m.type != TypeMessage.ok && m.type != TypeMessage.uid) _noter(ligne.trim());
       // « PRET » reçu alors que la carte tournait déjà : elle a redémarré seule.
@@ -218,6 +227,7 @@ class Liaison extends ChangeNotifier {
         redemarrages++;
         lecteurNfc = null;
         _noter('La carte a redémarré seule ($redemarrages)');
+        trace.ajouter(SensTrace.alerte, 'La carte a redémarré seule ($redemarrages) : « PRET » reçu en cours de liaison');
         if (prete) {
           etat = EtatLiaison.connexion; // les écouteurs rétabliront les états
           notifyListeners();
@@ -236,6 +246,7 @@ class Liaison extends ChangeNotifier {
         muette = false;
         etat = EtatLiaison.prete;
         message = mode == ModeLiaison.wifi ? 'Connecté en Wi-Fi' : 'Connecté en USB';
+        trace.ajouter(SensTrace.info, 'Liaison prête : les commandes partent maintenant');
         if (redemarrages > 0) message += ' — la carte a redémarré seule $redemarrages fois (alimentation ?)';
         _ecrire('STOP');
         change = true;
@@ -250,18 +261,43 @@ class Liaison extends ChangeNotifier {
 
   void _ecrire(String ligne) {
     final t = _transport;
-    if (t == null) return;
-    t.ecrire('$ligne\n').catchError((Object e) => _perdre('Écriture impossible : $e'));
+    if (t == null) {
+      trace.ajouter(SensTrace.alerte, 'NON ÉCRIT (aucun port ouvert) : $ligne');
+      return;
+    }
+    trace.ajouter(SensTrace.tx, ligne);
+    t.ecrire('$ligne\n').catchError((Object e) {
+      trace.ajouter(SensTrace.alerte, 'Écriture impossible : $e');
+      _perdre('Écriture impossible : $e');
+    });
   }
 
   /// Envoie une commande ; retourne faux si la carte n'est pas prête.
   bool envoyer(String commande) {
-    if (!prete) return false;
+    if (!prete) {
+      trace.ajouter(SensTrace.alerte,
+          'NON ENVOYÉ (liaison ${etat == EtatLiaison.coupee ? 'coupée' : 'pas prête'}${muette ? ', carte muette' : ''}) : $commande');
+      return false;
+    }
     _ecrire(commande);
     return true;
   }
 
+  /// Débogage : envoie une ligne telle quelle dès qu'un port est ouvert, même
+  /// si la carte n'a pas encore dit « PRET ». Retourne faux si rien n'est ouvert.
+  bool envoyerBrut(String ligne) {
+    final l = ligne.trim();
+    if (l.isEmpty) return false;
+    if (_transport == null) {
+      trace.ajouter(SensTrace.alerte, 'NON ENVOYÉ (aucun port ouvert) : $l');
+      return false;
+    }
+    _ecrire(l);
+    return true;
+  }
+
   void _perdre(String raison) {
+    trace.ajouter(SensTrace.alerte, 'Liaison perdue : $raison');
     _fermer().then((_) {
       message = raison;
       notifyListeners();
@@ -294,6 +330,7 @@ class Liaison extends ChangeNotifier {
       } catch (_) {}
     }
     await _fermer();
+    trace.ajouter(SensTrace.info, 'Déconnecté');
     message = 'Non connecté';
     notifyListeners();
   }
