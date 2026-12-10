@@ -222,7 +222,7 @@ void main() {
     // V4.0.1 : sans câblage, l'appui long est refusé avec un message.
     c.appliquer(() => c.layout.cablage.fils.removeWhere((w) => w.a.element == 'RL' || w.b.element == 'RL'));
     await t.longPressAt(p);
-    await t.pump();
+    await t.pumpAndSettle(); // le message précédent sort, le nouveau entre
     expect(c.rail('R1')!.etat, 0);
     expect(find.textContaining('non câblé'), findsWidgets);
     await t.pumpAndSettle(const Duration(seconds: 4));

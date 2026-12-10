@@ -10,7 +10,7 @@ import 'package:reseaux/model/layout.dart';
 import 'package:reseaux/screens/debug_liaison.dart';
 import 'package:reseaux/screens/simulation_view.dart';
 import 'package:reseaux/services/liaison.dart';
-import 'package:reseaux/services/serie.dart';
+import 'package:reseaux/services/nfc.dart';
 import 'package:reseaux/services/trace.dart';
 import 'package:reseaux/theme/theme.dart';
 
