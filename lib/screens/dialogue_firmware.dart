@@ -13,12 +13,16 @@ Future<void> dialogueFirmware(BuildContext context, EditorController c, {bool nf
       if (k.def?.estCarte ?? false) k
   ];
   var carte = cartes.isEmpty ? null : cartes.first.id;
-  var avecNfc = nfc;
+  if (nfc && !c.layout.avecNfc) c.noter(() => c.layout.avecNfc = true);
+  var avecNfc = c.layout.avecNfc; // V4.6 : mémorisé, pour ne pas perdre le lecteur
   var cible = c.layout.carteCible; // null = carte du câblage
   return showDialog<void>(
     context: context,
     builder: (ctx) => StatefulBuilder(builder: (ctx, maj) {
-      final r = genererFirmware(c.layout, c.def, c.topo, carte: carte, cible: cible, nfc: avecNfc);
+      final type = cible ?? (carte == null ? 'arduino_mega' : c.layout.cablage.composant(carte!)?.type);
+      final pontPossible = type == 'arduino_uno' || type == 'arduino_mega';
+      final r = genererFirmware(c.layout, c.def, c.topo,
+          carte: carte, cible: cible, nfc: avecNfc, pont: pontPossible && c.layout.pontEsp32);
       final p = Pal.of(ctx);
       return AlertDialog(
         title: const Text('Croquis de pilotage'),
@@ -47,9 +51,24 @@ Future<void> dialogueFirmware(BuildContext context, EditorController c, {bool nf
                 },
               ),
               Row(mainAxisSize: MainAxisSize.min, children: [
-                Checkbox(value: avecNfc, onChanged: (v) => maj(() => avecNfc = v ?? false)),
+                Checkbox(
+                    value: avecNfc,
+                    onChanged: (v) {
+                      c.noter(() => c.layout.avecNfc = v ?? false);
+                      maj(() => avecNfc = v ?? false);
+                    }),
                 const Text('Avec lecteur NFC PN532'),
               ]),
+              if (pontPossible)
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Checkbox(
+                      key: const ValueKey('pont-esp32'),
+                      value: c.layout.pontEsp32,
+                      onChanged: (v) => maj(() => c.noter(() => c.layout.pontEsp32 = v ?? false))),
+                  const Text('Wi-Fi par pont ESP32'),
+                  if (c.layout.pontEsp32)
+                    TextButton(onPressed: () => _croquisPont(ctx), child: const Text('Croquis ESP32…')),
+                ]),
             ]),
             if (!r.adapte)
               Container(
@@ -95,5 +114,26 @@ Future<void> dialogueFirmware(BuildContext context, EditorController c, {bool nf
         ],
       );
     }),
+  );
+}
+
+Future<void> _croquisPont(BuildContext context) {
+  final code = croquisPontEsp32();
+  return showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Croquis du pont ESP32'),
+      content: SizedBox(
+        width: 720,
+        height: 440,
+        child: SingleChildScrollView(
+            child: SelectableText(code, style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5))),
+      ),
+      actions: [
+        TextButton(onPressed: () => Clipboard.setData(ClipboardData(text: code)), child: const Text('Copier')),
+        TextButton(onPressed: () => Storage.exporter('reseaux_pont_esp32.ino', code), child: const Text('Enregistrer…')),
+        FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Fermer')),
+      ],
+    ),
   );
 }

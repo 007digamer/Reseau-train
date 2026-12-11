@@ -9,6 +9,7 @@ import '../logic/alertes.dart';
 import '../model/catalogue.dart';
 import '../model/layout.dart';
 import '../services/plein_ecran.dart';
+import '../services/reglages.dart';
 import '../services/storage.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
@@ -186,6 +187,8 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
         await _ouvrirEditeurCatalogue();
       case 'theme':
         await basculerModeTheme();
+      case 'debug':
+        debugVisible.value = !debugVisible.value;
     }
   }
 
@@ -343,6 +346,7 @@ class _BarreHaut extends StatelessWidget {
               const PopupMenuItem(value: 'pieces', child: Text('Liste des pièces')),
               const PopupMenuDivider(),
               const PopupMenuItem(value: 'catalogue', child: Text('Éditeur du catalogue…')),
+              const PopupMenuItem(value: 'debug', child: Text('Fenêtre de débogage')),
               PopupMenuItem(value: 'theme', child: Text(libelleModeTheme(mode))),
             ],
           ),

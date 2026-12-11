@@ -36,6 +36,7 @@ import '../theme/theme.dart';
 import '../widgets/num_field.dart';
 import 'assistant_perso.dart';
 import 'autocablage_ui.dart';
+import 'montage_ui.dart';
 
 part 'cablage_painter.dart';
 
@@ -932,6 +933,16 @@ class _CablageViewState extends State<CablageView> {
                     icon: IconeFine(Ic.baguette, taille: 20, couleur: p.accent),
                     label: const Text('Auto'),
                   ),
+                ),
+                PopupMenuButton<int>(
+                  key: const ValueKey('cablage-montage'),
+                  tooltip: 'Montage et matériel',
+                  icon: const IconeFine(Ic.livre, taille: 20),
+                  onSelected: (v) => v == 0 ? dialogueMontage(context, c) : dialogueListeMateriel(context, c),
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 0, child: Text('Assistant de montage')),
+                    PopupMenuItem(value: 1, child: Text('Liste de matériel')),
+                  ],
                 ),
                 _outil(p, Ic.annuler, 'Annuler', c.peutAnnuler ? c.annuler : () {},
                     couleur: c.peutAnnuler ? null : p.texteFaible),

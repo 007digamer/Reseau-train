@@ -150,6 +150,9 @@ void main() {
       expect(code, contains('Adafruit_PN532'));
       ecrire('${nom}_lecteur_nfc', code);
     }
+    final pont = croquisPontEsp32();
+    expect(pont, contains(r"'\n'"));
+    ecrire('esp32_pont', pont);
   });
 
   test('V3.1 : les voies de relais d\'aiguillage ne sont jamais commandables à la main', () {

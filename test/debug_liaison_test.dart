@@ -7,10 +7,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reseaux/editor/editor_controller.dart';
 import 'package:reseaux/model/catalogue.dart';
 import 'package:reseaux/model/layout.dart';
+import 'package:reseaux/screens/debug_flottant.dart';
 import 'package:reseaux/screens/debug_liaison.dart';
 import 'package:reseaux/screens/simulation_view.dart';
 import 'package:reseaux/services/liaison.dart';
 import 'package:reseaux/services/nfc.dart';
+import 'package:reseaux/services/reglages.dart';
 import 'package:reseaux/services/trace.dart';
 import 'package:reseaux/theme/theme.dart';
 
@@ -128,15 +130,27 @@ void main() {
     addTearDown(t.view.reset);
     await t.pumpWidget(MaterialApp(
         theme: construireTheme(Brightness.light),
+        builder: coucheDebug,
         home: Scaffold(body: SimulationView(c: c, plein: true, onPlein: (_) {}, onQuitter: () {}))));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('debug-liaison')), findsNothing);
     await t.tap(find.byKey(const ValueKey('flottant-debug')));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('debug-liaison')), findsOneWidget);
+    // Elle reste là quand on change d'écran, se réduit et se rouvre.
+    Navigator.of(t.element(find.byType(SimulationView)))
+        .push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('ailleurs'))));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('debug-liaison')), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('debug-reduire')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('debug-liaison')), findsNothing);
+    await t.tap(find.byKey(const ValueKey('debug-agrandir')));
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('debug-fermer')));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('debug-liaison')), findsNothing);
     expect(t.takeException(), isNull);
+    debugVisible.value = false;
   });
 }

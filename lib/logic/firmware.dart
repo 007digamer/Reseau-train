@@ -66,7 +66,7 @@ Map<String, Sortie> lumieresLibres(Materiel m) {
 }
 
 CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
-    {String? carte, String? cible, bool nfc = false, String ssid = 'Reseaux', String motDePasse = 'trains1234'}) {
+    {String? carte, String? cible, bool nfc = false, bool pont = false, String ssid = 'Reseaux', String motDePasse = 'trains1234'}) {
   ComposantInstance? k = carte == null ? null : l.cablage.composant(carte);
   for (final c in l.cablage.composants) {
     if (k == null && (c.def?.estCarte ?? false)) k = c;
@@ -86,6 +86,11 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   final aigs = m.aiguillages.keys.toList();
   final secs = m.sections.keys.toList();
   final plaques = m.plaques.keys.toList();
+  final detecteurs = m.detecteurs.keys.toList();
+  final feux = m.feux.keys.toList();
+  final reg = m.registres;
+  // Pont ESP32 : un Mega le relie à Serial1 ; un Uno n'a que Serial (0 / 1).
+  final pontSerie1 = pont && type == 'arduino_mega';
 
   // Contrôles de broches.
   final utilisees = <int, String>{};
@@ -135,16 +140,36 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
       warn.add('Bouton ${e.key} sur GPIO${e.value.numero} : pas de résistance interne, en ajouter une (10 kΩ vers 3,3 V).');
     }
   }
+  for (final e in m.detecteurs.entries) {
+    utilise(e.value, 'détecteur ${e.key}', sortie: false);
+  }
+  for (final e in m.feux.entries) {
+    for (final s in e.value) {
+      utilise(s?.pin, 'feu ${e.key}');
+    }
+  }
+  if (reg != null && feux.isNotEmpty) {
+    for (final p in [reg.data, reg.clk, reg.latch]) {
+      utilise(p, 'extension 74HC595');
+    }
+  }
+  if (pontSerie1) {
+    for (final n in [18, 19]) {
+      if (utilisees.containsKey(n)) incompat.add('Broche $n (${utilisees[n]}) prise par le pont ESP32 (Serial1 du Mega).');
+    }
+  }
   // Liaison Wi-Fi demandée sur une carte qui n'en a pas.
   final itf = l.interfaces.where((i) => i.id == k?.params['interface']);
-  if (itf.isNotEmpty && itf.first.liaison == 'wifi' && !esp) {
+  if (itf.isNotEmpty && itf.first.liaison == 'wifi' && !esp && !pont) {
     incompat.add('La liaison Wi-Fi de « ${itf.first.nom} » n\'est gérée que par l\'ESP32 : ${nomCarte(type)} n\'a pas de Wi-Fi (liaison USB uniquement).');
   }
   if (nfc && type == 'autre') incompat.add('Lecteur NFC : les broches I2C d\'une carte « autre » sont inconnues.');
   final bn = brochesNfc(type);
   if (nfc) {
     for (final p in [bn.sda, bn.scl, bn.irq, bn.reset]) {
-      if (utilisees.containsKey(p)) warn.add('Broche $p partagée entre le lecteur NFC et ${utilisees[p]}.');
+      if (utilisees.containsKey(p)) {
+        incompat.add('Broche $p partagée entre le lecteur NFC et ${utilisees[p]} : le lecteur ne répondra pas. Déplacer ce fil.');
+      }
     }
   }
 
@@ -190,6 +215,7 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('');
   w('void envoyer(const String& s) {');
   w('  Serial.println(s);');
+  if (pontSerie1) w('  Serial1.println(s);');
   if (esp) w('  if (client && client.connected()) client.println(s);');
   w('}');
 
@@ -205,6 +231,8 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   table('PLQ', plaques);
   table('LUM', lumieres.keys.toList());
   table('REL', relais.keys.toList());
+  table('DET', detecteurs);
+  table('FEU', feux);
   w('int chercher(const char* const* ids, int n, const char* id) {');
   w('  for (int i = 0; i < n; i++) if (strcmp(ids[i], id) == 0) return i;');
   w('  return -1;');
@@ -421,13 +449,63 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('  }');
   w('}');
 
-  // Détecteurs : non utilisés par le pilotage direct.
+  // Détecteurs (actifs à l'état bas). Le relâchement est confirmé 300 ms plus
+  // tard pour ignorer les contacts intermittents des roues.
+  final nd = detecteurs.isEmpty ? 1 : detecteurs.length;
+  w('');
+  w('// --- Détecteurs ---');
+  w('const int BROCHE_DET[$nd] = {${detecteurs.isEmpty ? '-1' : detecteurs.map((d) => nomBrocheArduino(m.detecteurs[d]!)).join(', ')}};');
+  w('bool detActif[$nd];');
+  w('unsigned long detDepuis[$nd];');
+  w('void etatDetecteur(int i) { envoyer(String("ETAT DET ") + ID_DET[i] + " " + (detActif[i] ? 1 : 0)); }');
+  w('void gererDetecteurs() {');
+  w('  for (int i = 0; i < NB_DET; i++) {');
+  w('    bool bas = digitalRead(BROCHE_DET[i]) == LOW;');
+  w('    if (bas) detDepuis[i] = millis();');
+  w('    if (bas && !detActif[i]) { detActif[i] = true; etatDetecteur(i); }');
+  w('    else if (!bas && detActif[i] && millis() - detDepuis[i] >= 300) { detActif[i] = false; etatDetecteur(i); }');
+  w('  }');
+  w('}');
+
+  // Feux : rouge au démarrage.
+  final nr = reg == null || feux.isEmpty ? 0 : reg.composants.length;
+  w('');
+  w('// --- Feux de signalisation ---');
+  if (nr > 0) {
+    w('byte registres[$nr];');
+    w('void ecrireRegistres() {');
+    w('  digitalWrite(${nomBrocheArduino(reg!.latch)}, LOW);');
+    w('  for (int i = ${nr - 1}; i >= 0; i--) shiftOut(${nomBrocheArduino(reg.data)}, ${nomBrocheArduino(reg.clk)}, MSBFIRST, registres[i]);');
+    w('  digitalWrite(${nomBrocheArduino(reg.latch)}, HIGH);');
+    w('}');
+  }
+  w('void feu(int i, char couleur) {');
+  for (var i = 0; i < feux.length; i++) {
+    w('  if (i == $i) {');
+    final sorties = m.feux[feux[i]]!;
+    for (var j = 0; j < 3; j++) {
+      final s = sorties[j];
+      if (s == null) continue;
+      final test = "couleur == '${'ROV'[j]}'";
+      if (s.pin != null) {
+        w('    digitalWrite(${nomBrocheArduino(s.pin!)}, $test ? HIGH : LOW);');
+      } else if (nr > 0) {
+        w('    bitWrite(registres[${s.registre}], ${s.bit}, $test);');
+      }
+    }
+    w('  }');
+  }
+  if (nr > 0) w('  ecrireRegistres();');
+  w('}');
+  w('void etats() {');
+  w('  for (int i = 0; i < NB_DET; i++) etatDetecteur(i);');
+  w('}');
   if (nfc) {
     w('');
     w('// --- Lecteur NFC PN532 (I2C) ---');
     w('Adafruit_PN532 lecteur(${bn.irq}, ${bn.reset});');
     w('bool lecteurPresent = false, tagPresent = false;');
-    w('unsigned long dernierScan = 0, dernierEssai = 0;');
+    w('unsigned long dernierScan = 0, dernierEssai = 0, dernierControle = 0;');
     w('int absences = 0;');
     w('void etatLecteur() {');
     w('  if (lecteurPresent) envoyer("OK:PN532");');
@@ -435,9 +513,13 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     w('}');
     w('bool demarrerLecteur() {');
     w(esp ? '  Wire.begin(${bn.sda}, ${bn.scl});' : '  Wire.begin();');
+    w('#if defined(WIRE_HAS_TIMEOUT)');
+    w('  Wire.setWireTimeout(25000, true);   // un parasite ne bloque plus la carte');
+    w('#endif');
     w('  lecteur.begin();');
     w('  if (lecteur.getFirmwareVersion() == 0) return false;');
     w('  lecteur.SAMConfig();');
+    w('  lecteur.setPassiveActivationRetries(2);  // réponse rapide sans tag');
     w('  return true;');
     w('}');
     w('void gererNfc() {');
@@ -448,10 +530,17 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     w('    if (demarrerLecteur()) { lecteurPresent = true; etatLecteur(); }');
     w('    return;');
     w('  }');
-    w('  if (millis() - dernierScan < 20) return;');
+    w('  if (millis() - dernierScan < 100) return;');
     w('  dernierScan = millis();');
+    w('  // Contrôle régulier : après un parasite ou une chute de tension, le lecteur');
+    w('  // perd sa configuration ; il est relancé au lieu de rester muet.');
+    w('  if (!tagPresent && millis() - dernierControle >= 3000) {');
+    w('    dernierControle = millis();');
+    w('    if (lecteur.getFirmwareVersion() == 0) { lecteurPresent = false; dernierEssai = millis() - 4000; etatLecteur(); return; }');
+    w('    lecteur.SAMConfig();');
+    w('  }');
     w('  uint8_t uid[7]; uint8_t len = 0;');
-    w('  bool lu = lecteur.readPassiveTargetID(PN532_MIFARE_ISO14443A, uid, &len, 500);');
+    w('  bool lu = lecteur.readPassiveTargetID(PN532_MIFARE_ISO14443A, uid, &len, 120);');
     w('  if (lu && len <= 7) {');
     w('    String s = "UID:";');
     w('    for (uint8_t i = 0; i < len; i++) { if (uid[i] < 0x10) s += \'0\'; s += String(uid[i], HEX); }');
@@ -476,7 +565,8 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('  char* b = strtok(NULL, " ");');
   w('  char* c = strtok(NULL, " ");');
   w('  if (!strcmp(cmd, "PING")) { envoyer("OK"); return; }');
-  w('  if (!strcmp(cmd, "STOP")) { toutArreter(); ${nfc ? 'etatLecteur(); ' : ''}envoyer("OK"); return; }');
+  w('  if (!strcmp(cmd, "STOP")) { toutArreter(); ${nfc ? 'etatLecteur(); ' : ''}etats(); envoyer("OK"); return; }');
+  w('  if (!strcmp(cmd, "ETATS")) { etats(); envoyer("OK"); return; }');
   w('  if (!a || !b) { envoyer("ERR:commande incomplete"); return; }');
   w('  int i = -1;');
   w('  if (!strcmp(cmd, "AIG") && (i = chercher(ID_AIG, NB_AIG, a)) >= 0) {');
@@ -485,6 +575,8 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('    section(i, atoi(b), c[0] != \'R\');');
   w('    tractionActive = false;');
   w('    for (int s = 0; s < NB_SEC; s++) if (pctSection[s] > 0) tractionActive = true;');
+  w('  } else if (!strcmp(cmd, "FEU") && (i = chercher(ID_FEU, NB_FEU, a)) >= 0) {');
+  w('    feu(i, b[0]);');
   w('  } else if (!strcmp(cmd, "PLQ") && (i = chercher(ID_PLQ, NB_PLQ, a)) >= 0) {');
   w('    tournerPlaque(i, atoi(b));');
   w('  } else if (!strcmp(cmd, "LUM") && (i = chercher(ID_LUM, NB_LUM, a)) >= 0) {');
@@ -506,11 +598,13 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('}');
   w('Tampon tamponUsb = {{0}, 0};');
   if (esp) w('Tampon tamponWifi = {{0}, 0};');
+  if (pontSerie1) w('Tampon tamponPont = {{0}, 0};');
 
   // setup.
   w('');
   w('void setup() {');
   w('  Serial.begin(115200);');
+  if (pontSerie1) w('  Serial1.begin(115200);   // pont ESP32 : TX1 = 18, RX1 = 19');
   final init = <String>{};
   void sortie(PinCarte? p, String niveau) {
     if (p == null) return;
@@ -549,7 +643,19 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     sortie(p.in2, 'LOW');
     sortie(p.en, 'LOW');
   }
+  for (final e in m.feux.values) {
+    for (final s in e) {
+      sortie(s?.pin, 'LOW');
+    }
+  }
+  if (nr > 0) {
+    sortie(reg!.data, 'LOW');
+    sortie(reg.clk, 'LOW');
+    sortie(reg.latch, 'LOW');
+  }
   init.forEach(w);
+  w('  for (int i = 0; i < NB_DET; i++) pinMode(BROCHE_DET[i], INPUT_PULLUP);');
+  w('  for (int i = 0; i < NB_FEU; i++) feu(i, \'R\');');
   w('  for (int i = 0; i < NB_BTN; i++) pinMode(BROCHE_BTN[i], INPUT_PULLUP);');
   if (esp) {
     w('  WiFi.softAP(WIFI_NOM, WIFI_CLE);   // adresse de la carte : 192.168.4.1');
@@ -566,6 +672,7 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('');
   w('void loop() {');
   w('  lire(Serial, tamponUsb);');
+  if (pontSerie1) w('  lire(Serial1, tamponPont);');
   if (esp) {
     w('  WiFiClient nouveau = serveur.accept();');
     w('  if (nouveau) { client.stop(); client = nouveau; tamponWifi.n = 0; client.println("PRET Reseaux 3"); }');
@@ -578,6 +685,7 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('  gererAiguillages();');
   w('  gererPlaques();');
   w('  gererBoutons();');
+  w('  gererDetecteurs();');
   if (nfc) w('  gererNfc();');
   w('}');
 
@@ -597,6 +705,54 @@ String croquisLecteurNfc(String typeCarte) {
   return genererFirmware(l, inconnu, calculerTopologie(l, inconnu), nfc: true).code;
 }
 
+
+/// V4.6 : croquis de l'ESP32 utilisé comme simple pont Wi-Fi <-> série. Les
+/// composants restent sur l'Arduino ; l'ESP32 ne fait que relayer les lignes.
+String croquisPontEsp32({String ssid = 'Reseaux', String motDePasse = 'trains1234'}) => '''
+// Généré par Réseaux — pont Wi-Fi ESP32 <-> Arduino (port série).
+// ESP32 GPIO17 (TX2) -> Arduino RX   (Uno : D0 ; Mega : 19 / RX1)
+// Arduino TX (Uno : D1 ; Mega : 18 / TX1) -> pont diviseur -> ESP32 GPIO16 (RX2)
+//   diviseur obligatoire (5 V -> 3,3 V) : TX --[1 kOhm]--+--[2 kOhm]-- GND, RX2 au point +
+// GND ESP32 <-> GND Arduino. Uno : débrancher D0 / D1 pour téléverser son croquis.
+#include <Arduino.h>
+#include <WiFi.h>
+
+const char* WIFI_NOM = ${_chaine(ssid)};
+const char* WIFI_CLE = ${_chaine(motDePasse)};
+WiFiServer serveur($kPortWifi);
+WiFiClient client;
+String versArduino, versAppli;
+
+void setup() {
+  Serial2.begin(115200, SERIAL_8N1, 16, 17);
+  WiFi.softAP(WIFI_NOM, WIFI_CLE);   // adresse : 192.168.4.1
+  serveur.begin();
+}
+
+void loop() {
+  WiFiClient nouveau = serveur.accept();
+  if (nouveau) {
+    client.stop();
+    client = nouveau;
+    client.setNoDelay(true);
+    versArduino = "";
+  }
+  static bool connecte = false;
+  bool maintenant = client && client.connected();
+  if (connecte && !maintenant) Serial2.println("STOP");   // tablette perdue
+  connecte = maintenant;
+  while (maintenant && client.available()) {
+    char c = client.read();
+    if (c == '\\n') { Serial2.println(versArduino); versArduino = ""; }
+    else if (c != '\\r' && versArduino.length() < 80) versArduino += c;
+  }
+  while (Serial2.available()) {
+    char c = Serial2.read();
+    if (c == '\\n') { if (maintenant) client.println(versAppli); versAppli = ""; }
+    else if (c != '\\r' && versAppli.length() < 120) versAppli += c;
+  }
+}
+''';
 
 /// Cartes proposées pour le croquis de pilotage.
 const Map<String, String> kCartesCibles = {

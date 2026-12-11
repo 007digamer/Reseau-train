@@ -2,6 +2,7 @@
 // Format V3.0 : version_format "3.0" (V2 : "2.0", V1.2 : "1.2") ; migration des fichiers V1 dans
 // migration.dart (appelée par Layout.fromJson).
 import '../version.dart';
+import 'automatismes.dart';
 import 'cablage.dart';
 import 'geometry.dart';
 import 'migration.dart';
@@ -281,6 +282,12 @@ class Layout {
   /// esp32, autre) ; null = celle du câblage.
   String? carteCible;
 
+  /// V4.6 : lecteur NFC inclus dans le croquis, liaison par pont ESP32.
+  bool avecNfc;
+  bool pontEsp32;
+
+  final Automatismes automatismes;
+
   /// V2.
   Cablage cablage;
   final List<Programme> programmes;
@@ -305,11 +312,15 @@ class Layout {
     this.tensionMaxV = 16,
     this.tensionRailMaxV = 12,
     this.carteCible,
+    this.avecNfc = false,
+    this.pontEsp32 = false,
+    Automatismes? automatismes,
     Cablage? cablage,
     List<Programme>? programmes,
     List<TrainSimple>? trains,
     List<TagNfc>? tags,
-  })  : cablage = cablage ?? Cablage(),
+  })  : automatismes = automatismes ?? Automatismes(),
+        cablage = cablage ?? Cablage(),
         programmes = programmes ?? [],
         trains = trains ?? [],
         tags = tags ?? [],
@@ -358,12 +369,15 @@ class Layout {
           'tension_alimentation_V': {'min': tensionMinV, 'max': tensionMaxV},
           'tension_rail_max_V': tensionRailMaxV,
           if (carteCible != null) 'carte_cible': carteCible,
+          if (avecNfc) 'lecteur_nfc': true,
+          if (pontEsp32) 'pont_esp32': true,
           'puissance': 'à définir (1 canal pont en H par section)',
         },
         'capteurs': <dynamic>[],
         'definitions': definitionsSecours,
         'compteurs': compteurs,
         'cablage': cablage.toJson(),
+        'automatismes': automatismes.toJson(),
         'programmes': programmes.map((e) => e.toJson()).toList(),
         'trains': trains.map((e) => e.toJson()).toList(),
         'tags_nfc': tags.map((e) => e.toJson()).toList(),
@@ -403,6 +417,9 @@ class Layout {
       tensionMaxV: _d(elec['max'], 16),
       tensionRailMaxV: _d(_m(j['electrique'])['tension_rail_max_V'], 12),
       carteCible: _m(j['electrique'])['carte_cible'] is String ? _m(j['electrique'])['carte_cible'] as String : null,
+      avecNfc: _m(j['electrique'])['lecteur_nfc'] == true,
+      pontEsp32: _m(j['electrique'])['pont_esp32'] == true,
+      automatismes: Automatismes.fromJson(j['automatismes']),
       cablage: Cablage.fromJson(j['cablage']),
       programmes: _l(j['programmes']).map((e) => Programme.fromJson(_m(e))).toList(),
       trains: lireTrains(j['trains']),

@@ -6,12 +6,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../editor/editor_controller.dart';
+import '../model/automatismes.dart';
 import '../model/programme.dart';
 import '../model/trains.dart';
 import '../services/liaison.dart';
 import '../view3d/projection.dart';
 import 'protocole.dart';
 import 'reseau_electrique.dart';
+import 'signalisation.dart';
 import 'sim_engine.dart';
 import 'trains_estimation.dart';
 
@@ -20,6 +22,15 @@ class SimSession extends ChangeNotifier {
     this.liaison.addListener(_surLiaison);
     _abo = this.liaison.messages.listen(_surMessage);
     _etaitPrete = this.liaison.prete;
+    c.addListener(_majAutomatismes);
+    // Sans notification : la session est créée pendant la construction de l'écran.
+    _majAutomatismes(notifier: false);
+    // Carte déjà connectée : redemander l'état des détecteurs et des feux.
+    if (_etaitPrete) {
+      final m = materielDe(c);
+      if (m.detecteurs.isNotEmpty) this.liaison.envoyer('ETATS');
+      _renvoyerFeux();
+    }
   }
 
   final EditorController c;
@@ -133,8 +144,144 @@ class SimSession extends ChangeNotifier {
     if (pct != null) s.pct = pct.clamp(0, 100).toDouble();
     if (avant != null) s.avant = avant;
     _vuSec[id] = '${s.pct.round()}/${s.avant}';
-    liaison.envoyer(cmdSection(id, s.pct.round(), s.avant));
+    _majRetenues(sauf: id);
+    _envoyerSection(id);
     notifyListeners();
+  }
+
+  // ------------------------------------------------------------ anti-collision
+  final Set<String> _retenues = {};
+
+  /// Section coupée parce que le canton suivant est occupé.
+  bool retenue(String id) => _retenues.contains(id);
+
+  bool _doitRetenir(String id) {
+    final a = c.layout.automatismes;
+    if (!a.antiCollision) return false;
+    final s = cantonSuivant(a, id, etatRail, avant: section(id).avant);
+    return s != null && c.occupation.occupe(a, s);
+  }
+
+  void _envoyerSection(String id) {
+    if (_doitRetenir(id)) {
+      _retenues.add(id);
+    } else {
+      _retenues.remove(id);
+    }
+    final s = section(id);
+    liaison.envoyer(cmdSection(id, retenue(id) ? 0 : s.pct.round(), s.avant));
+  }
+
+  /// Coupe ou rétablit les sections dont la situation a changé.
+  bool _majRetenues({String? sauf}) {
+    var change = false;
+    for (final id in {...c.layout.automatismes.cantons.map((x) => x.section), ..._retenues}) {
+      if (id == sauf || _doitRetenir(id) == retenue(id)) continue;
+      change = true;
+      final s = section(id);
+      if (s.pct > 0) {
+        _envoyerSection(id);
+      } else {
+        _doitRetenir(id) ? _retenues.add(id) : _retenues.remove(id);
+      }
+    }
+    return change;
+  }
+
+  void activerAntiCollision(bool on) {
+    c.noter(() => c.layout.automatismes.antiCollision = on);
+    notifyListeners();
+  }
+
+  void libererCanton(String id) {
+    c.occupation.liberer(id);
+    _majAutomatismes();
+    notifyListeners();
+  }
+
+  /// Détecteur annoncé par la carte, ou simulé à l'écran.
+  void signalerDetecteur(String rail, bool actif) {
+    c.occupation.detecteur(c.layout.automatismes, rail, actif, etatRail, avant: (id) => section(id).avant);
+    _majAutomatismes();
+    notifyListeners();
+  }
+
+  // ------------------------------------------------------------ feux
+  final Set<String> feuxForces = {}; // mis au rouge à la main
+  bool _enMaj = false;
+
+  void forcerFeu(String id) {
+    if (!feuxForces.remove(id)) feuxForces.add(id);
+    _majAutomatismes();
+    notifyListeners();
+  }
+
+  void _majAutomatismes({bool notifier = true}) {
+    if (_enMaj) return;
+    _enMaj = true;
+    final a = c.layout.automatismes;
+    var change = _majRetenues();
+    final ids = {for (final f in a.feux) f.id};
+    c.couleursFeux.removeWhere((k, _) => !ids.contains(k));
+    for (final f in a.feux) {
+      final v = couleurFeu(a, f, etatAig: etatRail, occupation: c.occupation, forces: feuxForces);
+      if (c.couleursFeux[f.id] == v) continue;
+      c.couleursFeux[f.id] = v;
+      change = true;
+      if (liaison.prete && materielDe(c).feux.containsKey(f.id)) liaison.envoyer(cmdFeu(f.id, lettreFeu(v)));
+    }
+    if (change && notifier) c.rafraichir();
+    _enMaj = false;
+  }
+
+  final List<Timer> _envois = [];
+
+  /// Envoi espacé : le tampon série d'un Uno ne fait que 64 octets.
+  void _renvoyerFeux() {
+    final m = materielDe(c);
+    var i = 0;
+    for (final e in c.couleursFeux.entries) {
+      if (!m.feux.containsKey(e.key)) continue;
+      _envois.add(Timer(Duration(milliseconds: 60 * ++i), () => liaison.envoyer(cmdFeu(e.key, lettreFeu(e.value)))));
+    }
+  }
+
+  // ------------------------------------------------------------ itinéraires
+  String? itineraireEnCours;
+  int _generationItineraire = 0;
+
+  /// Positionne les aiguillages l'un après l'autre (alimentation 16 V ménagée).
+  /// Retourne les refus (aiguillage non câblé, position inconnue…).
+  Future<List<String>> lancerItineraire(Itineraire it, {Duration pause = const Duration(milliseconds: 600)}) async {
+    if (itineraireEnCours != null) return const ['Un itinéraire est déjà en cours.'];
+    final g = ++_generationItineraire;
+    itineraireEnCours = it.id;
+    notifyListeners();
+    final refus = <String>[];
+    var premier = true;
+    for (final e in it.positions.entries.toList()) {
+      final r = c.rail(e.key);
+      if (r == null || e.value >= c.def(r.defId).etats.length) {
+        refus.add('Aiguillage ${e.key} : absent du plan ou position inconnue.');
+        continue;
+      }
+      if (!premier) await Future<void>.delayed(pause);
+      if (g != _generationItineraire) return refus;
+      final x = commanderAiguillageManuel(e.key, e.value);
+      if (x != null) {
+        refus.add(x);
+      } else {
+        premier = false;
+      }
+    }
+    itineraireEnCours = null;
+    notifyListeners();
+    return refus;
+  }
+
+  void _annulerItineraire() {
+    _generationItineraire++;
+    itineraireEnCours = null;
   }
 
   void commanderLumiere(String comp, bool on) {
@@ -249,6 +396,8 @@ class SimSession extends ChangeNotifier {
       s.pct = 0;
     }
     _vuSec.clear();
+    _retenues.clear();
+    _annulerItineraire();
     liaison.envoyer('STOP');
     notifyListeners();
   }
@@ -293,6 +442,7 @@ class SimSession extends ChangeNotifier {
     moteur = null;
     // Arrêter un programme coupe la traction.
     _sections.clear();
+    _retenues.clear();
     liaison.envoyer('STOP');
     notifyListeners();
   }
@@ -328,7 +478,7 @@ class SimSession extends ChangeNotifier {
       final s = '${v.pct.round()}/${v.avant}';
       if (_vuSec[k] == s || (_vuSec[k] == null && v.pct == 0)) return;
       _vuSec[k] = s;
-      liaison.envoyer(cmdSection(k, v.pct.round(), v.avant));
+      _envoyerSection(k);
     });
     m.lumieres.forEach((k, v) {
       if (_vuLum[k] == v) return;
@@ -353,6 +503,10 @@ class SimSession extends ChangeNotifier {
         s.pct = 0;
       }
       _vuSec.clear();
+      _retenues.clear();
+      c.occupation.detecteurs.clear(); // la carte renvoie leur état après STOP
+      _majAutomatismes();
+      _renvoyerFeux();
       for (final e in (moteur?.lumieres ?? _lumieres).entries) {
         if (e.value) liaison.envoyer(cmdLumiere(e.key, true));
       }
@@ -371,6 +525,9 @@ class SimSession extends ChangeNotifier {
   /// États annoncés par la carte (boutons physiques) : jamais renvoyés.
   void _surMessage(MessageCarte m) {
     switch (m.type) {
+      case TypeMessage.detecteur:
+        signalerDetecteur(m.id, m.valeur != 0);
+        return;
       case TypeMessage.aiguillage:
         moteur?.aiguillages[m.id] = m.valeur;
         _vuAig[m.id] = m.valeur;
@@ -391,6 +548,7 @@ class SimSession extends ChangeNotifier {
   /// Bascule un détecteur à la main (test de programme).
   void basculerDetecteur(String rail) {
     moteur?.basculerDetecteur(rail);
+    signalerDetecteur(rail, moteur?.detecteursActifs.contains(rail) ?? !c.occupation.detecteurs.contains(rail));
     _synchroniser();
     notifyListeners();
   }
@@ -431,6 +589,11 @@ class SimSession extends ChangeNotifier {
     if (moteur != null || _sections.values.any((s) => s.pct > 0)) liaison.envoyer('STOP');
     _minuterie?.cancel();
     _abo?.cancel();
+    _annulerItineraire();
+    for (final t in _envois) {
+      t.cancel();
+    }
+    c.removeListener(_majAutomatismes);
     c.ligneIsolee = null; // la mise en avant ne survit pas à la simulation
     liaison.removeListener(_surLiaison);
     super.dispose();

@@ -100,7 +100,28 @@ class ToucheBoitier {
   const ToucheBoitier(this.boitierId, this.toggle, this.position);
 }
 
+/// V4.6 : sortie d'un feu — broche directe, ou bit [bit] du registre n°
+/// [registre] de la chaîne 74HC595.
+class SortieSignal {
+  final PinCarte? pin;
+  final int registre, bit;
+  const SortieSignal.directe(PinCarte this.pin)
+      : registre = -1,
+        bit = -1;
+  const SortieSignal.registre(this.registre, this.bit) : pin = null;
+}
+
+/// Chaîne de registres à décalage : trois broches de la carte, [taille] boîtiers.
+class ChaineRegistres {
+  final PinCarte data, clk, latch;
+  final List<String> composants;
+  const ChaineRegistres(this.data, this.clk, this.latch, this.composants);
+}
+
 class Materiel {
+  /// V4.6 : feu (id du plan) -> sorties rouge, orange, vert.
+  final Map<String, List<SortieSignal?>> feux = {};
+  ChaineRegistres? registres;
   /// Aiguillage -> état -> inverseur de boîtier Jouef qui l'alimente (16 V ~).
   final Map<String, List<ToucheBoitier?>> boitiers = {};
   final Map<String, SourceSection> sections = {}; // par id de section
@@ -411,6 +432,48 @@ class _Ctx {
         final g = gpioDe(Borne.rail(r.id, p.id));
         if (g != null) m.detecteurs[r.id] = g;
       }
+    }
+    // Registres à décalage : le premier a ses trois entrées sur la carte, les
+    // suivants reçoivent DATA du DOUT précédent.
+    final puces = [for (final c in l.cablage.composants) if (c.type == 'ext_74hc595') c];
+    for (final c in puces) {
+      final data = gpioDeBroche(c.id, 'DATA'), clk = gpioDeBroche(c.id, 'CLK'), latch = gpioDeBroche(c.id, 'LATCH');
+      if (data == null || clk == null || latch == null) continue;
+      final chaine = [c.id];
+      var courant = c.id;
+      while (true) {
+        String? suivant;
+        for (final x in res.membres(Borne.composant(courant, 'DOUT'))) {
+          if (x.genre == GenreBorne.composant && x.broche == 'DATA' && !chaine.contains(x.element)) {
+            suivant = x.element;
+          }
+        }
+        if (suivant == null) break;
+        chaine.add(suivant);
+        courant = suivant;
+      }
+      m.registres = ChaineRegistres(data, clk, latch, chaine);
+      break;
+    }
+    // Feux de signalisation.
+    for (final c in l.cablage.composants) {
+      if (c.type != 'feu_tricolore') continue;
+      final feu = c.params['feu'];
+      if (feu is! String || l.automatismes.feu(feu) == null) continue;
+      SortieSignal? sortie(String broche) {
+        final b = Borne.composant(c.id, broche);
+        for (final x in res.membres(b)) {
+          if (x.genre != GenreBorne.composant) continue;
+          final mm = RegExp(r'^Q([0-7])$').firstMatch(x.broche);
+          final i = m.registres?.composants.indexOf(x.element) ?? -1;
+          if (mm != null && i >= 0) return SortieSignal.registre(i, int.parse(mm.group(1)!));
+        }
+        final g = gpioDe(b);
+        return g == null ? null : SortieSignal.directe(g);
+      }
+
+      final s = [sortie('R'), sortie('O'), sortie('V')];
+      if (s.any((x) => x != null)) m.feux[feu] = s;
     }
     // Relais et lumières.
     for (final c in l.cablage.composants) {

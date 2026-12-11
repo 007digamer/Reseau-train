@@ -1,6 +1,7 @@
 // Liaison avec la carte, par câble USB (série) ou par Wi-Fi (ESP32, TCP).
-// Une seule liaison pour toute l'application. Un PING par seconde entretient le
-// chien de garde de la carte. En USB, une carte muette garde son port ouvert :
+// Une seule liaison pour toute l'application. PING : toutes les secondes quand
+// un train roule (chien de garde de la carte), toutes les 5 s au repos, et
+// seulement si rien d'autre n'a été envoyé. En USB, une carte muette garde son port ouvert :
 // le rouvrir redémarre un Arduino, ce qui créait une boucle de redémarrages.
 // Le port n'est fermé que sur erreur, débranchement ou à la demande.
 import 'dart:async';
@@ -88,6 +89,10 @@ class Liaison extends ChangeNotifier {
   final _messages = StreamController<MessageCarte>.broadcast();
   Timer? _battement;
   int _silence = 0;
+  int _depuisEnvoi = 0;
+  final Set<String> _traction = {}; // sections sous tension d'après les envois
+
+  bool get tractionActive => _traction.isNotEmpty;
   int _generation = 0;
   String _cible = ''; // nom du port USB ouvert
   bool _enBoucle = false; // la carte a fini son démarrage
@@ -178,8 +183,9 @@ class Liaison extends ChangeNotifier {
 
   void _battre() {
     _silence++;
+    _depuisEnvoi++;
     // L'ouverture USB redémarre un Arduino : on laisse plus de temps au début.
-    if (!muette && _silence > (prete ? 5 : 10)) {
+    if (!muette && _silence > (prete ? (tractionActive ? 5 : 12) : 10)) {
       final raison =
           prete ? 'La carte ne répond plus' : 'Pas de réponse : le croquis « Réseaux » est-il téléversé ?';
       if (mode == ModeLiaison.wifi) return _perdre(raison);
@@ -191,7 +197,8 @@ class Liaison extends ChangeNotifier {
       notifyListeners();
     }
     if (muette && _silence % 3 == 0) _verifierPresence();
-    _ecrire('PING');
+    final intervalle = muette ? 3 : (prete ? (tractionActive ? 1 : 5) : 1);
+    if (_depuisEnvoi >= intervalle) _ecrire('PING');
   }
 
   /// Carte muette : le port n'est fermé que si elle a disparu.
@@ -266,6 +273,13 @@ class Liaison extends ChangeNotifier {
       return;
     }
     trace.ajouter(SensTrace.tx, ligne);
+    _depuisEnvoi = 0;
+    final m = ligne.split(' ');
+    if (ligne == 'STOP') {
+      _traction.clear();
+    } else if (m.length == 4 && m[0] == 'SEC') {
+      m[2] == '0' ? _traction.remove(m[1]) : _traction.add(m[1]);
+    }
     t.ecrire('$ligne\n').catchError((Object e) {
       trace.ajouter(SensTrace.alerte, 'Écriture impossible : $e');
       _perdre('Écriture impossible : $e');
@@ -314,6 +328,7 @@ class Liaison extends ChangeNotifier {
     etat = EtatLiaison.coupee;
     muette = false;
     _enBoucle = false;
+    _traction.clear();
     lecteurNfc = null;
     await a?.cancel();
     try {

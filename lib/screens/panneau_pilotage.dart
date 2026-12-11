@@ -10,14 +10,17 @@ import '../logic/sim_session.dart';
 import '../services/liaison.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
+import 'automatismes_ui.dart';
 import 'dialogue_firmware.dart';
+import 'test_materiel.dart';
 
 const double kLargeurPanneau = 330;
 
 class PanneauPilotage extends StatefulWidget {
-  const PanneauPilotage({super.key, required this.session, required this.onFermer});
+  const PanneauPilotage({super.key, required this.session, required this.onFermer, this.onPoserFeu});
   final SimSession session;
   final VoidCallback onFermer;
+  final VoidCallback? onPoserFeu;
 
   @override
   State<PanneauPilotage> createState() => _PanneauPilotageState();
@@ -271,6 +274,8 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
     final toutOuRien = source?.type == TypeSortie.relais;
     final isolee = s.c.ligneIsolee;
     final bloc = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (s.retenue(id))
+        Text('Arrêtée : canton suivant occupé', style: TextStyle(fontSize: 12, color: p.attention)),
       Row(children: [
         Expanded(
             child: InkWell(
@@ -335,7 +340,14 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
             _titre(p, 'Carte'),
             _connexion(p),
             ..._commandes(p),
+            ...sectionsAutomatismes(context, s, widget.onPoserFeu),
             const SizedBox(height: 14),
+            TextButton.icon(
+              key: const ValueKey('test-materiel'),
+              onPressed: () => dialogueTestMateriel(context, s),
+              icon: const IconeFine(Ic.coche),
+              label: const Text('Test du matériel…'),
+            ),
             TextButton.icon(
               onPressed: () => dialogueFirmware(context, s.c),
               icon: const IconeFine(Ic.puce),

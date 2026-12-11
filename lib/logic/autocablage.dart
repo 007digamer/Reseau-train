@@ -153,7 +153,10 @@ class _Autocableur {
     final type = _typeEffectif;
     final k = _carte ?? cartePosee;
     final nfc = brochesNfc(type);
-    final reservees = {0, 1, nfc.sda, nfc.scl, nfc.irq, nfc.reset};
+    final reservees = {
+      0, 1, nfc.sda, nfc.scl, nfc.irq, nfc.reset,
+      if (l.pontEsp32 && type == 'arduino_mega') ...[18, 19],
+    };
     final d = k?.def ?? definitionComposant(type, {})!;
     final prises = <String>{};
     bool dispo(String b) {
@@ -654,6 +657,94 @@ class _Autocableur {
     }
   }
 
+  // ------------------------------------------------------------ feux (V4.6)
+  static const _couleursFeu = ['R', 'O', 'V'];
+
+  /// Un composant par feu du plan, sur des broches directes si toutes tiennent,
+  /// sinon sur des extensions 74HC595 (3 broches pour toute la chaîne).
+  void feux() {
+    final aCabler = <ComposantInstance>[];
+    for (final f in l.automatismes.feux) {
+      var k = cab.composants
+          .where((x) => x.type == 'feu_tricolore' && x.params['feu'] == f.id)
+          .firstOrNull;
+      if (k == null) {
+        k = ajouter('feu_tricolore');
+        k.nom = f.nom;
+        k.params['feu'] = f.id;
+      }
+      aCabler.add(k);
+    }
+    if (aCabler.isEmpty) return;
+    final manque = [
+      for (final k in aCabler)
+        for (final b in _couleursFeu)
+          if (libre(Borne.composant(k.id, b))) Borne.composant(k.id, b)
+    ];
+    final extension = cab.composants.any((k) => k.type == 'ext_74hc595') || broches(manque.length) == null;
+    for (final k in aCabler) {
+      final voulues = [for (final b in _couleursFeu) if (libre(Borne.composant(k.id, b))) b];
+      if (voulues.isNotEmpty) {
+        final sources = extension ? sortiesRegistre(voulues.length) : brochesFeu(voulues.length);
+        if (sources == null) {
+          sansBroche(k.nom);
+          continue;
+        }
+        for (var i = 0; i < voulues.length; i++) {
+          fil(Borne.composant(k.id, voulues[i]), sources[i]);
+        }
+        cables.add('${k.nom} : ${extension ? 'sur extension 74HC595' : 'sur la carte'}');
+      }
+      final commun = Borne.composant(k.id, 'K');
+      if (libre(commun)) fil(commun, masse, _noir);
+    }
+    remarques.add('Feux à LED : une résistance de 220 à 330 Ω par couleur si le feu n\'en a pas.');
+  }
+
+  List<Borne>? brochesFeu(int n) => broches(n)?.map(borneCarte).toList();
+
+  /// [n] sorties libres de la chaîne de registres, en l'allongeant au besoin.
+  List<Borne>? sortiesRegistre(int n) {
+    final res = <Borne>[];
+    for (var tour = 0; tour < 3; tour++) {
+      res.clear();
+      for (final k in cab.composants.where((k) => k.type == 'ext_74hc595')) {
+        for (var i = 0; i < 8 && res.length < n; i++) {
+          final b = Borne.composant(k.id, 'Q$i');
+          if (libre(b)) res.add(b);
+        }
+      }
+      if (res.length >= n) return res;
+      if (!ajouterRegistre()) return null;
+    }
+    return null;
+  }
+
+  bool ajouterRegistre() {
+    final anciens = cab.composants.where((k) => k.type == 'ext_74hc595').toList();
+    List<String>? pins;
+    if (anciens.isEmpty) {
+      pins = broches(3);
+      if (pins == null) return false;
+    }
+    final r = ajouter('ext_74hc595');
+    fil(Borne.composant(r.id, 'VCC'), borneCarte(carte.type == 'esp32' ? '3V3' : '5V'), _rouge);
+    masseCommune(r, 'GND');
+    final entrees = ['DATA', 'CLK', 'LATCH'];
+    if (pins != null) {
+      for (var i = 0; i < 3; i++) {
+        fil(Borne.composant(r.id, entrees[i]), borneCarte(pins[i]));
+      }
+    } else {
+      final prec = anciens.last;
+      fil(Borne.composant(r.id, 'DATA'), Borne.composant(prec.id, 'DOUT'));
+      fil(Borne.composant(r.id, 'CLK'), Borne.composant(prec.id, 'CLK'));
+      fil(Borne.composant(r.id, 'LATCH'), Borne.composant(prec.id, 'LATCH'));
+    }
+    remarques.add('74HC595 : relier OE à la masse et MR au 5 V (non représentés).');
+    return true;
+  }
+
   // ------------------------------------------------------------ placement
   /// Range les composants ajoutés en colonnes à droite de tout l'existant.
   void placer() {
@@ -682,7 +773,8 @@ class _Autocableur {
     for (final groupe in [
       ['carte', 'alimentation'],
       ['puissance'],
-      ['relais'],
+      ['relais', 'extension'],
+      ['sortie'],
     ]) {
       var y = haut, largeur = 0.0;
       for (final k in ajoutes.where((k) => groupe.contains(k.def!.categorie))) {
@@ -712,6 +804,7 @@ class _Autocableur {
     detecteurs();
     lampes();
     boutons();
+    feux();
     completerModules();
     placer();
     if (cab.composants.any((k) => k.type == 'boitier_jouef')) {

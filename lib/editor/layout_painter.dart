@@ -134,6 +134,7 @@ class LayoutPainter extends CustomPainter {
     }
     if (!lectureSeule) _connecteursLibres(canvas, px);
     _marqueurs(canvas, px);
+    _feux(canvas, px);
     if (c.snapIndicateur != null && !lectureSeule) {
       canvas.drawCircle(
           c.snapIndicateur!,
@@ -445,6 +446,23 @@ class LayoutPainter extends CustomPainter {
         ..lineTo(o.dx - rayon * 0.05, o.dy - rayon * 0.1)
         ..close();
       canvas.drawPath(z, Paint()..color = _dim(p.alimSymbole, hors));
+    }
+  }
+
+  /// V4.6 : feux à trois couleurs (hors simulation : tous éteints).
+  void _feux(Canvas canvas, double px) {
+    for (final f in c.layout.automatismes.feux) {
+      final o = c.positionFeu(f);
+      if (o == null) continue;
+      final r = math.max(6.0, 5 * px);
+      canvas.drawRRect(
+          RRect.fromRectAndRadius(Rect.fromCenter(center: o, width: r * 2.6, height: r * 7), Radius.circular(r)),
+          Paint()..color = const Color(0xFF1F2428));
+      final actif = lectureSeule ? c.couleursFeux[f.id] : null;
+      for (final (i, couleur) in const [Color(0xFFE53935), Color(0xFFFFA000), Color(0xFF43A047)].indexed) {
+        canvas.drawCircle(o + Offset(0, (i - 1) * r * 2.2), r,
+            Paint()..color = actif?.index == i ? couleur : couleur.withAlpha(0x30));
+      }
     }
   }
 

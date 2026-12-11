@@ -171,7 +171,10 @@ class Fil {
   int couleur; // ARGB
   /// Coudes posés à la main (de a vers b), mm. Vide : tracé automatique.
   List<Offset> points;
-  Fil(this.id, this.a, this.b, {this.couleur = 0xFF2E86C1, List<Offset>? points})
+
+  /// V4.6 : coché dans l'assistant de montage.
+  bool monte;
+  Fil(this.id, this.a, this.b, {this.couleur = 0xFF2E86C1, List<Offset>? points, this.monte = false})
       : points = points ?? [];
 
   bool touche(Borne x) => a == x || b == x;
@@ -181,6 +184,7 @@ class Fil {
         'a': a.toJson(),
         'b': b.toJson(),
         'couleur': couleur,
+        if (monte) 'monte': true,
         if (points.isNotEmpty) 'points': [for (final p in points) [p.dx, p.dy]],
       };
 
@@ -188,7 +192,7 @@ class Fil {
     final a = Borne.fromJson(j['a']), b = Borne.fromJson(j['b']);
     if (a == null || b == null) return null;
     final c = j['couleur'];
-    return Fil('${j['id']}', a, b, couleur: c is num ? c.toInt() : 0xFF2E86C1, points: [
+    return Fil('${j['id']}', a, b, monte: j['monte'] == true, couleur: c is num ? c.toInt() : 0xFF2E86C1, points: [
       for (final p in _l(j['points']))
         if (p is List && p.length >= 2) Offset(_d(p[0]), _d(p[1]))
     ]);

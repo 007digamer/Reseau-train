@@ -9,9 +9,15 @@ import '../services/trace.dart';
 import '../theme/theme.dart';
 
 class DebugLiaison extends StatefulWidget {
-  const DebugLiaison({super.key, required this.liaison, required this.onFermer});
+  const DebugLiaison(
+      {super.key, required this.liaison, required this.onFermer, this.remplir = false, this.onGlisser, this.onReduire});
   final Liaison liaison;
   final VoidCallback onFermer;
+
+  /// Fenêtre flottante : occupe la place donnée, en-tête déplaçable.
+  final bool remplir;
+  final ValueChanged<Offset>? onGlisser;
+  final VoidCallback? onReduire;
 
   @override
   State<DebugLiaison> createState() => _DebugLiaisonState();
@@ -65,9 +71,10 @@ class _DebugLiaisonState extends State<DebugLiaison> {
       color: p.surface.withAlpha(0xF2),
       elevation: 8,
       shape: RoundedRectangleBorder(
-          side: BorderSide(color: p.bordureForte), borderRadius: const BorderRadius.vertical(top: Radius.circular(12))),
+          side: BorderSide(color: p.bordureForte),
+          borderRadius: widget.remplir ? BorderRadius.circular(12) : const BorderRadius.vertical(top: Radius.circular(12))),
       child: SizedBox(
-        height: haut,
+        height: widget.remplir ? null : haut,
         child: Column(children: [
           // En-tête : état de la liaison + actions.
           ListenableBuilder(
@@ -79,7 +86,11 @@ class _DebugLiaisonState extends State<DebugLiaison> {
                 EtatLiaison.connexion => l.muette ? 'MUETTE' : 'CONNEXION',
                 EtatLiaison.coupee => 'COUPÉE',
               };
-              return Padding(
+              return GestureDetector(
+                key: const ValueKey('debug-entete'),
+                behavior: HitTestBehavior.opaque,
+                onPanUpdate: widget.onGlisser == null ? null : (d) => widget.onGlisser!(d.delta),
+                child: Padding(
                 padding: const EdgeInsets.fromLTRB(12, 6, 4, 0),
                 child: Row(children: [
                   Icon(Icons.circle, size: 10, color: l.prete ? p.succes : (l.muette ? p.danger : p.attention)),
@@ -97,13 +108,19 @@ class _DebugLiaisonState extends State<DebugLiaison> {
                       tooltip: 'Effacer',
                       onPressed: _trace.vider,
                       icon: const Icon(Icons.delete_outline, size: 20)),
+                  if (widget.onReduire != null)
+                    IconButton(
+                        key: const ValueKey('debug-reduire'),
+                        tooltip: 'Réduire',
+                        onPressed: widget.onReduire,
+                        icon: const Icon(Icons.minimize, size: 20)),
                   IconButton(
                       key: const ValueKey('debug-fermer'),
                       tooltip: 'Fermer',
                       onPressed: widget.onFermer,
                       icon: const Icon(Icons.close, size: 20)),
                 ]),
-              );
+              ));
             },
           ),
           SingleChildScrollView(

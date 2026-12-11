@@ -292,6 +292,40 @@ final ComposantDef _bouton = ComposantDef(
   parametresDefaut: const {'cible': null, 'etat': 0},
 );
 
+/// V4.6 : feu de signalisation à LED (cathode commune, résistances comprises
+/// ou à ajouter : 220 à 330 Ω par couleur).
+final ComposantDef _feu = ComposantDef(
+  'feu_tricolore',
+  'Feu 3 couleurs',
+  'sortie',
+  70,
+  const [
+    BrocheDef('R', 'charge', nom: 'Rouge', requis: true),
+    BrocheDef('O', 'charge', nom: 'Orange', requis: true),
+    BrocheDef('V', 'charge', nom: 'Vert', requis: true),
+    BrocheDef('K', 'charge', nom: 'Commun −', droite: true, requis: true),
+  ],
+);
+
+/// V4.6 : extension de 8 sorties (registre à décalage 74HC595), chaînable :
+/// DOUT vers DATA du suivant, CLK et LATCH en parallèle, OE à la masse et MR
+/// au 5 V.
+final ComposantDef _ext595 = ComposantDef(
+  'ext_74hc595',
+  'Extension 8 sorties (74HC595)',
+  'extension',
+  110,
+  [
+    const BrocheDef('DATA', 'logique', nom: 'DATA (DS)', requis: true),
+    const BrocheDef('CLK', 'logique', nom: 'CLK (SHCP)', requis: true),
+    const BrocheDef('LATCH', 'logique', nom: 'LATCH (STCP)', requis: true),
+    const BrocheDef('VCC', 'vcc', requis: true),
+    const BrocheDef('GND', 'gnd', requis: true),
+    for (var i = 0; i < 8; i++) BrocheDef('Q$i', 'logique', droite: true),
+    const BrocheDef('DOUT', 'logique', nom: 'DOUT (Q7S)', droite: true),
+  ],
+);
+
 /// Composants intégrés, dans l'ordre de la palette.
 /// Boîtier de commande Jouef : [n] inverseurs. Modèle (à vérifier au
 /// multimètre sur le boîtier réel) : un seul fil commun (fil latéral) et, pour
@@ -318,7 +352,7 @@ ComposantDef boitierJouef(int n) {
 }
 
 final List<ComposantDef> kComposantsIntegres = [
-  _mega, _uno, _esp32, _l298n, _relais(1), _relais(2), _relais(4), _led, _ampoule, _bouton,
+  _mega, _uno, _esp32, _l298n, _relais(1), _relais(2), _relais(4), _led, _ampoule, _feu, _ext595, _bouton,
   boitierJouef(kBoitierDefaut), _alim, _alimAc,
 ];
 

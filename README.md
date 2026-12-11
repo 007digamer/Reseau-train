@@ -1,4 +1,4 @@
-# Réseaux — conception et pilotage de réseaux Jouef HO (V4.5)
+# Réseaux — conception et pilotage de réseaux Jouef HO (V4.6)
 
 Flutter 3 (Dart 3) · Android 11+ (Galaxy Tab S5e, paysage) et Windows.
 
@@ -69,6 +69,15 @@ Repère local : x vers la droite, y vers le bas, cap en degrés (horaire). Les e
 - **Câblage** : + ajoute un composant (cartes, L298N, relais, boutons, LED, ampoule, alim 12 V continu, alim **16 V alternatif** pour les aiguillages). Glisser un composant pour le déplacer, bouton pivoter (ou R) pour 90°. Toucher une broche puis une autre = fil (toucher le fond pose un coude). Fil sélectionné : glisser coudes et segments, appui long / double toucher = ajouter, appui long sur un coude / clic droit = supprimer, couleur au choix.
 - **Catalogue > Électrique > Points de connexion** : positions (mm, repère de la pièce), rôle, « approx. ».
 - **Programmes** : liste continue de blocs, une couleur par catégorie ; « Code Arduino » exporte un `.ino` non bloquant (boutons physiques compris).
+
+## Nouveautés V4.6
+- **Montage** (Câblage → icône livre) : fils à cocher un à un ; **liste de matériel** avec alimentations et longueurs de fil estimées.
+- **Pilotage** : itinéraires, feux 3 couleurs (posés sur le plan, toucher = rouge forcé, appui long = réglage), détecteurs simulables, anti-collision par cantons, **test du matériel**.
+- **Extensions 74HC595** ajoutées par « Auto » quand les broches manquent (OE à la masse, MR au 5 V).
+- **Débogage** : fenêtre flottante sur tous les écrans (menu ⋮ ou bouton terminal).
+- **Surlignage** des voies désactivable (pastille en bas du plan).
+- **Pont ESP32** : composants sur l'Arduino, Wi-Fi par ESP32. Croquis de pilotage → « Wi-Fi par pont ESP32 » → « Croquis ESP32… ». Diviseur 1 kΩ / 2 kΩ obligatoire sur Arduino TX → ESP32 GPIO16 ; Mega : TX1 18 / RX1 19 ; Uno : D1 / D0 (à débrancher pour téléverser). Dans l'appli : liaison Wi-Fi.
+- **Après mise à jour, téléverser à nouveau le croquis.**
 
 ## Câblage automatique (V4.5)
 

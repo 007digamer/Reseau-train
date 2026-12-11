@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../editor/editor_controller.dart';
+import '../services/reglages.dart';
 import '../theme/theme.dart';
 
 class BarreLignes extends StatelessWidget {
@@ -13,14 +14,13 @@ class BarreLignes extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = Pal.of(context);
     return ListenableBuilder(
-      listenable: c,
+      listenable: Listenable.merge([c, selectionLignes]),
       builder: (context, _) {
         final lignes = [
           for (final s in c.layout.sections)
             if (c.topo.sectionsAlimentees.contains(s.id)) s
         ];
-        // Une seule ligne : rien à distinguer.
-        if (lignes.length < 2) return const SizedBox.shrink();
+        if (lignes.isEmpty) return const SizedBox.shrink();
         Widget pastille(String cle, String texte, bool actif, VoidCallback onTap, [Color? couleur]) => Padding(
               padding: const EdgeInsets.only(right: 6),
               child: Material(
@@ -48,9 +48,16 @@ class BarreLignes extends StatelessWidget {
           scrollDirection: Axis.horizontal,
           clipBehavior: Clip.none,
           child: Row(children: [
-            pastille('ligne-toutes', 'Toutes', c.ligneIsolee == null, () => c.isolerLigne(null)),
-            for (final s in lignes)
-              pastille('ligne-${s.id}', s.nom, c.ligneIsolee == s.id, () => c.isolerLigne(s.id),
+            pastille('ligne-selection', selectionLignes.value ? 'Surlignage : oui' : 'Surlignage : non',
+                false, () {
+              final v = !selectionLignes.value;
+              reglerSelectionLignes(v);
+              if (!v) c.isolerLigne(null);
+            }),
+            if (selectionLignes.value && lignes.length > 1) pastille('ligne-toutes', 'Toutes', c.ligneIsolee == null, () => c.isolerLigne(null)),
+            if (selectionLignes.value && lignes.length > 1)
+              for (final s in lignes)
+                pastille('ligne-${s.id}', s.nom, c.ligneIsolee == s.id, () => c.isolerLigne(s.id),
                   c.couleurSection(s.id).withAlpha(255)),
           ]),
         );

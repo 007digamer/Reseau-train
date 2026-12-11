@@ -7,11 +7,12 @@ import '../editor/editor_canvas.dart';
 import '../editor/editor_controller.dart';
 import '../logic/sim_session.dart';
 import '../model/layout.dart';
+import '../services/reglages.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
 import '../view3d/vue3d.dart';
+import 'automatismes_ui.dart';
 import 'barre_lignes.dart';
-import 'debug_liaison.dart';
 import 'panneau_pilotage.dart';
 
 enum ModeSimulation { plan, vue3d, cablage, blocs }
@@ -37,7 +38,7 @@ class _SimulationViewState extends State<SimulationView> {
   late final SimSession _session = SimSession(widget.c);
   ModeSimulation _mode = ModeSimulation.plan;
   bool _panneau = false;
-  bool _debug = false; // fenêtre de débogage de la liaison
+  bool _poseFeu = false; // le prochain toucher du plan pose un feu
 
   @override
   void initState() {
@@ -73,6 +74,41 @@ class _SimulationViewState extends State<SimulationView> {
   void _choisir(ModeSimulation m) {
     setState(() => _mode = m);
     _cadrerPlan();
+  }
+
+  void _basculerDebug() => debugVisible.value = !debugVisible.value;
+
+  void _commencerPoseFeu() {
+    setState(() {
+      _poseFeu = true;
+      _panneau = false;
+      _mode = ModeSimulation.plan;
+    });
+  }
+
+  bool _toucherPlan(Offset monde) {
+    if (_poseFeu) {
+      final e = widget.c.emplacementSous(monde);
+      if (e == null) {
+        _message('Touchez une voie.');
+      } else {
+        setState(() => _poseFeu = false);
+        editerFeu(context, widget.c, _session, nouveau: e);
+      }
+      return true;
+    }
+    final f = widget.c.feuSous(monde);
+    if (f == null) return false;
+    _session.forcerFeu(f.id);
+    _message(_session.feuxForces.contains(f.id) ? '${f.nom} : rouge forcé' : '${f.nom} : automatique');
+    return true;
+  }
+
+  bool _toucherLongPlan(Offset monde) {
+    final f = widget.c.feuSous(monde);
+    if (f == null) return false;
+    editerFeu(context, widget.c, _session, feu: f);
+    return true;
   }
 
   @override
@@ -219,7 +255,12 @@ class _SimulationViewState extends State<SimulationView> {
       case ModeSimulation.plan:
         // Le plan se redessine seul quand le contrôleur change : pas de
         // reconstruction à chaque pas d'un programme.
-        return EditorCanvas(c: c, lectureSeule: true, surAppareilLong: _surAppareilLong);
+        return EditorCanvas(
+            c: c,
+            lectureSeule: true,
+            surAppareilLong: _surAppareilLong,
+            surToucher: _toucherPlan,
+            surToucherLong: _toucherLongPlan);
       case ModeSimulation.vue3d:
         return Vue3D(c: c, session: _session, epuree: widget.plein, surAppareilLong: _surAppareilLong);
       case ModeSimulation.cablage:
@@ -236,7 +277,10 @@ class _SimulationViewState extends State<SimulationView> {
             left: 0,
             top: 0,
             bottom: 0,
-            child: PanneauPilotage(session: _session, onFermer: () => setState(() => _panneau = false)),
+            child: PanneauPilotage(
+                session: _session,
+                onFermer: () => setState(() => _panneau = false),
+                onPoserFeu: _commencerPoseFeu),
           ),
         if (_mode == ModeSimulation.plan || _mode == ModeSimulation.vue3d) ...[
           Positioned(
@@ -248,6 +292,17 @@ class _SimulationViewState extends State<SimulationView> {
           ),
           Positioned(right: 12, bottom: 12, child: _interrupteurLumieres(Pal.of(context))),
         ],
+        if (_poseFeu)
+          Positioned(
+            top: 12,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: FilledButton(
+                  onPressed: () => setState(() => _poseFeu = false),
+                  child: const Text('Touchez la voie où poser le feu (ici : annuler)')),
+            ),
+          ),
       ]);
 
   Widget _pleinEcran(Pal p) {
@@ -272,9 +327,12 @@ class _SimulationViewState extends State<SimulationView> {
           _flottant(p, const ValueKey('flottant-quitter'), Ic.reduire, 'Quitter le plein écran',
               () => widget.onPlein(false)),
           const SizedBox(height: 10),
-          _flottant(p, const ValueKey('flottant-debug'), Ic.debug, 'Débogage : échanges avec la carte',
-              () => setState(() => _debug = !_debug),
-              actif: _debug),
+          ValueListenableBuilder<bool>(
+            valueListenable: debugVisible,
+            builder: (context, v, _) => _flottant(
+                p, const ValueKey('flottant-debug'), Ic.debug, 'Débogage : échanges avec la carte', _basculerDebug,
+                actif: v),
+          ),
         ]),
       ),
     ]);
@@ -300,8 +358,11 @@ class _SimulationViewState extends State<SimulationView> {
               const SizedBox(height: 8),
               _bouton(p, Ic.options, 'Pilotage des appareils', () => setState(() => _panneau = !_panneau),
                   actif: _panneau),
-              _bouton(p, Ic.debug, 'Débogage : échanges avec la carte', () => setState(() => _debug = !_debug),
-                  actif: _debug),
+              ValueListenableBuilder<bool>(
+                valueListenable: debugVisible,
+                builder: (context, v, _) =>
+                    _bouton(p, Ic.debug, 'Débogage : échanges avec la carte', _basculerDebug, actif: v),
+              ),
               ListenableBuilder(
                 listenable: _session,
                 builder: (context, _) => _session.actif
@@ -325,16 +386,7 @@ class _SimulationViewState extends State<SimulationView> {
       },
       child: Focus(
           focusNode: _focus,
-          child: Stack(children: [
-            Positioned.fill(child: widget.plein ? _pleinEcran(p) : _fenetre(p)),
-            if (_debug)
-              Positioned(
-                left: widget.plein ? 0 : 54,
-                right: 0,
-                bottom: 0,
-                child: DebugLiaison(liaison: _session.liaison, onFermer: () => setState(() => _debug = false)),
-              ),
-          ])),
+          child: widget.plein ? _pleinEcran(p) : _fenetre(p)),
     );
   }
 }

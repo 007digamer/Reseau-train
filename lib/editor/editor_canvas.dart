@@ -17,7 +17,13 @@ import 'layout_painter.dart';
 /// flèches (±1 mm, Maj ±10 mm), Ctrl+A, Ctrl+D, Échap, Alt maintenu =
 /// aimantation suspendue.
 class EditorCanvas extends StatefulWidget {
-  const EditorCanvas({super.key, required this.c, this.lectureSeule = false, this.surAppareilLong});
+  const EditorCanvas(
+      {super.key,
+      required this.c,
+      this.lectureSeule = false,
+      this.surAppareilLong,
+      this.surToucher,
+      this.surToucherLong});
   final EditorController c;
 
   /// Simulation : vue seule (déplacer / zoomer), aucune modification.
@@ -25,6 +31,10 @@ class EditorCanvas extends StatefulWidget {
 
   /// Simulation : appui long sur un aiguillage ou une plaque tournante.
   final ValueChanged<RailInstance>? surAppareilLong;
+
+  /// Simulation : toucher / appui long interceptés (feux). Vrai = traité.
+  final bool Function(Offset monde)? surToucher;
+  final bool Function(Offset monde)? surToucherLong;
 
   @override
   State<EditorCanvas> createState() => _EditorCanvasState();
@@ -135,11 +145,17 @@ class _EditorCanvasState extends State<EditorCanvas> {
               behavior: HitTestBehavior.opaque,
               onDoubleTap: c.ajusterVue,
               // V4 : toucher une voie met sa ligne en avant ; à côté = tout voir.
-              onTapUp: (d) => c.isolerLigne(c.ligneSous(c.versMonde(d.localPosition))),
+              onTapUp: (d) {
+                final m = c.versMonde(d.localPosition);
+                if (widget.surToucher?.call(m) ?? false) return;
+                c.isolerLigne(c.ligneSous(m));
+              },
               onLongPressStart: widget.surAppareilLong == null
                   ? null
                   : (d) {
-                      final r = c.appareilSous(c.versMonde(d.localPosition));
+                      final m = c.versMonde(d.localPosition);
+                      if (widget.surToucherLong?.call(m) ?? false) return;
+                      final r = c.appareilSous(m);
                       if (r != null) widget.surAppareilLong!(r);
                     },
               onScaleStart: (d) {

@@ -3,10 +3,11 @@
 //
 //   Appli → carte : PING · STOP · AIG <rail> <état> · SEC <section> <%> <A|R>
 //                   LUM <composant> <0|1> · REL <composant> <voie> <0|1>
-//                   PLQ <rail> <voie>
+//                   PLQ <rail> <voie> · FEU <feu> <R|O|V> · ETATS
 //   Carte → appli : PRET Reseaux 3 · OK · ERR:<texte>
 //                   ETAT AIG <rail> <état> · ETAT LUM <composant> <0|1>
 //                   ETAT REL <composant> <voie> <0|1>   (boutons physiques)
+//                   ETAT DET <rail> <0|1>               (détecteurs)
 //                   UID:<hexa> · LIBRE                  (lecteur NFC)
 import '../model/trains.dart';
 
@@ -18,8 +19,9 @@ String cmdSection(String section, int pct, bool avant) =>
 String cmdLumiere(String comp, bool allume) => 'LUM $comp ${allume ? 1 : 0}';
 String cmdRelais(String comp, int voie, bool colle) => 'REL $comp $voie ${colle ? 1 : 0}';
 String cmdPlaque(String rail, int voie) => 'PLQ $rail $voie';
+String cmdFeu(String feu, String couleur) => 'FEU $feu $couleur';
 
-enum TypeMessage { pret, ok, erreur, aiguillage, lumiere, relais, uid, libre, autre }
+enum TypeMessage { pret, ok, erreur, aiguillage, lumiere, relais, detecteur, uid, libre, autre }
 
 class MessageCarte {
   final TypeMessage type;
@@ -50,6 +52,7 @@ MessageCarte lireMessage(String ligne) {
     if (m[1] == 'AIG' && m.length == 4) {
       return MessageCarte(TypeMessage.aiguillage, id: m[2], valeur: v);
     }
+    if (m[1] == 'DET' && m.length == 4) return MessageCarte(TypeMessage.detecteur, id: m[2], valeur: v);
     if (m[1] == 'LUM' && m.length == 4) return MessageCarte(TypeMessage.lumiere, id: m[2], valeur: v);
     final voie = m.length == 5 ? int.tryParse(m[3]) : null;
     if (m[1] == 'REL' && voie != null) {

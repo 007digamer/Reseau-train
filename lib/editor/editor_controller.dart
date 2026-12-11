@@ -8,11 +8,14 @@ import 'package:flutter/gestures.dart' show ScaleUpdateDetails;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
+import '../logic/signalisation.dart';
+import '../services/reglages.dart';
 import '../logic/alertes.dart';
 import '../logic/courant.dart';
 import '../logic/history.dart';
 import '../logic/reseau_electrique.dart';
 import '../logic/topology.dart';
+import '../model/automatismes.dart';
 import '../model/catalogue.dart';
 import '../model/geometry.dart';
 import '../model/layout.dart';
@@ -191,13 +194,31 @@ class EditorController extends ChangeNotifier {
   /// Matériel déduit du câblage, recalculé seulement après une modification.
   Materiel get materiel => _materiel ??= deduireMateriel(layout, def, topo);
 
+  /// V4.6 : état d'exécution (non enregistré) des détecteurs, cantons et feux.
+  final Occupation occupation = Occupation();
+  final Map<String, CouleurFeu> couleursFeux = {};
+
+  /// Redessine les vues sans modifier le plan.
+  void rafraichir() => notifyListeners();
+
+  /// Modification enregistrée mais hors de l'historique (cases à cocher).
+  void noter(void Function() modification) {
+    modification();
+    layout.modifie = DateTime.now();
+    notifyListeners();
+    onModifie?.call();
+  }
+
   /// V4 : ligne (section alimentée) mise en avant en simulation ; les autres
   /// sont estompées. Null : tout le réseau. Réglage d'affichage, non enregistré.
   String? ligneIsolee;
 
   /// Met une ligne en avant ; la même ligne à nouveau (ou null) = tout voir.
   void isolerLigne(String? sectionId) {
-    final v = sectionId == null || sectionId == ligneIsolee || !topo.sectionsAlimentees.contains(sectionId)
+    final v = sectionId == null ||
+            !selectionLignes.value ||
+            sectionId == ligneIsolee ||
+            !topo.sectionsAlimentees.contains(sectionId)
         ? null
         : sectionId;
     if (v == ligneIsolee) return;
@@ -207,6 +228,37 @@ class EditorController extends ChangeNotifier {
 
   /// Vrai si le segment ne fait pas partie de la ligne mise en avant.
   bool segmentEstompe(String cle) => ligneIsolee != null && topo.sectionParSegment[cle] != ligneIsolee;
+
+  /// V4.6 : point de voie le plus proche (pose d'un feu).
+  Emplacement? emplacementSous(Offset monde) {
+    Emplacement? best;
+    var bestD = kLargeurBallast / 2 + 12 / scale;
+    for (final r in layout.rails.reversed) {
+      final d = def(r.defId);
+      final local = Pose.worldToLocal(monde, r.pose);
+      for (var pi = 0; pi < d.chemins.length; pi++) {
+        final (dist, t) = d.chemins[pi].geom.nearest(local);
+        if (dist >= bestD) continue;
+        bestD = dist;
+        best = Emplacement.surRail(r.id, pi, t);
+      }
+    }
+    return best;
+  }
+
+  /// Position d'un feu à l'écran du plan (à côté de la voie).
+  Offset? positionFeu(Feu f) {
+    final pose = poseEmplacement(f.pos);
+    return pose == null ? null : pose.offset + pose.normaleGauche * (f.aGauche ? 34.0 : -34.0);
+  }
+
+  Feu? feuSous(Offset monde) {
+    for (final f in layout.automatismes.feux) {
+      final p = positionFeu(f);
+      if (p != null && (p - monde).distance <= 18 + 10 / scale) return f;
+    }
+    return null;
+  }
 
   /// Ligne (section alimentée) la plus proche d'un point du monde.
   String? ligneSous(Offset monde) {
