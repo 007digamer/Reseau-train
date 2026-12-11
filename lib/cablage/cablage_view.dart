@@ -35,6 +35,7 @@ import '../theme/icones.dart';
 import '../theme/theme.dart';
 import '../widgets/num_field.dart';
 import 'assistant_perso.dart';
+import 'autocablage_ui.dart';
 
 part 'cablage_painter.dart';
 
@@ -285,6 +286,14 @@ class _CablageViewState extends State<CablageView> {
 
   Future<Map<String, dynamic>?> _dialoguePerso([Map<String, dynamic>? existant]) =>
       assistantComposantPerso(context, existant);
+
+  Future<void> _cablageAuto() async {
+    _annulerFil();
+    final applique = await dialogueAutocablage(context, c);
+    if (!applique || !mounted) return;
+    _selectionner();
+    _ajusterVue();
+  }
 
   void _supprimerComposant(String id) {
     c.appliquer(() {
@@ -915,6 +924,15 @@ class _CablageViewState extends State<CablageView> {
               padding: const EdgeInsets.all(4),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 _outil(p, Ic.plus, 'Ajouter un composant', _paletteComposants),
+                Tooltip(
+                  message: 'Câblage automatique',
+                  child: TextButton.icon(
+                    key: const ValueKey('cablage-auto'),
+                    onPressed: _cablageAuto,
+                    icon: IconeFine(Ic.baguette, taille: 20, couleur: p.accent),
+                    label: const Text('Auto'),
+                  ),
+                ),
                 _outil(p, Ic.annuler, 'Annuler', c.peutAnnuler ? c.annuler : () {},
                     couleur: c.peutAnnuler ? null : p.texteFaible),
                 _outil(p, Ic.retablir, 'Rétablir', c.peutRetablir ? c.retablir : () {},

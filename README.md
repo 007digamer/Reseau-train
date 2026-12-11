@@ -1,4 +1,4 @@
-# Réseaux — conception et pilotage de réseaux Jouef HO (V4.0.2)
+# Réseaux — conception et pilotage de réseaux Jouef HO (V4.5)
 
 Flutter 3 (Dart 3) · Android 11+ (Galaxy Tab S5e, paysage) et Windows.
 
@@ -70,7 +70,11 @@ Repère local : x vers la droite, y vers le bas, cap en degrés (horaire). Les e
 - **Catalogue > Électrique > Points de connexion** : positions (mm, repère de la pièce), rôle, « approx. ».
 - **Programmes** : liste continue de blocs, une couleur par catégorie ; « Code Arduino » exporte un `.ino` non bloquant (boutons physiques compris).
 
-## Simulation (V4.0.2)
+## Câblage automatique (V4.5)
+
+Simulation → Câblage → bouton **Auto** : ajoute les composants manquants et les fils (voies, aiguillages, plaques, détecteurs, lampes, boutons). Si des fils existent, choix entre « Garder et compléter » et « Tout recâbler ». Un aperçu précède l'application ; « Annuler » revient en arrière en une fois. Le câblage manuel reste identique.
+
+## Simulation (V4.5)
 - **Débogage** (bouton terminal) : tout ce qui est envoyé (TX) ou reçu (RX) par la carte, alertes (commande non envoyée, erreur, redémarrage), filtres, copie et envoi manuel d'une commande (ex. `AIG R1 1`).
 - **Appui long** sur un aiguillage ou une plaque : refusé avec un message si l'appareil n'est pas câblé (relais + moteur, ou boîtier Jouef pour les aiguillages).
 - **Mise en avant d'une ligne** : pastilles en bas à gauche (dès deux sections alimentées), ou toucher une voie (plan ou 3D), ou toucher « Section … » dans le pilotage. Les autres lignes sont estompées ; « Toutes » ou toucher à côté rétablit.
