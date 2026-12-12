@@ -253,10 +253,10 @@ void main() {
 
   test('Conception : poser un feu, une gare et un détecteur, puis les retirer', () {
     final c = plan(aiguillages: 0);
-    final pos = c.versEcran(const Offset(184, 100));
-    for (final m in [ModeEdition.feu, ModeEdition.gare, ModeEdition.detecteur]) {
+    // Trois endroits distants : un marqueur proche serait sélectionné au lieu d'en poser un autre.
+    for (final (m, x) in [(ModeEdition.feu, 125.0), (ModeEdition.gare, 184.0), (ModeEdition.detecteur, 243.0)]) {
       c.changerMode(m);
-      c.tap(pos);
+      c.tap(c.versEcran(Offset(x, 100)));
     }
     final a = c.layout.automatismes;
     expect((a.feux.length, a.gares.length, a.points.length), (1, 1, 1));

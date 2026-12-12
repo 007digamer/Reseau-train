@@ -46,7 +46,7 @@ void main() {
   });
 
   testWidgets('toucher un avertissement : bon onglet, élément mis en évidence', (t) async {
-    t.view.physicalSize = const Size(1280, 800);
+    t.view.physicalSize = const Size(1280, 960); // la barre d'outils compte 3 outils de plus (V4.6)
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
     final l = plan();
