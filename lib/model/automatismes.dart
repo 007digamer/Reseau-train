@@ -77,6 +77,33 @@ class Feu {
       );
 }
 
+/// V4.6 : point d'intérêt posé sur une voie (arrêt possible d'un train).
+/// Un seul train par section : l'arrêter = arrêter la section.
+class Gare {
+  final String id;
+  String nom;
+  Emplacement pos;
+
+  /// Détecteur (rail ou point) dont l'activation arrête la section ; null : arrêt à la main.
+  String? detecteur;
+  Gare(this.id, this.nom, this.pos, {this.detecteur});
+  Map<String, dynamic> toJson() => {'id': id, 'nom': nom, ...pos.toJson(), 'detecteur': detecteur};
+  factory Gare.fromJson(Map<String, dynamic> j) =>
+      Gare('${j['id']}', '${j['nom'] ?? j['id']}', Emplacement.fromJson(j), detecteur: j['detecteur'] as String?);
+}
+
+/// V4.6 : détecteur posé n'importe où sur une voie ; câblé comme un bouton
+/// poussoir (une borne sur une E/S, l'autre à la masse).
+class PointDetecteur {
+  final String id;
+  String nom;
+  Emplacement pos;
+  PointDetecteur(this.id, this.nom, this.pos);
+  Map<String, dynamic> toJson() => {'id': id, 'nom': nom, ...pos.toJson()};
+  factory PointDetecteur.fromJson(Map<String, dynamic> j) =>
+      PointDetecteur('${j['id']}', '${j['nom'] ?? j['id']}', Emplacement.fromJson(j));
+}
+
 /// Canton suivant, valable quand les aiguillages sont dans ces positions.
 class Suite {
   String section;
@@ -117,6 +144,8 @@ class Automatismes {
   final List<Itineraire> itineraires;
   final List<Feu> feux;
   final List<Canton> cantons;
+  final List<Gare> gares;
+  final List<PointDetecteur> points;
   bool antiCollision;
 
   /// Test du matériel : clé de l'élément -> « ok » ou « ko ».
@@ -126,16 +155,27 @@ class Automatismes {
       {List<Itineraire>? itineraires,
       List<Feu>? feux,
       List<Canton>? cantons,
+      List<Gare>? gares,
+      List<PointDetecteur>? points,
       this.antiCollision = false,
       Map<String, String>? tests})
       : itineraires = itineraires ?? [],
         feux = feux ?? [],
         cantons = cantons ?? [],
+        gares = gares ?? [],
+        points = points ?? [],
         tests = tests ?? {};
 
   Feu? feu(String id) {
     for (final f in feux) {
       if (f.id == id) return f;
+    }
+    return null;
+  }
+
+  PointDetecteur? point(String id) {
+    for (final d in points) {
+      if (d.id == id) return d;
     }
     return null;
   }
@@ -151,6 +191,8 @@ class Automatismes {
         'itineraires': [for (final i in itineraires) i.toJson()],
         'feux': [for (final f in feux) f.toJson()],
         'cantons': [for (final c in cantons) c.toJson()],
+        'gares': [for (final g in gares) g.toJson()],
+        'detecteurs_poses': [for (final d in points) d.toJson()],
         'anti_collision': antiCollision,
         'tests': tests,
       };
@@ -161,6 +203,8 @@ class Automatismes {
       itineraires: [for (final e in _l(j['itineraires'])) Itineraire.fromJson(_m(e))],
       feux: [for (final e in _l(j['feux'])) Feu.fromJson(_m(e))],
       cantons: [for (final e in _l(j['cantons'])) Canton.fromJson(_m(e))],
+      gares: [for (final e in _l(j['gares'])) Gare.fromJson(_m(e))],
+      points: [for (final e in _l(j['detecteurs_poses'])) PointDetecteur.fromJson(_m(e))],
       antiCollision: j['anti_collision'] == true,
       tests: {for (final e in _m(j['tests']).entries) e.key: '${e.value}'},
     );

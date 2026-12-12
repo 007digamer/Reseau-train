@@ -17,10 +17,9 @@ import 'test_materiel.dart';
 const double kLargeurPanneau = 330;
 
 class PanneauPilotage extends StatefulWidget {
-  const PanneauPilotage({super.key, required this.session, required this.onFermer, this.onPoserFeu});
+  const PanneauPilotage({super.key, required this.session, required this.onFermer});
   final SimSession session;
   final VoidCallback onFermer;
-  final VoidCallback? onPoserFeu;
 
   @override
   State<PanneauPilotage> createState() => _PanneauPilotageState();
@@ -340,7 +339,7 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
             _titre(p, 'Carte'),
             _connexion(p),
             ..._commandes(p),
-            ...sectionsAutomatismes(context, s, widget.onPoserFeu),
+            ...sectionsAutomatismes(context, s),
             const SizedBox(height: 14),
             TextButton.icon(
               key: const ValueKey('test-materiel'),

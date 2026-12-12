@@ -10,8 +10,7 @@ import '../theme/theme.dart';
 
 List<RailInstance> _aiguillages(EditorController c) =>
     [for (final r in c.layout.rails) if (c.def(r.defId).estAiguillage) r];
-List<RailInstance> _detecteurs(EditorController c) =>
-    [for (final r in c.layout.rails) if (c.def(r.defId).capteur != null) r];
+List<(String, String)> _detecteurs(EditorController c) => c.detecteursDisponibles();
 List<Section> _sections(EditorController c) =>
     [for (final x in c.layout.sections) if (c.topo.sectionsAlimentees.contains(x.id)) x];
 
@@ -51,14 +50,14 @@ Widget _choixPosition(EditorController c, RailInstance r, Map<String, int> map, 
       (v) => maj(() => v == null ? map.remove(r.id) : map[r.id] = v),
     );
 
-Widget _puces(List<RailInstance> rails, Set<String> choisis, StateSetter maj) => rails.isEmpty
-    ? const Text('Aucun rail détecteur sur le plan.', style: TextStyle(fontSize: 12))
+Widget _puces(List<(String, String)> dets, Set<String> choisis, StateSetter maj) => dets.isEmpty
+    ? const Text('Aucun détecteur sur le plan.', style: TextStyle(fontSize: 12))
     : Wrap(spacing: 6, children: [
-        for (final r in rails)
+        for (final r in dets)
           FilterChip(
-              label: Text(r.id),
-              selected: choisis.contains(r.id),
-              onSelected: (v) => maj(() => v ? choisis.add(r.id) : choisis.remove(r.id))),
+              label: Text(r.$2),
+              selected: choisis.contains(r.$1),
+              onSelected: (v) => maj(() => v ? choisis.add(r.$1) : choisis.remove(r.$1))),
       ]);
 
 Widget _titreBloc(String t) => Padding(
@@ -122,13 +121,12 @@ Future<void> editerItineraire(BuildContext context, EditorController c, SimSessi
   });
 }
 
-Future<void> editerFeu(BuildContext context, EditorController c, SimSession s, {Feu? feu, Emplacement? nouveau}) async {
+Future<void> editerFeu(BuildContext context, EditorController c, {required Feu feu}) async {
   final a = c.layout.automatismes;
-  final id = feu?.id ?? _idLibre('F', a.feux.map((x) => x.id));
-  final f = feu == null ? Feu(id, 'Feu $id', nouveau!) : Feu.fromJson(feu.toJson());
+  final f = Feu.fromJson(feu.toJson());
   final r = await _dialogue(
       context,
-      feu == null ? 'Nouveau feu' : f.nom,
+      f.nom,
       (maj) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             TextFormField(
                 initialValue: f.nom, decoration: const InputDecoration(labelText: 'Nom'), onChanged: (v) => f.nom = v),
@@ -151,24 +149,15 @@ Future<void> editerFeu(BuildContext context, EditorController c, SimSession s, {
             const Text('Toucher le feu sur le plan : rouge forcé. Câblage : bouton « Auto ».',
                 style: TextStyle(fontSize: 12)),
           ]),
-      supprimable: feu != null);
+      supprimable: true);
   if (r == null) return;
+  if (r == 'supprimer') {
+    c.retirerAutomatisme(f.id);
+    return;
+  }
   c.appliquer(() {
     final i = a.feux.indexWhere((x) => x.id == f.id);
-    if (r == 'supprimer') {
-      a.feux.removeAt(i);
-      // Composant et fils du feu retirés avec lui.
-      final comps = {
-        for (final k in c.layout.cablage.composants)
-          if (k.type == 'feu_tricolore' && k.params['feu'] == f.id) k.id
-      };
-      c.layout.cablage.composants.removeWhere((k) => comps.contains(k.id));
-      c.layout.cablage.fils.removeWhere((w) => comps.contains(w.a.element) || comps.contains(w.b.element));
-    } else if (i < 0) {
-      a.feux.add(f);
-    } else {
-      a.feux[i] = f;
-    }
+    if (i >= 0) a.feux[i] = f;
   });
 }
 
@@ -233,7 +222,7 @@ Future<Suite?> _nouvelleSuite(BuildContext context, EditorController c, Map<Stri
 }
 
 /// Sections « Itinéraires », « Feux », « Cantons » du panneau de pilotage.
-List<Widget> sectionsAutomatismes(BuildContext context, SimSession s, VoidCallback? poserFeu) {
+List<Widget> sectionsAutomatismes(BuildContext context, SimSession s) {
   final c = s.c;
   final p = Pal.of(context);
   final a = c.layout.automatismes;
@@ -270,7 +259,7 @@ List<Widget> sectionsAutomatismes(BuildContext context, SimSession s, VoidCallba
           onPressed: () => editerItineraire(context, c, s),
           child: const Text('Nouvel itinéraire')),
     ],
-    if (c.layout.rails.isNotEmpty) ...[
+    if (a.feux.isNotEmpty) ...[
       titre('Feux de signalisation'),
       for (final f in a.feux)
         Row(children: [
@@ -278,19 +267,34 @@ List<Widget> sectionsAutomatismes(BuildContext context, SimSession s, VoidCallba
           const SizedBox(width: 8),
           Expanded(child: Text(f.nom, style: const TextStyle(fontSize: 14))),
           TextButton(onPressed: () => s.forcerFeu(f.id), child: Text(s.feuxForces.contains(f.id) ? 'Auto' : 'Rouge')),
-          modifier(() => editerFeu(context, c, s, feu: f)),
+          modifier(() => editerFeu(context, c, feu: f)),
         ]),
-      if (poserFeu != null) TextButton(onPressed: poserFeu, child: const Text('Poser un feu sur le plan')),
+    ],
+    if (a.gares.isNotEmpty) ...[
+      titre('Gares'),
+      for (final g in a.gares)
+        Builder(builder: (context) {
+          final sid = c.sectionDe(g.pos);
+          return Row(children: [
+            Expanded(
+                child: Text('${g.nom}${sid == null ? ' (hors section)' : ' · section ${c.section(sid)?.nom ?? sid}'}',
+                    style: const TextStyle(fontSize: 14))),
+            TextButton(
+                key: ValueKey('gare-${g.id}'),
+                onPressed: sid == null ? null : () => s.arreterGare(g),
+                child: Text(sid != null && s.section(sid).pct > 0 ? 'Arrêter' : 'À l\'arrêt')),
+          ]);
+        }),
     ],
     if (_detecteurs(c).isNotEmpty) ...[
       titre('Détecteurs (toucher pour simuler)'),
       Wrap(spacing: 6, children: [
         for (final r in _detecteurs(c))
           FilterChip(
-              key: ValueKey('detecteur-${r.id}'),
-              label: Text(r.id),
-              selected: c.occupation.detecteurs.contains(r.id),
-              onSelected: (v) => s.signalerDetecteur(r.id, v)),
+              key: ValueKey('detecteur-${r.$1}'),
+              label: Text(r.$2),
+              selected: c.occupation.detecteurs.contains(r.$1),
+              onSelected: (v) => s.signalerDetecteur(r.$1, v)),
       ]),
     ],
     if (_sections(c).length > 1) ...[

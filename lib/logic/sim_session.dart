@@ -200,8 +200,19 @@ class SimSession extends ChangeNotifier {
   }
 
   /// Détecteur annoncé par la carte, ou simulé à l'écran.
+  /// Arrête la section de la gare (un seul train par section).
+  void arreterGare(Gare g) {
+    final sid = c.sectionDe(g.pos);
+    if (sid != null) commanderSection(sid, pct: 0);
+  }
+
   void signalerDetecteur(String rail, bool actif) {
     c.occupation.detecteur(c.layout.automatismes, rail, actif, etatRail, avant: (id) => section(id).avant);
+    if (actif) {
+      for (final g in c.layout.automatismes.gares) {
+        if (g.detecteur == rail) arreterGare(g);
+      }
+    }
     _majAutomatismes();
     notifyListeners();
   }

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../logic/topology.dart';
+import '../model/automatismes.dart';
 import '../model/layout.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
 import '../widgets/num_field.dart';
+import '../screens/automatismes_ui.dart';
 import 'dialogs.dart';
 import 'editor_controller.dart';
 
@@ -37,6 +39,18 @@ class _PanneauProprietesState extends State<PanneauProprietes> {
         } else if (al != null) {
           titre = 'Alimentation ${al.id}';
           contenu = _Alim(c: c, al: al, key: ValueKey(al.id));
+        } else if (c.feuSelectionne != null) {
+          final f = c.feuSelectionne!;
+          titre = f.nom;
+          contenu = _Auto(c: c, m: f, key: ValueKey(f.id));
+        } else if (c.gareSelectionnee != null) {
+          final g = c.gareSelectionnee!;
+          titre = g.nom;
+          contenu = _Auto(c: c, m: g, key: ValueKey(g.id));
+        } else if (c.pointSelectionne != null) {
+          final d = c.pointSelectionne!;
+          titre = d.nom;
+          contenu = _Auto(c: c, m: d, key: ValueKey(d.id));
         } else if (c.selection.length == 1) {
           final r = c.rail(c.selection.first);
           if (r != null) {
@@ -702,6 +716,91 @@ class _Groupe extends StatelessWidget {
 }
 
 // ------------------------------------------------------------ marqueurs
+
+/// V4.6 : feu, gare ou détecteur posé.
+class _Auto extends StatelessWidget {
+  const _Auto({super.key, required this.c, required this.m});
+  final EditorController c;
+  final Object m;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Pal.of(context);
+    final feu = m is Feu ? m as Feu : null;
+    final gare = m is Gare ? m as Gare : null;
+    final point = m is PointDetecteur ? m as PointDetecteur : null;
+    final nom = feu?.nom ?? gare?.nom ?? point!.nom;
+    final id = feu?.id ?? gare?.id ?? point!.id;
+    final e = feu?.pos ?? gare?.pos ?? point!.pos;
+    void renommer(String v) => c.noter(() {
+          if (feu != null) feu.nom = v;
+          if (gare != null) gare.nom = v;
+          if (point != null) point.nom = v;
+        });
+    final sid = c.sectionDe(e);
+    final dets = c.detecteursDisponibles();
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      TextFormField(
+        key: ValueKey('auto-nom-$id'),
+        initialValue: nom,
+        decoration: const InputDecoration(labelText: 'Nom', isDense: true),
+        onChanged: renommer,
+      ),
+      Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(
+            'Sur ${e.rail}${e.surJonction ? ' (jonction)' : ''} · '
+            '${sid == null ? 'hors section alimentée' : 'section ${c.section(sid)?.nom ?? sid}'}',
+            style: TextStyle(fontSize: 12, color: p.texteDoux)),
+      ),
+      if (feu != null) ...[
+        SwitchListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          title: const Text('À gauche de la voie', style: TextStyle(fontSize: 13)),
+          value: feu.aGauche,
+          onChanged: (v) => c.modifierAutomatisme(() => feu.aGauche = v),
+        ),
+        FilledButton.tonal(
+          key: const ValueKey('feu-conditions'),
+          onPressed: () => editerFeu(context, c, feu: feu),
+          child: const Text('Conditions (détecteurs, aiguillages…)'),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text('Câblage : bouton « Auto » du câblage (broches de la carte ou extension 74HC595).',
+              style: TextStyle(fontSize: 12, color: p.texteDoux)),
+        ),
+      ],
+      if (gare != null) ...[
+        _ligne(
+          context,
+          'Arrêt auto',
+          DropdownButton<String?>(
+            key: const ValueKey('gare-detecteur'),
+            value: dets.any((d) => d.$1 == gare.detecteur) ? gare.detecteur : null,
+            items: [
+              const DropdownMenuItem<String?>(value: null, child: Text('à la main')),
+              for (final d in dets) DropdownMenuItem<String?>(value: d.$1, child: Text(d.$2)),
+            ],
+            onChanged: (v) => c.modifierAutomatisme(() => gare.detecteur = v),
+          ),
+        ),
+        Text('Un seul train par section : l\'arrêt coupe toute la section (Pilotage → Gares).',
+            style: TextStyle(fontSize: 12, color: p.texteDoux)),
+      ],
+      if (point != null)
+        Text('Câblé comme un bouton poussoir : une borne sur une E/S de la carte, l\'autre à la masse '
+            '(bouton « Auto » du câblage).',
+            style: TextStyle(fontSize: 12, color: p.texteDoux)),
+      const SizedBox(height: 6),
+      TextButton(
+        onPressed: () => c.retirerAutomatisme(id),
+        child: Text('Supprimer', style: TextStyle(color: p.danger)),
+      ),
+    ]);
+  }
+}
 
 class _Coupure extends StatelessWidget {
   const _Coupure({super.key, required this.c, required this.cp});

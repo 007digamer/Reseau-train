@@ -12,7 +12,7 @@ enum Ic {
   fermer, retour, chevronD, chevronG, chevronBas, chevronHaut, options, aimant,
   cible, retourner, contraste, nfc, train, reduire, crayon, reinitialiser,
   importer, exporter, livre, recherche, info, coche, rectangle, regle,
-  polarite, cube, fil, blocs, lecture, arret, puce, plan2d, debug, baguette,
+  polarite, cube, fil, blocs, lecture, arret, puce, plan2d, debug, baguette, feu, gare, detecteur,
 }
 
 class IconeFine extends StatelessWidget {
@@ -264,6 +264,22 @@ class _IconePainter extends CustomPainter {
         l(20, 10, 20, 14);
         l(18, 12, 22, 12);
         cercle(8, 6, 0.8);
+      case Ic.feu:
+        rect(8, 2.5, 8, 14, 3);
+        cercle(12, 6, 1.4, true);
+        cercle(12, 9.5, 1.4);
+        cercle(12, 13, 1.4);
+        l(12, 16.5, 12, 21.5);
+        l(9, 21.5, 15, 21.5);
+      case Ic.gare:
+        l(5, 21, 5, 3);
+        poly([5, 4, 19, 4, 15.5, 8.5, 19, 13, 5, 13]);
+      case Ic.detecteur:
+        l(2.5, 17, 21.5, 17);
+        l(2.5, 20.5, 21.5, 20.5);
+        arc(12, 14, 3, pi, pi);
+        arc(12, 14, 6.5, pi * 1.15, pi * 0.7);
+        arc(12, 14, 10, pi * 1.2, pi * 0.6);
       case Ic.debug:
         rect(3, 4.5, 18, 15, 2);
         poly([7, 9.5, 10.5, 12, 7, 14.5]);

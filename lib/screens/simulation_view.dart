@@ -38,7 +38,6 @@ class _SimulationViewState extends State<SimulationView> {
   late final SimSession _session = SimSession(widget.c);
   ModeSimulation _mode = ModeSimulation.plan;
   bool _panneau = false;
-  bool _poseFeu = false; // le prochain toucher du plan pose un feu
 
   @override
   void initState() {
@@ -78,25 +77,7 @@ class _SimulationViewState extends State<SimulationView> {
 
   void _basculerDebug() => debugVisible.value = !debugVisible.value;
 
-  void _commencerPoseFeu() {
-    setState(() {
-      _poseFeu = true;
-      _panneau = false;
-      _mode = ModeSimulation.plan;
-    });
-  }
-
   bool _toucherPlan(Offset monde) {
-    if (_poseFeu) {
-      final e = widget.c.emplacementSous(monde);
-      if (e == null) {
-        _message('Touchez une voie.');
-      } else {
-        setState(() => _poseFeu = false);
-        editerFeu(context, widget.c, _session, nouveau: e);
-      }
-      return true;
-    }
     final f = widget.c.feuSous(monde);
     if (f == null) return false;
     _session.forcerFeu(f.id);
@@ -107,7 +88,7 @@ class _SimulationViewState extends State<SimulationView> {
   bool _toucherLongPlan(Offset monde) {
     final f = widget.c.feuSous(monde);
     if (f == null) return false;
-    editerFeu(context, widget.c, _session, feu: f);
+    editerFeu(context, widget.c, feu: f);
     return true;
   }
 
@@ -279,8 +260,7 @@ class _SimulationViewState extends State<SimulationView> {
             bottom: 0,
             child: PanneauPilotage(
                 session: _session,
-                onFermer: () => setState(() => _panneau = false),
-                onPoserFeu: _commencerPoseFeu),
+                onFermer: () => setState(() => _panneau = false)),
           ),
         if (_mode == ModeSimulation.plan || _mode == ModeSimulation.vue3d) ...[
           Positioned(
@@ -292,17 +272,6 @@ class _SimulationViewState extends State<SimulationView> {
           ),
           Positioned(right: 12, bottom: 12, child: _interrupteurLumieres(Pal.of(context))),
         ],
-        if (_poseFeu)
-          Positioned(
-            top: 12,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: FilledButton(
-                  onPressed: () => setState(() => _poseFeu = false),
-                  child: const Text('Touchez la voie où poser le feu (ici : annuler)')),
-            ),
-          ),
       ]);
 
   Widget _pleinEcran(Pal p) {

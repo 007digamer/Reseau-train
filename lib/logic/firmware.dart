@@ -5,6 +5,7 @@
 // Sécurités : les bobines d'aiguillage ne reçoivent que des impulsions
 // brèves, une à la fois ; sans nouvelle de l'application pendant 3 s, la
 // traction est coupée.
+import 'montage.dart';
 import '../model/cablage.dart';
 import '../model/composants.dart';
 import '../model/layout.dart';
@@ -182,6 +183,21 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   }
   for (final x in warn) {
     w('// ⚠ $x');
+  }
+  // V4.6 : liste du câblage, fil par fil (annotation).
+  final etapes = etapesMontage(l, def);
+  if (etapes.isNotEmpty) {
+    w('//');
+    w('// ===== CÂBLAGE (${etapes.length} fil(s)) =====');
+    var groupe = -1;
+    for (final e in etapes) {
+      if (e.groupe != groupe) {
+        groupe = e.groupe;
+        w('// -- ${kGroupesMontage[groupe]}');
+      }
+      w('//   ${e.texte.replaceAll(RegExp(r'[\r\n]+'), ' ')}');
+    }
+    w('//');
   }
   if (nfc) {
     w('// Bibliothèques : « Adafruit PN532 » et « Adafruit BusIO ».');

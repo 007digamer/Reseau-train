@@ -15,6 +15,7 @@ import 'package:reseaux/logic/sim_session.dart';
 import 'package:reseaux/model/automatismes.dart';
 import 'package:reseaux/model/catalogue.dart';
 import 'package:reseaux/model/layout.dart';
+import 'package:reseaux/screens/debug_flottant.dart';
 import 'package:reseaux/screens/simulation_view.dart';
 import 'package:reseaux/screens/test_materiel.dart';
 import 'package:reseaux/services/liaison.dart';
@@ -248,5 +249,68 @@ void main() {
     expect(c.layout.automatismes.tests['aig:R3:0'], 'ko');
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
+  });
+
+  test('Conception : poser un feu, une gare et un détecteur, puis les retirer', () {
+    final c = plan(aiguillages: 0);
+    final pos = c.versEcran(const Offset(184, 100));
+    for (final m in [ModeEdition.feu, ModeEdition.gare, ModeEdition.detecteur]) {
+      c.changerMode(m);
+      c.tap(pos);
+    }
+    final a = c.layout.automatismes;
+    expect((a.feux.length, a.gares.length, a.points.length), (1, 1, 1));
+    expect(c.sectionDe(a.gares.first.pos), lignes(c).$1);
+    final relu = Layout.fromJson(c.layout.toJson()).automatismes;
+    expect((relu.feux.length, relu.gares.length, relu.points.length), (1, 1, 1));
+    expect(relu.points.first.id, a.points.first.id);
+    // Les rails retirés emportent leurs marqueurs.
+    c.changerMode(ModeEdition.selection);
+    c.selection.add('R1');
+    c.supprimer();
+    expect((a.feux.length, a.gares.length, a.points.length), (0, 0, 0));
+  });
+
+  test('détecteur posé : câblé comme un bouton, annoncé au croquis, arrête la gare', () async {
+    final c = plan(aiguillages: 0);
+    final (a, _) = lignes(c);
+    c.layout.automatismes
+      ..points.add(PointDetecteur('D1', 'Entrée gare', const Emplacement.surRail('R1', 0, 100)))
+      ..gares.add(Gare('G1', 'Gare', const Emplacement.surRail('R1', 0, 20), detecteur: 'D1'));
+    cabler(c);
+    expect(c.materiel.detecteurs.keys, contains('D1'));
+    final code = genererFirmware(c.layout, c.def, c.topo).code;
+    expect(code, contains('"D1"'));
+    // Annotation du câblage en tête du croquis.
+    expect(code, contains('===== CÂBLAGE'));
+    expect(code.indexOf('===== CÂBLAGE'), lessThan(code.indexOf('#include <Arduino.h>')));
+    expect(RegExp(r'^//   .* → .*$', multiLine: true).allMatches(code).length, c.layout.cablage.fils.length);
+
+    final (faux, liaison) = await connectee();
+    final s = SimSession(c, liaison: liaison);
+    s.commanderSection(a, pct: 50);
+    expect(faux.envoye.last, 'SEC $a 50 A');
+    faux.ctl.add('ETAT DET D1 1\n');
+    await Future<void>.delayed(Duration.zero);
+    expect(faux.envoye.last, 'SEC $a 0 A');
+    s.dispose();
+    await liaison.deconnecter();
+  });
+
+  testWidgets('débogage flottant : suit le doigt sans retard', (t) async {
+    addTearDown(() => debugVisible.value = false);
+    await t.pumpWidget(MaterialApp(
+        theme: construireTheme(Brightness.light), builder: coucheDebug, home: const Scaffold(body: SizedBox())));
+    debugVisible.value = true;
+    await t.pumpAndSettle();
+    final avant = t.getTopLeft(find.byKey(const ValueKey('debug-liaison')));
+    final g = await t.startGesture(t.getCenter(find.byKey(const ValueKey('debug-entete'))) - const Offset(150, 0));
+    for (var i = 0; i < 10; i++) {
+      await g.moveBy(const Offset(-6, -4)); // plusieurs événements entre deux rendus
+    }
+    await g.up();
+    await t.pumpAndSettle();
+    final apres = t.getTopLeft(find.byKey(const ValueKey('debug-liaison')));
+    expect(apres - avant, const Offset(-60, -40));
   });
 }

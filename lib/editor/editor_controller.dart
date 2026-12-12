@@ -25,7 +25,7 @@ import '../theme/theme.dart';
 /// Nombre de couleurs de section (taille de Pal.sections).
 const int kNbCouleursSections = 12;
 
-enum ModeEdition { selection, vue, coupure, alimentation }
+enum ModeEdition { selection, vue, coupure, alimentation, feu, gare, detecteur }
 
 enum _Geste { aucun, pan, zoom, deplacement, rotation, rotationDoigts, marqueur, rectangle }
 
@@ -229,23 +229,6 @@ class EditorController extends ChangeNotifier {
   /// Vrai si le segment ne fait pas partie de la ligne mise en avant.
   bool segmentEstompe(String cle) => ligneIsolee != null && topo.sectionParSegment[cle] != ligneIsolee;
 
-  /// V4.6 : point de voie le plus proche (pose d'un feu).
-  Emplacement? emplacementSous(Offset monde) {
-    Emplacement? best;
-    var bestD = kLargeurBallast / 2 + 12 / scale;
-    for (final r in layout.rails.reversed) {
-      final d = def(r.defId);
-      final local = Pose.worldToLocal(monde, r.pose);
-      for (var pi = 0; pi < d.chemins.length; pi++) {
-        final (dist, t) = d.chemins[pi].geom.nearest(local);
-        if (dist >= bestD) continue;
-        bestD = dist;
-        best = Emplacement.surRail(r.id, pi, t);
-      }
-    }
-    return best;
-  }
-
   /// Position d'un feu à l'écran du plan (à côté de la voie).
   Offset? positionFeu(Feu f) {
     final pose = poseEmplacement(f.pos);
@@ -428,7 +411,7 @@ class EditorController extends ChangeNotifier {
   void changerMode(ModeEdition m) {
     mode = m;
     marqueurSelectionne = null;
-    if (m == ModeEdition.coupure || m == ModeEdition.alimentation) {
+    if (m != ModeEdition.selection && m != ModeEdition.vue) {
       selection.clear();
       multiSelection = false;
     }
@@ -628,8 +611,97 @@ class EditorController extends ChangeNotifier {
     for (final a in layout.alimentations) {
       if (a.id == id) return a;
     }
-    return null;
+    final au = layout.automatismes;
+    for (final f in au.feux) {
+      if (f.id == id) return f;
+    }
+    for (final g in au.gares) {
+      if (g.id == id) return g;
+    }
+    return au.point(id);
   }
+
+  Feu? get feuSelectionne {
+    final m = marqueurSelectionne == null ? null : _marqueur(marqueurSelectionne!);
+    return m is Feu ? m : null;
+  }
+
+  Gare? get gareSelectionnee {
+    final m = marqueurSelectionne == null ? null : _marqueur(marqueurSelectionne!);
+    return m is Gare ? m : null;
+  }
+
+  PointDetecteur? get pointSelectionne {
+    final m = marqueurSelectionne == null ? null : _marqueur(marqueurSelectionne!);
+    return m is PointDetecteur ? m : null;
+  }
+
+  /// Détecteurs utilisables : rails de détection et détecteurs posés (id, nom).
+  List<(String, String)> detecteursDisponibles() => [
+        for (final r in layout.rails)
+          if (def(r.defId).capteur != null) (r.id, 'Rail ${r.id}'),
+        for (final d in layout.automatismes.points) (d.id, d.nom),
+      ];
+
+  /// Section alimentée qui porte cet emplacement (null : aucune).
+  String? sectionDe(Emplacement e) {
+    final r = rail(e.rail);
+    if (r == null) return null;
+    final d = def(r.defId);
+    int? chemin;
+    var t = e.t ?? 0;
+    if (e.surJonction) {
+      for (var pi = 0; pi < d.chemins.length; pi++) {
+        final ch = d.chemins[pi];
+        if (ch.de == e.connecteur) {
+          chemin = pi;
+          t = 0;
+          break;
+        }
+        if (ch.vers == e.connecteur) {
+          chemin = pi;
+          t = ch.geom.length;
+          break;
+        }
+      }
+    } else {
+      chemin = e.chemin;
+    }
+    if (chemin == null) return null;
+    final ts = topo.coupuresParChemin[cleChemin(r.id, chemin)] ?? const <double>[];
+    final sid = topo.sectionParSegment[cleSegment(r.id, chemin, ts.where((x) => x < t).length)];
+    return sid != null && topo.sectionsAlimentees.contains(sid) ? sid : null;
+  }
+
+  /// Position (monde) du symbole d'un marqueur d'automatisme.
+  Offset? positionMarqueur(Object m) {
+    if (m is Feu) return positionFeu(m);
+    final e = m is Gare ? m.pos : (m is PointDetecteur ? m.pos : null);
+    return e == null ? null : poseEmplacement(e)?.offset;
+  }
+
+  /// Retire un feu, une gare ou un détecteur posé (et son composant de câblage).
+  void retirerAutomatisme(String id) => _commit(() {
+        _retirerAuto(id);
+        if (marqueurSelectionne == id) marqueurSelectionne = null;
+      });
+
+  void _retirerAuto(String id) {
+    final a = layout.automatismes;
+    a.feux.removeWhere((x) => x.id == id);
+    a.gares.removeWhere((x) => x.id == id);
+    a.points.removeWhere((x) => x.id == id);
+    final comps = {
+      for (final k in layout.cablage.composants)
+        if ((k.type == 'feu_tricolore' && k.params['feu'] == id) ||
+            (k.type == 'detecteur_point' && k.params['detecteur'] == id))
+          k.id
+    };
+    layout.cablage.composants.removeWhere((k) => comps.contains(k.id));
+    layout.cablage.fils.removeWhere((w) => comps.contains(w.a.element) || comps.contains(w.b.element));
+  }
+
+  void modifierAutomatisme(void Function() f) => _commit(f);
 
   Coupure? get coupureSelectionnee {
     final m = marqueurSelectionne == null ? null : _marqueur(marqueurSelectionne!);
@@ -662,6 +734,26 @@ class EditorController extends ChangeNotifier {
     }
     for (final a in layout.alimentations) {
       tester(a.id, a.pos);
+    }
+    final au = layout.automatismes;
+    void testerPos(String id, Object m) {
+      final p = positionMarqueur(m);
+      if (p == null) return;
+      final dd = (p - monde).distance;
+      if (dd < bestD) {
+        bestD = dd;
+        best = id;
+      }
+    }
+
+    for (final f in au.feux) {
+      testerPos(f.id, f);
+    }
+    for (final g in au.gares) {
+      testerPos(g.id, g);
+    }
+    for (final d in au.points) {
+      testerPos(d.id, d);
     }
     return best;
   }
@@ -1131,6 +1223,7 @@ class EditorController extends ChangeNotifier {
       _commit(() {
         layout.coupures.removeWhere((c) => c.id == m);
         layout.alimentations.removeWhere((a) => a.id == m);
+        _retirerAuto(m);
         marqueurSelectionne = null;
       });
       return;
@@ -1141,6 +1234,14 @@ class EditorController extends ChangeNotifier {
       layout.rails.removeWhere((r) => ids.contains(r.id));
       layout.coupures.removeWhere((c) => ids.contains(c.pos.rail));
       layout.alimentations.removeWhere((a) => ids.contains(a.pos.rail));
+      final au = layout.automatismes;
+      for (final id in [
+        for (final f in au.feux) if (ids.contains(f.pos.rail)) f.id,
+        for (final g in au.gares) if (ids.contains(g.pos.rail)) g.id,
+        for (final d in au.points) if (ids.contains(d.pos.rail)) d.id,
+      ]) {
+        _retirerAuto(id);
+      }
       selection.clear();
       multiSelection = false;
     });
@@ -1488,7 +1589,20 @@ class EditorController extends ChangeNotifier {
     }
     if (coupure && layout.coupures.any((c) => memeEmplacement(c.pos, e))) return;
     _commit(() {
-      if (coupure) {
+      final au = layout.automatismes;
+      if (mode == ModeEdition.feu) {
+        final id = _nouvelId('feu', 'F', (id) => _marqueur(id) != null);
+        au.feux.add(Feu(id, 'Feu $id', e));
+        marqueurSelectionne = id;
+      } else if (mode == ModeEdition.gare) {
+        final id = _nouvelId('gare', 'G', (id) => _marqueur(id) != null);
+        au.gares.add(Gare(id, 'Gare $id', e));
+        marqueurSelectionne = id;
+      } else if (mode == ModeEdition.detecteur) {
+        final id = _nouvelId('detecteur', 'D', (id) => _marqueur(id) != null);
+        au.points.add(PointDetecteur(id, 'Détecteur $id', e));
+        marqueurSelectionne = id;
+      } else if (coupure) {
         final id = _nouvelId('coupure', 'C', (id) => _marqueur(id) != null);
         layout.coupures.add(Coupure(id, e));
         marqueurSelectionne = id;
@@ -1513,6 +1627,12 @@ class EditorController extends ChangeNotifier {
       }
       m.pos = e;
     } else if (m is Alimentation) {
+      m.pos = e;
+    } else if (m is Feu) {
+      m.pos = e;
+    } else if (m is Gare) {
+      m.pos = e;
+    } else if (m is PointDetecteur) {
       m.pos = e;
     }
     _gesteModifie = true;

@@ -1,6 +1,7 @@
 // V4.0.2 : fenêtre de débogage de la liaison — tout ce qui est envoyé à la
 // carte (TX) ou reçu d'elle (RX), les alertes (commande non envoyée, erreur,
 // redémarrage) et une ligne pour envoyer une commande à la main.
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -89,6 +90,7 @@ class _DebugLiaisonState extends State<DebugLiaison> {
               return GestureDetector(
                 key: const ValueKey('debug-entete'),
                 behavior: HitTestBehavior.opaque,
+                dragStartBehavior: DragStartBehavior.down, // suit le doigt dès le contact
                 onPanUpdate: widget.onGlisser == null ? null : (d) => widget.onGlisser!(d.delta),
                 child: Padding(
                 padding: const EdgeInsets.fromLTRB(12, 6, 4, 0),

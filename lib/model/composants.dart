@@ -292,6 +292,19 @@ final ComposantDef _bouton = ComposantDef(
   parametresDefaut: const {'cible': null, 'etat': 0},
 );
 
+/// V4.6 : détecteur posé sur la voie dans Conception ; câblé comme un bouton.
+final ComposantDef _detecteurPoint = ComposantDef(
+  'detecteur_point',
+  'Détecteur de voie',
+  'entree',
+  80,
+  const [
+    BrocheDef('A', 'contact', nom: '1', requis: true),
+    BrocheDef('B', 'contact', nom: '2', droite: true, requis: true),
+  ],
+  parametresDefaut: const {'detecteur': null},
+);
+
 /// V4.6 : feu de signalisation à LED (cathode commune, résistances comprises
 /// ou à ajouter : 220 à 330 Ω par couleur).
 final ComposantDef _feu = ComposantDef(
@@ -352,7 +365,7 @@ ComposantDef boitierJouef(int n) {
 }
 
 final List<ComposantDef> kComposantsIntegres = [
-  _mega, _uno, _esp32, _l298n, _relais(1), _relais(2), _relais(4), _led, _ampoule, _feu, _ext595, _bouton,
+  _mega, _uno, _esp32, _l298n, _relais(1), _relais(2), _relais(4), _led, _ampoule, _feu, _ext595, _detecteurPoint, _bouton,
   boitierJouef(kBoitierDefaut), _alim, _alimAc,
 ];
 

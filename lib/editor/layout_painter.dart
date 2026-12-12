@@ -9,6 +9,7 @@ import '../model/geometry.dart';
 import '../model/layout.dart';
 import '../model/track_def.dart';
 import '../theme/theme.dart';
+import '../services/reglages.dart';
 import 'editor_controller.dart';
 
 class _DefPaths {
@@ -101,7 +102,7 @@ const Color _kPlus = Color(0xFFD93A2B);
 const Color _kMoins = Color(0xFF2B6FD9);
 
 class LayoutPainter extends CustomPainter {
-  LayoutPainter(this.c, {this.lectureSeule = false}) : super(repaint: c);
+  LayoutPainter(this.c, {this.lectureSeule = false}) : super(repaint: Listenable.merge([c, selectionLignes]));
   final EditorController c;
 
   /// Vue de la simulation : pas de sélection, de poignée ni d'extrémités.
@@ -135,6 +136,7 @@ class LayoutPainter extends CustomPainter {
     if (!lectureSeule) _connecteursLibres(canvas, px);
     _marqueurs(canvas, px);
     _feux(canvas, px);
+    _pointsAuto(canvas, px);
     if (c.snapIndicateur != null && !lectureSeule) {
       canvas.drawCircle(
           c.snapIndicateur!,
@@ -201,6 +203,10 @@ class LayoutPainter extends CustomPainter {
       canvas.drawRect(r, bord);
     }
   }
+
+  /// Simulation avec « Surlignage : non » : ballast neutre, sections non colorées.
+  Color _couleurBallast(String? sectionId) =>
+      lectureSeule && !selectionLignes.value ? c.pal.ballastNeutre : c.couleurSection(sectionId);
 
   void _rail(Canvas canvas, RailInstance r, double px, bool details) {
     final d = c.def(r.defId);
@@ -283,7 +289,7 @@ class LayoutPainter extends CustomPainter {
       final ts = c.topo.coupuresParChemin[cleChemin(r.id, pi)];
       if (ts == null || ts.isEmpty) {
         final ks = cleSegment(r.id, pi, 0);
-        final col = c.couleurSection(c.topo.sectionParSegment[ks]);
+        final col = _couleurBallast(c.topo.sectionParSegment[ks]);
         trait.color = _avecAlpha(col, ligne != null && c.segmentEstompe(ks) ? 0x28 : alphaBallast);
         canvas.drawPath(dp.centres[pi], trait);
       } else {
@@ -291,7 +297,7 @@ class LayoutPainter extends CustomPainter {
         final bornes = <double>[0, ...ts, g.length];
         for (var k = 0; k < bornes.length - 1; k++) {
           final ks = cleSegment(r.id, pi, k);
-          final col = c.couleurSection(c.topo.sectionParSegment[ks]);
+          final col = _couleurBallast(c.topo.sectionParSegment[ks]);
           trait.color = _avecAlpha(col, ligne != null && c.segmentEstompe(ks) ? 0x28 : alphaBallast);
           canvas.drawPath(_troncon(d, pi, bornes[k], bornes[k + 1]).centre, trait);
         }
@@ -449,12 +455,54 @@ class LayoutPainter extends CustomPainter {
     }
   }
 
+  /// V4.6 : gares (drapeau) et détecteurs posés (losange).
+  void _pointsAuto(Canvas canvas, double px) {
+    final a = c.layout.automatismes;
+    final r = math.max(7.0, 7 * px);
+    for (final g in a.gares) {
+      final o = c.positionMarqueur(g);
+      if (o == null) continue;
+      if (c.marqueurSelectionne == g.id && !lectureSeule) {
+        canvas.drawCircle(o, r * 1.9, Paint()..color = p.selection);
+      }
+      canvas.drawLine(o + Offset(0, r * 1.3), o - Offset(0, r * 1.6), Paint()
+        ..strokeWidth = math.max(2.0, 2 * px)
+        ..color = const Color(0xFF37474F));
+      canvas.drawPath(
+          Path()
+            ..moveTo(o.dx, o.dy - r * 1.6)
+            ..lineTo(o.dx + r * 1.7, o.dy - r * 1.0)
+            ..lineTo(o.dx, o.dy - r * 0.3)
+            ..close(),
+          Paint()..color = const Color(0xFF1E88E5));
+    }
+    for (final d in a.points) {
+      final o = c.positionMarqueur(d);
+      if (o == null) continue;
+      if (c.marqueurSelectionne == d.id && !lectureSeule) {
+        canvas.drawCircle(o, r * 1.9, Paint()..color = p.selection);
+      }
+      final actif = lectureSeule && c.occupation.detecteurs.contains(d.id);
+      canvas.drawPath(
+          Path()
+            ..moveTo(o.dx, o.dy - r)
+            ..lineTo(o.dx + r, o.dy)
+            ..lineTo(o.dx, o.dy + r)
+            ..lineTo(o.dx - r, o.dy)
+            ..close(),
+          Paint()..color = actif ? const Color(0xFFE53935) : const Color(0xFF8E24AA));
+    }
+  }
+
   /// V4.6 : feux à trois couleurs (hors simulation : tous éteints).
   void _feux(Canvas canvas, double px) {
     for (final f in c.layout.automatismes.feux) {
       final o = c.positionFeu(f);
       if (o == null) continue;
       final r = math.max(6.0, 5 * px);
+      if (c.marqueurSelectionne == f.id && !lectureSeule) {
+        canvas.drawCircle(o, r * 4, Paint()..color = p.selection);
+      }
       canvas.drawRRect(
           RRect.fromRectAndRadius(Rect.fromCenter(center: o, width: r * 2.6, height: r * 7), Radius.circular(r)),
           Paint()..color = const Color(0xFF1F2428));

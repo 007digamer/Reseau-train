@@ -657,6 +657,42 @@ class _Autocableur {
     }
   }
 
+  /// Détecteurs posés dans Conception : un composant chacun, câblé comme un bouton.
+  void detecteursPoses() {
+    for (final d in l.automatismes.points) {
+      var k = cab.composants.where((x) => x.type == 'detecteur_point' && x.params['detecteur'] == d.id).firstOrNull;
+      if (k == null) {
+        k = ajouter('detecteur_point');
+        k.nom = d.nom;
+        k.params['detecteur'] = d.id;
+      }
+      if (materiel.detecteurs.containsKey(d.id)) continue;
+      final a = Borne.composant(k.id, 'A'), b = Borne.composant(k.id, 'B');
+      bool aLaMasse(Borne x) => surNoeud(x, (c, br) => c.def?.broche(br)?.type == 'gnd') != null;
+      Borne? signal, retour;
+      if (libre(a) && libre(b)) {
+        (signal, retour) = (a, b);
+      } else if (libre(a) && aLaMasse(b)) {
+        signal = a;
+      } else if (libre(b) && aLaMasse(a)) {
+        signal = b;
+      } else {
+        impossibles.add('${k.nom} : câblage manuel, laissé tel quel');
+        continue;
+      }
+      if (signal != null) {
+        final pins = broches(1);
+        if (pins == null) {
+          sansBroche(k.nom);
+          continue;
+        }
+        fil(signal, borneCarte(pins.first));
+        cables.add('${k.nom} : →${nomBroche(pins.first)}');
+      }
+      if (retour != null) fil(retour, masse, _noir);
+    }
+  }
+
   // ------------------------------------------------------------ feux (V4.6)
   static const _couleursFeu = ['R', 'O', 'V'];
 
@@ -774,7 +810,7 @@ class _Autocableur {
       ['carte', 'alimentation'],
       ['puissance'],
       ['relais', 'extension'],
-      ['sortie'],
+      ['sortie', 'entree'],
     ]) {
       var y = haut, largeur = 0.0;
       for (final k in ajoutes.where((k) => groupe.contains(k.def!.categorie))) {
@@ -804,6 +840,7 @@ class _Autocableur {
     detecteurs();
     lampes();
     boutons();
+    detecteursPoses();
     feux();
     completerModules();
     placer();

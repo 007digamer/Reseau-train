@@ -136,6 +136,9 @@ class _BarreOutils extends StatelessWidget {
               mode(ModeEdition.vue, Ic.deplacer, 'Déplacer la vue'),
               mode(ModeEdition.coupure, Ic.ciseaux, 'Placer une coupure'),
               mode(ModeEdition.alimentation, Ic.eclair, 'Placer une alimentation'),
+              mode(ModeEdition.feu, Ic.feu, 'Placer un feu 3 couleurs'),
+              mode(ModeEdition.gare, Ic.gare, 'Placer une gare (point d\'arrêt)'),
+              mode(ModeEdition.detecteur, Ic.detecteur, 'Placer un détecteur'),
               separateur(),
               outil(
                 Ic.aimant,
@@ -237,6 +240,10 @@ class _BarreEtat extends StatelessWidget {
             'Toucher une jonction ou un rail pour poser une coupure · glisser pour la déplacer',
           ModeEdition.alimentation =>
             'Toucher une jonction ou un rail pour poser une alimentation · glisser pour la déplacer',
+          ModeEdition.feu => 'Toucher un rail pour poser un feu · glisser pour le déplacer · réglages dans le panneau',
+          ModeEdition.gare => 'Toucher un rail pour poser une gare (point d\'arrêt de la section) · glisser pour la déplacer',
+          ModeEdition.detecteur =>
+            'Toucher un rail pour poser un détecteur (câblé comme un bouton poussoir) · glisser pour le déplacer',
         };
         final style = TextStyle(fontSize: 11.5, color: p.texteFaible);
         return Container(

@@ -506,6 +506,20 @@ class _Ctx {
           }
         }
       }
+      if (c.type == 'detecteur_point') {
+        final id = c.params['detecteur'];
+        final a = Borne.composant(c.id, 'A'), b = Borne.composant(c.id, 'B');
+        if (id is String && l.automatismes.point(id) != null && res.net(a) != res.net(b)) {
+          for (final (x, y) in [(a, b), (b, a)]) {
+            if (!_aLaMasse(y)) continue;
+            final pin = gpioDe(x);
+            if (pin != null) {
+              m.detecteurs[id] = pin;
+              break;
+            }
+          }
+        }
+      }
       if (c.type == 'led' || c.type == 'ampoule') {
         final borne = Borne.composant(c.id, c.type == 'led' ? 'A' : 'B1');
         final cm = commandeDuNet(borne);

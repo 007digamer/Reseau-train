@@ -1,6 +1,7 @@
 // V4.6 : la fenêtre de débogage flotte au-dessus de tous les écrans (et des
 // dialogues) tant qu'elle est activée. Déplaçable par son en-tête,
 // redimensionnable par le coin, réductible en pastille.
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
 
 import '../services/liaison.dart';
@@ -50,7 +51,9 @@ class _FlottanteState extends State<_Flottante> {
     final voulue = _position ?? Offset(ecran.width - l - 80, ecran.height - h - 70);
     final x = voulue.dx.clamp(0.0, (ecran.width - largeur).clamp(0.0, double.infinity));
     final y = voulue.dy.clamp(0.0, (ecran.height - hauteur).clamp(0.0, double.infinity));
-    void glisser(Offset d) => _maj(() => _position = Offset(x, y) + d);
+    // Cumul sur la valeur courante (pas sur celle du dernier rendu) : plusieurs
+    // événements de doigt peuvent arriver entre deux rendus.
+    void glisser(Offset d) => _maj(() => _position = (_position ?? Offset(x, y)) + d);
     return Stack(children: [
       Positioned(
         left: x,
@@ -59,6 +62,7 @@ class _FlottanteState extends State<_Flottante> {
         height: hauteur,
         child: _reduite
             ? GestureDetector(
+                dragStartBehavior: DragStartBehavior.down,
                 onPanUpdate: (d) => glisser(d.delta),
                 child: FilledButton(
                     key: const ValueKey('debug-agrandir'),
@@ -81,9 +85,10 @@ class _FlottanteState extends State<_Flottante> {
                   child: GestureDetector(
                     key: const ValueKey('debug-redimensionner'),
                     behavior: HitTestBehavior.opaque,
+                    dragStartBehavior: DragStartBehavior.down,
                     onPanUpdate: (d) => _maj(() {
-                      _position = Offset(x, y);
-                      _taille = Size(l + d.delta.dx, h + d.delta.dy);
+                      _position ??= Offset(x, y);
+                      _taille = Size(_taille.width + d.delta.dx, _taille.height + d.delta.dy);
                     }),
                     child: Icon(Icons.south_east, size: 18, color: p.texteFaible),
                   ),
