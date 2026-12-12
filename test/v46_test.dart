@@ -253,10 +253,15 @@ void main() {
 
   test('Conception : poser un feu, une gare et un détecteur, puis les retirer', () {
     final c = plan(aiguillages: 0);
-    // Trois endroits distants : un marqueur proche serait sélectionné au lieu d'en poser un autre.
-    for (final (m, x) in [(ModeEdition.feu, 125.0), (ModeEdition.gare, 184.0), (ModeEdition.detecteur, 243.0)]) {
+    // Endroits distants des marqueurs existants (alimentations comprises) : un marqueur
+    // proche serait sélectionné au lieu d'en poser un autre.
+    for (final (m, x, y) in [
+      (ModeEdition.feu, 184.0, 300.0),
+      (ModeEdition.gare, 184.0, 100.0),
+      (ModeEdition.detecteur, 243.0, 100.0)
+    ]) {
       c.changerMode(m);
-      c.tap(c.versEcran(Offset(x, 100)));
+      c.tap(c.versEcran(Offset(x, y)));
     }
     final a = c.layout.automatismes;
     expect((a.feux.length, a.gares.length, a.points.length), (1, 1, 1));
@@ -266,7 +271,7 @@ void main() {
     expect(relu.points.first.id, a.points.first.id);
     // Les rails retirés emportent leurs marqueurs.
     c.changerMode(ModeEdition.selection);
-    c.selection.add('R1');
+    c.selection.addAll(['R1', 'R2']);
     c.supprimer();
     expect((a.feux.length, a.gares.length, a.points.length), (0, 0, 0));
   });
