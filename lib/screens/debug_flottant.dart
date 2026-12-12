@@ -39,13 +39,6 @@ class _FlottanteState extends State<_Flottante> {
     _entree.markNeedsBuild();
   }
 
-  @override
-  void dispose() {
-    if (_entree.mounted) _entree.remove();
-    _entree.dispose();
-    super.dispose();
-  }
-
   Widget _contenu(BuildContext context) {
     final p = Pal.of(context);
     final mq = MediaQuery.of(context);

@@ -159,7 +159,7 @@ void main() {
 
   test('câblage auto des feux, croquis, montage, matériel, enregistrement', () {
     for (final (nb, extension) in [(1, false), (12, true)]) {
-      final c = plan(feux: nb);
+      final c = plan(aiguillages: 0, feux: nb);
       cabler(c);
       final m = c.materiel;
       expect(m.feux.length, nb);
