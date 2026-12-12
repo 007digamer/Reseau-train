@@ -423,12 +423,12 @@ class LayoutPainter extends CustomPainter {
       final a = pose.offset + n * 24, b = pose.offset - n * 24;
       if (c.marqueurSelectionne == cp.id && !lectureSeule) {
         canvas.drawLine(a, b, Paint()
-          ..strokeWidth = math.max(9.0, 9 * px)
+          ..strokeWidth = math.max(9.0, 3 * px)
           ..strokeCap = StrokeCap.round
           ..color = p.selection);
       }
       canvas.drawLine(a, b, Paint()
-        ..strokeWidth = math.max(4.0, 4 * px)
+        ..strokeWidth = math.max(4.0, 2 * px)
         ..strokeCap = StrokeCap.round
         ..color = _dim(cp.type == 'double' ? p.coupureDouble : p.coupureSimple,
             lectureSeule && c.ligneIsolee != null && !_coupureDeLaLigne(cp)));
@@ -436,10 +436,10 @@ class LayoutPainter extends CustomPainter {
     for (final al in c.layout.alimentations) {
       final pose = c.poseEmplacement(al.pos);
       if (pose == null) continue;
-      final rayon = math.max(10.0, 11 * px);
+      final rayon = math.max(11.0, 3 * px); // taille réelle (mm) : suit le zoom
       final o = pose.offset;
       if (c.marqueurSelectionne == al.id && !lectureSeule) {
-        canvas.drawCircle(o, rayon + 4 * px, Paint()..color = p.selection);
+        canvas.drawCircle(o, rayon + 4, Paint()..color = p.selection);
       }
       final hors = lectureSeule && c.ligneIsolee != null && c.topo.sectionParAlim[al.id] != c.ligneIsolee;
       canvas.drawCircle(o, rayon, Paint()..color = _dim(p.alim, hors));
@@ -458,7 +458,7 @@ class LayoutPainter extends CustomPainter {
   /// V4.6 : gares (drapeau) et détecteurs posés (losange).
   void _pointsAuto(Canvas canvas, double px) {
     final a = c.layout.automatismes;
-    final r = math.max(7.0, 7 * px);
+    final r = math.max(7.0, 2 * px);
     for (final g in a.gares) {
       final o = c.positionMarqueur(g);
       if (o == null) continue;
@@ -466,7 +466,7 @@ class LayoutPainter extends CustomPainter {
         canvas.drawCircle(o, r * 1.9, Paint()..color = p.selection);
       }
       canvas.drawLine(o + Offset(0, r * 1.3), o - Offset(0, r * 1.6), Paint()
-        ..strokeWidth = math.max(2.0, 2 * px)
+        ..strokeWidth = math.max(2.0, px)
         ..color = const Color(0xFF37474F));
       canvas.drawPath(
           Path()
@@ -499,7 +499,7 @@ class LayoutPainter extends CustomPainter {
     for (final f in c.layout.automatismes.feux) {
       final o = c.positionFeu(f);
       if (o == null) continue;
-      final r = math.max(6.0, 5 * px);
+      final r = math.max(6.0, 2 * px);
       if (c.marqueurSelectionne == f.id && !lectureSeule) {
         canvas.drawCircle(o, r * 4, Paint()..color = p.selection);
       }
