@@ -49,6 +49,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      # L'image Windows n'a plus « unzip », requis par flutter-action.
+      - run: choco install unzip -y --no-progress
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
