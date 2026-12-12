@@ -108,6 +108,10 @@ Future<void> dialogueFirmware(BuildContext context, EditorController c, {bool nf
           TextButton(
               onPressed: () => Clipboard.setData(ClipboardData(text: r.code)), child: const Text('Copier')),
           TextButton(
+              key: const ValueKey('partager-croquis'),
+              onPressed: () => Storage.partager('reseaux_pilotage.ino', r.code),
+              child: const Text('Partager')),
+          TextButton(
               onPressed: () => Storage.exporter('reseaux_pilotage.ino', r.code),
               child: const Text('Enregistrer…')),
           FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Fermer')),
@@ -131,6 +135,7 @@ Future<void> _croquisPont(BuildContext context) {
       ),
       actions: [
         TextButton(onPressed: () => Clipboard.setData(ClipboardData(text: code)), child: const Text('Copier')),
+        TextButton(onPressed: () => Storage.partager('reseaux_pont_esp32.ino', code), child: const Text('Partager')),
         TextButton(onPressed: () => Storage.exporter('reseaux_pont_esp32.ino', code), child: const Text('Enregistrer…')),
         FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Fermer')),
       ],

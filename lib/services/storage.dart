@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 class InfoProjet {
   final String id;
@@ -165,6 +166,15 @@ class Storage {
       await File(chemin).writeAsBytes(bytes, flush: true);
     }
     return chemin;
+  }
+
+  /// Feuille de partage du système (Quick Share, Bluetooth, e-mail…) : écrit le
+  /// fichier dans le dossier temporaire puis le propose.
+  static Future<void> partager(String nomFichier, String contenu) async {
+    final dossier = await getTemporaryDirectory();
+    final f = File('${dossier.path}${Platform.pathSeparator}$nomFichier');
+    await f.writeAsString(contenu, flush: true);
+    await Share.shareXFiles([XFile(f.path, mimeType: 'text/plain')], subject: nomFichier);
   }
 
   static Future<String?> importer() async {
