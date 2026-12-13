@@ -13,6 +13,7 @@ import '../theme/theme.dart';
 import 'automatismes_ui.dart';
 import 'dialogue_firmware.dart';
 import 'test_materiel.dart';
+import 'trains_ui.dart';
 
 const double kLargeurPanneau = 330;
 
@@ -338,6 +339,7 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
             ),
             _titre(p, 'Carte'),
             _connexion(p),
+            ...sectionTrains(context, s),
             ..._commandes(p),
             ...sectionsAutomatismes(context, s),
             const SizedBox(height: 14),

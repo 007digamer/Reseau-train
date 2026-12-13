@@ -7,6 +7,7 @@ import '../model/track_def.dart';
 import '../theme/theme.dart';
 import 'editor_controller.dart';
 import 'layout_painter.dart';
+import 'trains_painter.dart';
 
 /// Zone de dessin.
 /// Tactile : 1 doigt (sélection / déplacement / rectangle), 2 doigts (zoom,
@@ -139,6 +140,13 @@ class _EditorCanvasState extends State<EditorCanvas> {
           size: Size.infinite,
         ),
       );
+      // V5 : les trains roulent sur leur propre couche.
+      final avecTrains = Stack(fit: StackFit.expand, children: [
+        RepaintBoundary(child: dessin),
+        if (lecture)
+          IgnorePointer(
+              child: RepaintBoundary(child: ClipRect(child: CustomPaint(painter: TrainsPainter(c), size: Size.infinite)))),
+      ]);
       final gestes = lecture
           ? GestureDetector(
               key: _cle,
@@ -164,7 +172,7 @@ class _EditorCanvasState extends State<EditorCanvas> {
               onScaleUpdate: (d) {
                 if (!_panSouris) _vueMaj(d);
               },
-              child: dessin,
+              child: avecTrains,
             )
           : DragTarget<TrackDef>(
               onAcceptWithDetails: (details) {

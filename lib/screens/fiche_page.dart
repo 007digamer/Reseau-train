@@ -145,9 +145,21 @@ class _FichePageState extends State<FichePage> with WidgetsBindingObserver {
     setState(() {});
   }
 
+  /// V5 : place le train de ce tag (créé au besoin) sur le plan.
+  void _placerTrain() {
+    var id = _tag?.trainId;
+    if (!c.layout.trains.any((t) => t.id == id)) {
+      _associer('+');
+      id = _tag?.trainId;
+    }
+    Navigator.of(context).pop();
+    c.placement.value = null; // redemande même si ce train était déjà choisi
+    c.placement.value = id;
+  }
+
   Widget _choixTrain(Pal p) {
     final actuel = c.layout.trains.where((t) => t.id == _tag?.trainId).firstOrNull;
-    return Row(mainAxisSize: MainAxisSize.min, children: [
+    return Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
       Text('Train du réseau : ', style: TextStyle(fontSize: 13, color: p.texteDoux)),
       DropdownButton<String>(
         value: actuel?.id ?? '',
@@ -158,6 +170,13 @@ class _FichePageState extends State<FichePage> with WidgetsBindingObserver {
           const DropdownMenuItem(value: '+', child: Text('Créer un train')),
         ],
         onChanged: (v) => _associer(v == '' ? null : v),
+      ),
+      const SizedBox(width: 8),
+      TextButton.icon(
+        key: const ValueKey('placer-train'),
+        onPressed: _placerTrain,
+        icon: const Icon(Icons.add_location_alt_outlined, size: 18),
+        label: const Text('Placer sur un rail'),
       ),
     ]);
   }

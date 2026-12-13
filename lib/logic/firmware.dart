@@ -210,6 +210,7 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     w('#error "Paquet de cartes « esp32 » d\'Espressif version 3.0 ou plus requis (analogWrite, WiFiServer::accept)."');
     w('#endif');
   }
+  if (esp && detecteurs.isNotEmpty) w('#include <Ticker.h>');
   if (nfc) {
     w('#include <Wire.h>');
     w('#include <Adafruit_PN532.h>');
@@ -465,23 +466,90 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('  }');
   w('}');
 
-  // Détecteurs (actifs à l'état bas). Le relâchement est confirmé 300 ms plus
-  // tard pour ignorer les contacts intermittents des roues.
+  // Détecteurs / ILS (actifs à l'état bas), lus toutes les millisecondes par
+  // interruption : une impulsion courte n'est pas perdue pendant une lecture
+  // NFC, et la carte date le passage. Le relâchement est confirmé 300 ms plus
+  // tard pour ignorer les rebonds.
   final nd = detecteurs.isEmpty ? 1 : detecteurs.length;
   w('');
-  w('// --- Détecteurs ---');
+  w('// --- Détecteurs et ILS ---');
   w('const int BROCHE_DET[$nd] = {${detecteurs.isEmpty ? '-1' : detecteurs.map((d) => nomBrocheArduino(m.detecteurs[d]!)).join(', ')}};');
-  w('bool detActif[$nd];');
-  w('unsigned long detDepuis[$nd];');
-  w('void etatDetecteur(int i) { envoyer(String("ETAT DET ") + ID_DET[i] + " " + (detActif[i] ? 1 : 0)); }');
-  w('void gererDetecteurs() {');
-  w('  for (int i = 0; i < NB_DET; i++) {');
-  w('    bool bas = digitalRead(BROCHE_DET[i]) == LOW;');
-  w('    if (bas) detDepuis[i] = millis();');
-  w('    if (bas && !detActif[i]) { detActif[i] = true; etatDetecteur(i); }');
-  w('    else if (!bas && detActif[i] && millis() - detDepuis[i] >= 300) { detActif[i] = false; etatDetecteur(i); }');
-  w('  }');
+  w('volatile bool detActif[$nd];');
+  w('volatile unsigned long detDepuis[$nd];');
+  if (detecteurs.isNotEmpty) {
+    w('const uint8_t FILE_DET = 32;');
+    w('volatile uint8_t evtDet[FILE_DET], evtEtat[FILE_DET];');
+    w('volatile unsigned long evtInstant[FILE_DET];');
+    w('volatile uint8_t teteDet = 0, queueDet = 0;');
+    w('void noterDet(uint8_t i, uint8_t etat, unsigned long t) {');
+    w('  uint8_t suivant = (queueDet + 1) % FILE_DET;');
+    w('  if (suivant == teteDet) return;');
+    w('  evtDet[queueDet] = i; evtEtat[queueDet] = etat; evtInstant[queueDet] = t;');
+    w('  queueDet = suivant;');
+    w('}');
+    if (!esp) {
+      w('#ifdef TIMSK0');
+      w('volatile uint8_t* regDet[NB_DET];');
+      w('uint8_t bitDet[NB_DET];');
+      w('#define DET_BAS(i) (!(*regDet[i] & bitDet[i]))');
+      w('#else');
+      w('#define DET_BAS(i) (digitalRead(BROCHE_DET[i]) == LOW)');
+      w('#endif');
+    } else {
+      w('#define DET_BAS(i) (digitalRead(BROCHE_DET[i]) == LOW)');
+      w('Ticker minuterieDet;');
+    }
+    w('void lireDetecteurs() {');
+    w('  unsigned long t = millis();');
+    w('  for (uint8_t i = 0; i < NB_DET; i++) {');
+    w('    bool bas = DET_BAS(i);');
+    w('    if (bas) detDepuis[i] = t;');
+    w('    if (bas && !detActif[i]) { detActif[i] = true; noterDet(i, 1, t); }');
+    w('    else if (!bas && detActif[i] && t - detDepuis[i] >= 300) { detActif[i] = false; noterDet(i, 0, t); }');
+    w('  }');
+    w('}');
+    if (!esp) {
+      w('#ifdef TIMSK0');
+      w('ISR(TIMER0_COMPA_vect) { lireDetecteurs(); }  // ~1 kHz, sans toucher au PWM');
+      w('#endif');
+    }
+  }
+  w('void demarrerDetecteurs() {');
+  if (detecteurs.isNotEmpty) {
+    w('  for (int i = 0; i < NB_DET; i++) {');
+    w('    pinMode(BROCHE_DET[i], INPUT_PULLUP);');
+    if (!esp) {
+      w('#ifdef TIMSK0');
+      w('    regDet[i] = portInputRegister(digitalPinToPort(BROCHE_DET[i]));');
+      w('    bitDet[i] = digitalPinToBitMask(BROCHE_DET[i]);');
+      w('#endif');
+    }
+    w('  }');
+    if (esp) {
+      w('  minuterieDet.attach_ms(1, lireDetecteurs);');
+    } else {
+      w('#ifdef TIMSK0');
+      w('  TIMSK0 |= _BV(OCIE0A);');
+      w('#endif');
+    }
+  }
   w('}');
+  w('void gererDetecteurs() {');
+  if (detecteurs.isNotEmpty) {
+    if (!esp) {
+      w('#ifndef TIMSK0');
+      w('  lireDetecteurs();');
+      w('#endif');
+    }
+    w('  while (teteDet != queueDet) {');
+    w('    uint8_t i = evtDet[teteDet];');
+    w('    String s = String("ETAT DET ") + ID_DET[i] + " " + evtEtat[teteDet] + " " + evtInstant[teteDet];');
+    w('    teteDet = (teteDet + 1) % FILE_DET;');
+    w('    envoyer(s);');
+    w('  }');
+  }
+  w('}');
+  w('void etatDetecteur(int i) { envoyer(String("ETAT DET ") + ID_DET[i] + " " + (detActif[i] ? 1 : 0)); }');
 
   // Feux : rouge au démarrage.
   final nr = reg == null || feux.isEmpty ? 0 : reg.composants.length;
@@ -514,6 +582,7 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   if (nr > 0) w('  ecrireRegistres();');
   w('}');
   w('void etats() {');
+  w('  gererDetecteurs();  // les passages datés partent avant l\'état');
   w('  for (int i = 0; i < NB_DET; i++) etatDetecteur(i);');
   w('}');
   if (nfc) {
@@ -659,7 +728,7 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     sortie(reg.latch, 'LOW');
   }
   init.forEach(w);
-  w('  for (int i = 0; i < NB_DET; i++) pinMode(BROCHE_DET[i], INPUT_PULLUP);');
+  w('  demarrerDetecteurs();');
   w('  for (int i = 0; i < NB_FEU; i++) feu(i, \'R\');');
   w('  for (int i = 0; i < NB_BTN; i++) pinMode(BROCHE_BTN[i], INPUT_PULLUP);');
   if (esp) {

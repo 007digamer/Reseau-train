@@ -14,6 +14,7 @@ import '../view3d/vue3d.dart';
 import 'automatismes_ui.dart';
 import 'barre_lignes.dart';
 import 'panneau_pilotage.dart';
+import 'trains_ui.dart';
 
 enum ModeSimulation { plan, vue3d, cablage, blocs }
 
@@ -49,7 +50,20 @@ class _SimulationViewState extends State<SimulationView> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _focus.requestFocus();
     });
+    widget.c.placement.addListener(_surPlacement);
+    if (widget.c.placement.value != null) _mode = ModeSimulation.plan;
     _cadrerPlan();
+  }
+
+  /// Un train attend d'être placé : retour au plan.
+  void _surPlacement() {
+    if (!mounted) return;
+    setState(() {
+      if (widget.c.placement.value != null) {
+        _mode = ModeSimulation.plan;
+        _panneau = false;
+      }
+    });
   }
 
   @override
@@ -78,8 +92,18 @@ class _SimulationViewState extends State<SimulationView> {
   void _basculerDebug() => debugVisible.value = !debugVisible.value;
 
   bool _toucherPlan(Offset monde) {
+    final train = widget.c.placement.value;
+    if (train != null) {
+      dialoguePlacement(context, _session, train, monde);
+      return true;
+    }
     final f = widget.c.feuSous(monde);
-    if (f == null) return false;
+    if (f == null) {
+      final d = widget.c.detecteurSous(monde);
+      if (d == null) return false;
+      _session.impulsionDetecteur(d);
+      return true;
+    }
     _session.forcerFeu(f.id);
     _message(_session.feuxForces.contains(f.id) ? '${f.nom} : rouge forcé' : '${f.nom} : automatique');
     return true;
@@ -94,6 +118,7 @@ class _SimulationViewState extends State<SimulationView> {
 
   @override
   void dispose() {
+    widget.c.placement.removeListener(_surPlacement);
     _session.dispose();
     _focus.dispose();
     super.dispose();
@@ -251,8 +276,46 @@ class _SimulationViewState extends State<SimulationView> {
     }
   }
 
+  /// Bandeau du haut : placement en cours, ou train lu par le lecteur NFC.
+  Widget _bandeau(Pal p) => ListenableBuilder(
+        listenable: Listenable.merge([_session, widget.c.placement]),
+        builder: (context, _) {
+          final c = widget.c;
+          final aPlacer = c.placement.value;
+          final id = aPlacer ?? _session.tagLu;
+          final t = c.layout.trains.where((x) => x.id == id).firstOrNull;
+          if (t == null) return const SizedBox.shrink();
+          return Material(
+            key: const ValueKey('bandeau-train'),
+            color: p.surface,
+            elevation: 4,
+            shape: StadiumBorder(side: BorderSide(color: p.accent)),
+            child: Padding(
+              padding: const EdgeInsets.only(left: 16, right: 4),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text(aPlacer != null ? 'Touchez un rail pour placer « ${t.nom} »' : '« ${t.nom} » lu',
+                    style: const TextStyle(fontSize: 13)),
+                if (aPlacer == null)
+                  TextButton(
+                      onPressed: () {
+                        _session.oublierTagLu();
+                        c.placement.value = t.id;
+                      },
+                      child: const Text('Placer')),
+                IconButton(
+                    tooltip: 'Fermer',
+                    icon: const Icon(Icons.close, size: 18),
+                    onPressed: () => aPlacer != null ? c.placement.value = null : _session.oublierTagLu()),
+              ]),
+            ),
+          );
+        },
+      );
+
   Widget _zone() => Stack(children: [
         Positioned.fill(child: ClipRect(child: _contenu())),
+        if (_mode == ModeSimulation.plan || _mode == ModeSimulation.vue3d)
+          Positioned(top: 12, left: 70, right: 70, child: Center(child: _bandeau(Pal.of(context)))),
         if (_panneau)
           Positioned(
             left: 0,

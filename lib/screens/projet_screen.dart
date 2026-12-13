@@ -57,6 +57,7 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
       _minuterie = Timer(const Duration(seconds: 2), _sauver);
     };
     c.onAlerte = _allerAlerte;
+    c.placement.addListener(_allerPlacer);
     WidgetsBinding.instance.addObserver(this);
     // Les barres système réapparues (balayage, clavier) sont masquées à nouveau.
     SystemChrome.setSystemUIChangeCallback((visibles) async {
@@ -83,12 +84,18 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
 
   @override
   void dispose() {
+    c.placement.removeListener(_allerPlacer);
     if (_minuterie != null) _sauver();
     WidgetsBinding.instance.removeObserver(this);
     SystemChrome.setSystemUIChangeCallback(null);
     reglerPleinEcran(false);
     c.dispose();
     super.dispose();
+  }
+
+  /// Placement d'un train demandé (fiche NFC) : on passe en simulation.
+  void _allerPlacer() {
+    if (c.placement.value != null && _onglet != 1) _changerOnglet(1);
   }
 
   void _message(String t) {

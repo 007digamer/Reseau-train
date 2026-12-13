@@ -112,7 +112,7 @@ class _Vue3DState extends State<Vue3D> {
                 });
               },
               child: ListenableBuilder(
-                listenable: Listenable.merge([widget.session, c]),
+                listenable: Listenable.merge([widget.session, c, c.trainsChange]),
                 builder: (context, _) => CustomPaint(
                   size: Size.infinite,
                   painter: Peintre3D(
@@ -121,7 +121,8 @@ class _Vue3DState extends State<Vue3D> {
                     couleurSegment: widget.session.couleurSegment,
                     fond: p.canvas,
                     estompe: c.ligneIsolee == null ? null : c.segmentEstompe,
-                    trains: construireTrains(c.layout, c.def, widget.session.exagerationZ),
+                    trains: construireTrains(c.layout, c.def, widget.session.exagerationZ,
+                        trains: c.suivi.actifs(c.layout), voie: c.planVoie, etat: widget.session.etatRail),
                   ),
                 ),
               ),

@@ -21,6 +21,8 @@ import '../model/geometry.dart';
 import '../model/layout.dart';
 import '../model/track_def.dart';
 import '../theme/theme.dart';
+import '../logic/parcours.dart';
+import '../logic/suivi_trains.dart';
 
 /// Nombre de couleurs de section (taille de Pal.sections).
 const int kNbCouleursSections = 12;
@@ -198,6 +200,66 @@ class EditorController extends ChangeNotifier {
   final Occupation occupation = Occupation();
   final Map<String, CouleurFeu> couleursFeux = {};
 
+  /// V5 : suivi des trains (conservé quand on change d'onglet).
+  final SuiviTrains suivi = SuiviTrains();
+
+  /// Incrémenté quand un train bouge : seules les vues des trains se redessinent.
+  final ValueNotifier<int> trainsChange = ValueNotifier(0);
+
+  /// Train en attente d'un toucher sur le plan pour être placé.
+  final ValueNotifier<String?> placement = ValueNotifier(null);
+
+  PlanVoie? _voie;
+  int _voieRevision = -1;
+
+  /// Parcours de la voie, reconstruit après une modification du plan.
+  PlanVoie get planVoie {
+    if (_voie == null || _voieRevision != revision || !identical(_voie!.layout, layout)) {
+      _voie = PlanVoie(layout, def, topo);
+      _voieRevision = revision;
+    }
+    return _voie!;
+  }
+
+  /// Détecteur (posé ou rail détecteur) sous le doigt.
+  String? detecteurSous(Offset monde) {
+    String? best;
+    var bestD = 20 / scale;
+    for (final (id, _) in detecteursDisponibles()) {
+      final p = planVoie.pointIls(id);
+      final q = p == null ? null : planVoie.pose(p);
+      if (q == null) continue;
+      final d = (q.offset - monde).distance;
+      if (d < bestD) {
+        bestD = d;
+        best = id;
+      }
+    }
+    return best;
+  }
+
+  /// Point de voie sous le doigt (placement d'un train).
+  PointVoie? pointVoieSous(Offset monde) {
+    PointVoie? best;
+    var bestD = kLargeurBallast / 2 + 12 / scale;
+    for (final r in layout.rails) {
+      final d = def(r.defId);
+      final local = Pose.worldToLocal(monde, r.pose);
+      if (local.distance > d.rayonEnglobant + bestD) continue;
+      final actifs = cheminsActifs(r, d);
+      for (var i = 0; i < d.chemins.length; i++) {
+        var (dist, t) = d.chemins[i].geom.nearest(local);
+        // Aiguillage : à égalité, le chemin actuellement ouvert.
+        if (d.etats.isNotEmpty && !actifs.contains(i)) dist += 1;
+        if (dist < bestD) {
+          bestD = dist;
+          best = PointVoie(r.id, i, t);
+        }
+      }
+    }
+    return best;
+  }
+
   /// Redessine les vues sans modifier le plan.
   void rafraichir() => notifyListeners();
 
@@ -278,7 +340,17 @@ class EditorController extends ChangeNotifier {
   }
 
   void _restaurer(String s) {
+    // Annuler / rétablir ne fait pas oublier les vitesses apprises.
+    final appris = {for (final t in layout.trains) t.id: t.mesures};
     layout = Layout.fromJson(jsonDecode(s) as Map<String, dynamic>);
+    for (final t in layout.trains) {
+      final m = appris[t.id];
+      if (m != null) {
+        t.mesures
+          ..clear()
+          ..addAll(m);
+      }
+    }
     _defs.clear();
     selection.removeWhere((id) => rail(id) == null);
     if (selection.isEmpty) multiSelection = false;

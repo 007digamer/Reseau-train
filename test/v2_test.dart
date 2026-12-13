@@ -7,7 +7,6 @@ import 'package:reseaux/logic/courant.dart';
 import 'package:reseaux/logic/reseau_electrique.dart';
 import 'package:reseaux/logic/sim_engine.dart';
 import 'package:reseaux/logic/topology.dart';
-import 'package:reseaux/logic/trains_estimation.dart';
 import 'package:reseaux/model/cablage.dart';
 import 'package:reseaux/model/geometry.dart';
 import 'package:reseaux/model/layout.dart';
@@ -73,9 +72,9 @@ Layout ovaleCablee() {
 
 void main() {
   test('format V3 et migration d\'un plan « reseau-jouef » 1.2', () {
-    expect(kVersionFormat, '4.6');
+    expect(kVersionFormat, '5.0');
     final m = migrerProjet({'format': 'reseau-jouef', 'version_format': '1.2', 'id': 'a', 'nom': 'a'});
-    expect(m['version_format'], '4.6');
+    expect(m['version_format'], '5.0');
     expect(m['format'], 'reseaux');
     expect(Layout(id: 'n', nom: 'n').toJson()['format'], 'reseaux');
     expect(m['cablage'], isA<Map>());
@@ -86,7 +85,7 @@ void main() {
 
   test('migration V3.1 (format 3.0) -> V4', () {
     final m = migrerProjet({'format': 'reseaux', 'version_format': '3.0', 'id': 'a', 'nom': 'a'});
-    expect(m['version_format'], '4.6');
+    expect(m['version_format'], '5.0');
     expect(m['migre_depuis'], '3.0');
     expect(() => migrerProjet({'format': 'reseaux', 'version_format': '9.0'}), throwsFormatException);
   });
@@ -249,18 +248,5 @@ void main() {
     final d = DecoupeurLignes();
     expect(d.ajouter('UID:04A2'), isEmpty);
     expect(d.ajouter('B3C4\nOK:PN'), ['UID:04A2B3C4']);
-  });
-
-  test('trains : distance entre rails et vitesse estimée', () {
-    final l = ovale();
-    final t = calculerTopologie(l, resoudre);
-    final d = distanceEntreRails(l, resoudre, t, 'R1', 'R4')!;
-    expect(d, closeTo(3 * 358 * 30 * kDegToRad, 1));
-    final tr = TrainSimple('T1');
-    final e = EstimateurTrain(tr, l, resoudre, t);
-    expect(e.activation('R1', 10), isNull);
-    final v = e.activation('R4', 12)!;
-    expect(v, closeTo(d / 2, 0.01));
-    expect(tr.vitesseMmS, closeTo(v, 1e-9));
   });
 }

@@ -12,6 +12,9 @@ import '../model/geometry.dart';
 import '../model/layout.dart';
 import 'modeles3d.dart';
 import 'projection.dart';
+import '../logic/parcours.dart';
+import '../logic/suivi_trains.dart';
+import '../model/trains.dart';
 
 export 'modeles3d.dart';
 export 'projection.dart';
@@ -356,11 +359,18 @@ String? ligneSousEcran(
 }
 
 /// Trains (maillage dynamique léger) : un bloc par train positionné.
-Maillage construireTrains(Layout l, DefResolver def, double exag) {
+/// Avec [voie], le bloc est placé derrière l'aimant (avant de la loco).
+Maillage construireTrains(Layout l, DefResolver def, double exag,
+    {List<TrainSimple>? trains, PlanVoie? voie, EtatDe? etat}) {
   final m = Maillage();
-  for (final tr in l.trains) {
-    final p = tr.position;
+  for (final tr in trains ?? l.trains) {
+    var p = tr.position;
     if (p == null) continue;
+    if (voie != null && etat != null) {
+      final long = tr.longueurMm.clamp(40, 400).toDouble();
+      final q = voie.avancer(SuiviTrains.nez(tr)!.demiTour, long / 2, etat).demiTour;
+      p = PositionTrain(q.rail, q.chemin, q.t, sens: q.sens);
+    }
     RailInstance? r;
     for (final x in l.rails) {
       if (x.id == p.rail) r = x;

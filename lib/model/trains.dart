@@ -1,6 +1,5 @@
-// V2 — Modèle des trains simplifiés et des tags NFC (préparation de
-// l'affichage des trains en simulation : positions estimées à partir de la
-// vitesse moyenne entre deux déclenchements de rails détecteurs).
+// Trains et tags NFC. V5 : chaque train garde sa position et les vitesses
+// apprises entre deux ILS (voir logic/calibrage.dart et logic/suivi_trains.dart).
 
 double _d(dynamic v, [double def = 0]) => v is num ? v.toDouble() : def;
 Map<String, dynamic> _m(dynamic v) =>
@@ -31,13 +30,28 @@ class TrainSimple {
   PositionTrain? position;
   int couleur; // ARGB
 
+  /// V5 : la loco roule en marche arrière (l'aimant, à l'avant, suit).
+  bool recule;
+
+  /// V5 : réglage « avant » de la section pour lequel `position.sens` est le
+  /// sens de marche.
+  bool avantRef;
+
+  /// V5 : vitesses apprises : tronçon « ILS1>ILS2 » -> palier de puissance
+  /// (pas de 5 %) -> mm/s.
+  final Map<String, Map<int, double>> mesures;
+
   TrainSimple(this.id,
       {this.nom = 'Train',
       this.tagNfc,
       this.longueurMm = 250,
       this.vitesseMmS = 0,
       this.position,
-      this.couleur = 0xFFAE5F40});
+      this.couleur = 0xFFAE5F40,
+      this.recule = false,
+      this.avantRef = true,
+      Map<String, Map<int, double>>? mesures})
+      : mesures = mesures ?? {};
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -47,6 +61,11 @@ class TrainSimple {
         'vitesse_mm_s': vitesseMmS,
         'position': position?.toJson(),
         'couleur': couleur,
+        'recule': recule,
+        'avant_ref': avantRef,
+        'mesures': {
+          for (final e in mesures.entries) e.key: {for (final m in e.value.entries) '${m.key}': m.value}
+        },
       };
 
   factory TrainSimple.fromJson(Map<String, dynamic> j) => TrainSimple('${j['id']}',
@@ -55,7 +74,16 @@ class TrainSimple {
       longueurMm: _d(j['longueur_mm'], 250),
       vitesseMmS: _d(j['vitesse_mm_s']),
       position: j['position'] is Map ? PositionTrain.fromJson(_m(j['position'])) : null,
-      couleur: (j['couleur'] as num?)?.toInt() ?? 0xFFAE5F40);
+      couleur: (j['couleur'] as num?)?.toInt() ?? 0xFFAE5F40,
+      recule: j['recule'] == true,
+      avantRef: j['avant_ref'] != false,
+      mesures: {
+        for (final e in _m(j['mesures']).entries)
+          e.key: {
+            for (final m in _m(e.value).entries)
+              if (int.tryParse(m.key) != null && m.value is num) int.parse(m.key): (m.value as num).toDouble()
+          }
+      });
 }
 
 /// Tag NFC enregistré (configurateur NFC).

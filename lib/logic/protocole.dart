@@ -7,7 +7,7 @@
 //   Carte → appli : PRET Reseaux 3 · OK · ERR:<texte>
 //                   ETAT AIG <rail> <état> · ETAT LUM <composant> <0|1>
 //                   ETAT REL <composant> <voie> <0|1>   (boutons physiques)
-//                   ETAT DET <rail> <0|1>               (détecteurs)
+//                   ETAT DET <ils> <0|1> [ms]           (ILS ; ms : horloge carte)
 //                   UID:<hexa> · LIBRE                  (lecteur NFC)
 import '../model/trains.dart';
 
@@ -29,7 +29,10 @@ class MessageCarte {
   final int voie; // voie de relais
   final int valeur; // état, 0/1
   final String texte;
-  const MessageCarte(this.type, {this.id = '', this.voie = 0, this.valeur = 0, this.texte = ''});
+
+  /// V5 : instant du passage sur un ILS, horloge de la carte (ms).
+  final int? instant;
+  const MessageCarte(this.type, {this.id = '', this.voie = 0, this.valeur = 0, this.texte = '', this.instant});
 }
 
 MessageCarte lireMessage(String ligne) {
@@ -46,6 +49,10 @@ MessageCarte lireMessage(String ligne) {
     return u.length >= 8 && u.length.isEven ? MessageCarte(TypeMessage.uid, id: u) : autre();
   }
   if (l == 'LIBRE') return const MessageCarte(TypeMessage.libre);
+  if (m.length == 5 && m[0] == 'ETAT' && m[1] == 'DET') {
+    final v = int.tryParse(m[3]), ms = int.tryParse(m[4]);
+    return v == null || ms == null ? autre() : MessageCarte(TypeMessage.detecteur, id: m[2], valeur: v, instant: ms);
+  }
   if (m.length >= 4 && m[0] == 'ETAT') {
     final v = int.tryParse(m.last);
     if (v == null) return autre();

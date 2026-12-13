@@ -1,6 +1,6 @@
 // Session de simulation partagée par les vues (plan, 3D, câblage, blocs) :
 // moteur de programme, commandes manuelles (aiguillages, traction, lampes,
-// relais, plaques), recopie vers la carte réelle et estimation des trains.
+// relais, plaques), recopie vers la carte réelle et suivi des trains.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -8,17 +8,20 @@ import 'package:flutter/material.dart';
 import '../editor/editor_controller.dart';
 import '../model/automatismes.dart';
 import '../model/programme.dart';
-import '../model/trains.dart';
 import '../services/liaison.dart';
 import '../view3d/projection.dart';
+import 'parcours.dart';
+import 'presence_tag.dart';
 import 'protocole.dart';
 import 'reseau_electrique.dart';
 import 'signalisation.dart';
 import 'sim_engine.dart';
-import 'trains_estimation.dart';
+import 'suivi_trains.dart';
 
 class SimSession extends ChangeNotifier {
-  SimSession(this.c, {Liaison? liaison}) : liaison = liaison ?? Liaison.instance {
+  SimSession(this.c, {Liaison? liaison, DateTime Function()? horloge})
+      : liaison = liaison ?? Liaison.instance,
+        horloge = horloge ?? DateTime.now {
     this.liaison.addListener(_surLiaison);
     _abo = this.liaison.messages.listen(_surMessage);
     _etaitPrete = this.liaison.prete;
@@ -31,8 +34,10 @@ class SimSession extends ChangeNotifier {
       if (m.detecteurs.isNotEmpty) this.liaison.envoyer('ETATS');
       _renvoyerFeux();
     }
+    _majHorlogeTrains();
   }
 
+  final DateTime Function() horloge;
   final EditorController c;
   final Liaison liaison;
 
@@ -45,7 +50,73 @@ class SimSession extends ChangeNotifier {
   double exagerationZ = 1;
   Timer? _minuterie;
   DateTime _dernier = DateTime.now();
-  final Map<String, EstimateurTrain> estimateurs = {};
+  // ------------------------------------------------------------ trains
+  Timer? _horlogeTrains;
+  DateTime? _dernierTrains;
+  bool _trainsDeplaces = false;
+  final PresenceTag _presence = PresenceTag();
+
+  /// Train dont le tag vient d'être lu (proposé au placement).
+  String? tagLu;
+
+  int _etatVoie(String id) => etatRail(id);
+
+  /// Ce que reçoit réellement la section (rien si l'anti-collision la retient).
+  Alim alimSection(String? id) {
+    final s = id == null ? null : (moteur?.sections ?? _sections)[id];
+    return s == null ? const Alim(0, true) : Alim(retenue(id!) ? 0 : s.pct, s.avant);
+  }
+
+  void avancerTrains() {
+    final now = horloge();
+    final avant = _dernierTrains;
+    _dernierTrains = now;
+    if (c.suivi.actifs(c.layout).isEmpty) return;
+    final dt = avant == null ? 0.0 : now.difference(avant).inMicroseconds / 1e6 * (actif ? vitesse : 1);
+    if (c.suivi.avancer(c.layout, c.planVoie, dt, _etatVoie, alimSection)) {
+      _trainsDeplaces = true;
+      c.trainsChange.value++;
+    }
+  }
+
+  /// L'horloge ne tourne que s'il y a des trains sur le plan.
+  void _majHorlogeTrains() {
+    if (c.suivi.actifs(c.layout).isEmpty) {
+      _horlogeTrains?.cancel();
+      _horlogeTrains = null;
+    } else {
+      if (_horlogeTrains != null) return;
+      _dernierTrains = horloge();
+      _horlogeTrains = Timer.periodic(const Duration(milliseconds: 100), (_) => avancerTrains());
+    }
+  }
+
+  void _trainsModifies() {
+    _majHorlogeTrains();
+    c.trainsChange.value++;
+    c.noter(() {}); // position et vitesses enregistrées avec le plan
+    notifyListeners();
+  }
+
+  void placerTrain(String id, PointVoie p, {bool recule = false}) {
+    final t = c.layout.trains.where((x) => x.id == id).firstOrNull;
+    if (t == null) return;
+    avancerTrains();
+    c.suivi.placer(c.layout, c.planVoie, t, p, alimSection, recule: recule);
+    _trainsModifies();
+  }
+
+  void retirerTrain(String id) {
+    c.suivi.retirer(c.layout, id);
+    _trainsModifies();
+  }
+
+  void identifierTrain(String inconnu, String connu) {
+    final t = c.layout.trains.where((x) => x.id == connu).firstOrNull;
+    if (t == null) return;
+    c.suivi.identifier(c.layout, inconnu, t);
+    _trainsModifies();
+  }
 
   StreamSubscription<MessageCarte>? _abo;
   bool _etaitPrete = false;
@@ -140,12 +211,14 @@ class SimSession extends ChangeNotifier {
   }
 
   void commanderSection(String id, {double? pct, bool? avant}) {
+    avancerTrains(); // jusqu'ici avec l'ancienne puissance
     final s = section(id);
     if (pct != null) s.pct = pct.clamp(0, 100).toDouble();
     if (avant != null) s.avant = avant;
     _vuSec[id] = '${s.pct.round()}/${s.avant}';
     _majRetenues(sauf: id);
     _envoyerSection(id);
+    avancerTrains(); // prend en compte le nouveau réglage
     notifyListeners();
   }
 
@@ -206,7 +279,19 @@ class SimSession extends ChangeNotifier {
     if (sid != null) commanderSection(sid, pct: 0);
   }
 
-  void signalerDetecteur(String rail, bool actif) {
+  void signalerDetecteur(String rail, bool actif, {int? ms}) {
+    // Un état répété sans date (réponse à ETATS) n'est pas un nouveau passage.
+    if (actif && (ms != null || !c.occupation.detecteurs.contains(rail))) {
+      avancerTrains();
+      final train = c.suivi.passage(rail, horloge().microsecondsSinceEpoch / 1e6, ms,
+          l: c.layout, v: c.planVoie, etatRail: _etatVoie, alim: alimSection);
+      if (train != null) {
+        _trainsDeplaces = true;
+        _majHorlogeTrains();
+        c.trainsChange.value++;
+        c.noter(() {});
+      }
+    }
     c.occupation.detecteur(c.layout.automatismes, rail, actif, etatRail, avant: (id) => section(id).avant);
     if (actif) {
       for (final g in c.layout.automatismes.gares) {
@@ -400,6 +485,7 @@ class SimSession extends ChangeNotifier {
 
   /// Arrêt d'urgence : programme stoppé, traction coupée partout.
   void toutArreter() {
+    avancerTrains();
     _minuterie?.cancel();
     _minuterie = null;
     moteur = null;
@@ -409,6 +495,7 @@ class SimSession extends ChangeNotifier {
     _vuSec.clear();
     _retenues.clear();
     _annulerItineraire();
+    avancerTrains();
     liaison.envoyer('STOP');
     notifyListeners();
   }
@@ -435,8 +522,6 @@ class SimSession extends ChangeNotifier {
       ..addAll(m.relais);
     _vuSec.clear();
     moteur = m;
-    estimateurs.clear();
-    m.ecouteurs.add(_surDetecteur);
     m.demarrer();
     _synchroniser();
     _dernier = DateTime.now();
@@ -515,6 +600,7 @@ class SimSession extends ChangeNotifier {
       }
       _vuSec.clear();
       _retenues.clear();
+      c.suivi.suspendre(); // l'horloge de la carte repart de zéro
       c.occupation.detecteurs.clear(); // la carte renvoie leur état après STOP
       _majAutomatismes();
       _renvoyerFeux();
@@ -537,7 +623,19 @@ class SimSession extends ChangeNotifier {
   void _surMessage(MessageCarte m) {
     switch (m.type) {
       case TypeMessage.detecteur:
-        signalerDetecteur(m.id, m.valeur != 0);
+        signalerDetecteur(m.id, m.valeur != 0, ms: m.instant);
+        return;
+      case TypeMessage.uid:
+        if (_presence.lire(m.id, horloge())) {
+          final t = c.layout.trains.where((x) => x.tagNfc == m.id).firstOrNull;
+          if (t != null) {
+            tagLu = t.id;
+            notifyListeners();
+          }
+        }
+        return;
+      case TypeMessage.libre:
+        _presence.oublier();
         return;
       case TypeMessage.aiguillage:
         moteur?.aiguillages[m.id] = m.valeur;
@@ -556,27 +654,24 @@ class SimSession extends ChangeNotifier {
     notifyListeners();
   }
 
+  void oublierTagLu() {
+    tagLu = null;
+    notifyListeners();
+  }
+
+  /// Simule le passage d'un aimant sur un ILS (toucher sur le plan).
+  void impulsionDetecteur(String id) {
+    if (c.occupation.detecteurs.contains(id)) basculerDetecteur(id);
+    basculerDetecteur(id);
+    basculerDetecteur(id);
+  }
+
   /// Bascule un détecteur à la main (test de programme).
   void basculerDetecteur(String rail) {
     moteur?.basculerDetecteur(rail);
     signalerDetecteur(rail, moteur?.detecteursActifs.contains(rail) ?? !c.occupation.detecteurs.contains(rail));
     _synchroniser();
     notifyListeners();
-  }
-
-  /// Aperçu trains : le premier train du plan suit les détecteurs franchis.
-  void _surDetecteur(String rail, bool actif, double t) {
-    if (!actif || c.layout.trains.isEmpty) return;
-    final TrainSimple tr = c.layout.trains.first;
-    final e = estimateurs.putIfAbsent(
-        tr.id, () => EstimateurTrain(tr, c.layout, c.def, c.topo));
-    e.activation(rail, t);
-    for (final r in c.layout.rails) {
-      if (r.id != rail) continue;
-      final d = c.def(r.defId);
-      if (d.chemins.isEmpty) break;
-      tr.position = PositionTrain(rail, 0, d.chemins.first.geom.length / 2);
-    }
   }
 
   /// Couleur d'un segment de voie pour les vues : couleur de section ; dès
@@ -599,6 +694,10 @@ class SimSession extends ChangeNotifier {
     // En quittant la simulation, on ne laisse pas rouler sans commande.
     if (moteur != null || _sections.values.any((s) => s.pct > 0)) liaison.envoyer('STOP');
     _minuterie?.cancel();
+    _horlogeTrains?.cancel();
+    // Traction coupée en quittant : les intervalles en cours sont abandonnés.
+    c.suivi.suspendre();
+    if (_trainsDeplaces) c.onModifie?.call();
     _abo?.cancel();
     _annulerItineraire();
     for (final t in _envois) {
