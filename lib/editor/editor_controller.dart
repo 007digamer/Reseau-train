@@ -766,7 +766,7 @@ class EditorController extends ChangeNotifier {
     final comps = {
       for (final k in layout.cablage.composants)
         if ((k.type == 'feu_tricolore' && k.params['feu'] == id) ||
-            (k.type == 'detecteur_point' && k.params['detecteur'] == id))
+            ((k.type == 'detecteur_point' || k.type == 'ky035') && k.params['detecteur'] == id))
           k.id
     };
     layout.cablage.composants.removeWhere((k) => comps.contains(k.id));
@@ -774,6 +774,17 @@ class EditorController extends ChangeNotifier {
   }
 
   void modifierAutomatisme(void Function() f) => _commit(f);
+
+  /// Change le type de capteur : l'ancien composant et ses fils sont retirés.
+  void choisirCapteur(PointDetecteur d, bool hall) => _commit(() {
+        d.hall = hall;
+        final comps = {
+          for (final k in layout.cablage.composants)
+            if (k.type == (hall ? 'detecteur_point' : 'ky035') && k.params['detecteur'] == d.id) k.id
+        };
+        layout.cablage.composants.removeWhere((k) => comps.contains(k.id));
+        layout.cablage.fils.removeWhere((w) => comps.contains(w.a.element) || comps.contains(w.b.element));
+      });
 
   Coupure? get coupureSelectionnee {
     final m = marqueurSelectionne == null ? null : _marqueur(marqueurSelectionne!);

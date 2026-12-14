@@ -26,8 +26,8 @@ class BrochesNfc {
 
 BrochesNfc brochesNfc(String typeCarte) => switch (typeCarte) {
       'esp32' => const BrochesNfc(21, 22, 4, 13),
-      'arduino_mega' => const BrochesNfc(20, 21, 2, 3),
-      _ => const BrochesNfc(18, 19, 2, 3), // Uno : SDA = A4, SCL = A5
+      'arduino_mega' => const BrochesNfc(20, 21, 2, 4),
+      _ => const BrochesNfc(18, 19, 2, 4), // Uno : SDA = A4, SCL = A5
     };
 
 String _chaine(String s) => '"${s.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"';
@@ -143,6 +143,18 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   }
   for (final e in m.detecteurs.entries) {
     utilise(e.value, 'détecteur ${e.key}', sortie: false);
+    if (!m.detecteursHall.contains(e.key)) continue;
+    final n = e.value.numero;
+    final analogique = switch (type) {
+      'arduino_uno' => n >= 14 && n <= 19,
+      'arduino_mega' => n >= 54 && n <= 69,
+      'esp32' => n >= 32 && n <= 39,
+      _ => true,
+    };
+    if (!analogique) {
+      incompat.add('${e.value.broche} (KY-035 ${e.key}) : pas une entrée analogique'
+          '${esp ? ' utilisable avec le Wi-Fi (GPIO 32 à 39)' : ''}.');
+    }
   }
   for (final e in m.feux.entries) {
     for (final s in e.value) {
@@ -476,7 +488,17 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('const int BROCHE_DET[$nd] = {${detecteurs.isEmpty ? '-1' : detecteurs.map((d) => nomBrocheArduino(m.detecteurs[d]!)).join(', ')}};');
   w('volatile bool detActif[$nd];');
   w('volatile unsigned long detDepuis[$nd];');
+  final hall = detecteurs.any(m.detecteursHall.contains);
   if (detecteurs.isNotEmpty) {
+    if (hall) {
+      // KY-035 : écart au repos, mesuré au démarrage. Un seul capteur
+      // analogique lu par milliseconde pour garder l'interruption courte.
+      w('const bool DET_HALL[NB_DET] = {${detecteurs.map((d) => m.detecteursHall.contains(d)).join(', ')}};');
+      w('const int MILIEU = ${esp ? 2048 : 512};');
+      w('const int SEUIL = ${esp ? 240 : 60};   // à augmenter si déclenchements parasites');
+      w('int reposHall[NB_DET];');
+      w('uint8_t tourHall = 0;');
+    }
     w('const uint8_t FILE_DET = 32;');
     w('volatile uint8_t evtDet[FILE_DET], evtEtat[FILE_DET];');
     w('volatile unsigned long evtInstant[FILE_DET];');
@@ -502,11 +524,26 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     w('void lireDetecteurs() {');
     w('  unsigned long t = millis();');
     w('  for (uint8_t i = 0; i < NB_DET; i++) {');
-    w('    bool bas = DET_BAS(i);');
+    if (hall) {
+      w('    bool bas;');
+      w('    if (DET_HALL[i]) {');
+      w('      if (i != tourHall) continue;');
+      w('      int ecart = abs((int)analogRead(BROCHE_DET[i]) - reposHall[i]);');
+      w('      bas = ecart > (detActif[i] ? SEUIL / 2 : SEUIL);');
+      w('    } else bas = DET_BAS(i);');
+    } else {
+      w('    bool bas = DET_BAS(i);');
+    }
     w('    if (bas) detDepuis[i] = t;');
     w('    if (bas && !detActif[i]) { detActif[i] = true; noterDet(i, 1, t); }');
     w('    else if (!bas && detActif[i] && t - detDepuis[i] >= 300) { detActif[i] = false; noterDet(i, 0, t); }');
     w('  }');
+    if (hall) {
+      w('  for (uint8_t n = 0; n < NB_DET; n++) {   // capteur Hall suivant');
+      w('    tourHall = (tourHall + 1) % NB_DET;');
+      w('    if (DET_HALL[tourHall]) break;');
+      w('  }');
+    }
     w('}');
     if (!esp) {
       w('#ifdef TIMSK0');
@@ -517,7 +554,16 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('void demarrerDetecteurs() {');
   if (detecteurs.isNotEmpty) {
     w('  for (int i = 0; i < NB_DET; i++) {');
-    w('    pinMode(BROCHE_DET[i], INPUT_PULLUP);');
+    if (hall) {
+      w('    pinMode(BROCHE_DET[i], DET_HALL[i] ? INPUT : INPUT_PULLUP);');
+      w('    if (DET_HALL[i]) {');
+      w('      reposHall[i] = analogRead(BROCHE_DET[i]);');
+      w('      if (abs(reposHall[i] - MILIEU) > MILIEU / 4) reposHall[i] = MILIEU;   // aimant présent');
+      w('      tourHall = i;');
+      w('    }');
+    } else {
+      w('    pinMode(BROCHE_DET[i], INPUT_PULLUP);');
+    }
     if (!esp) {
       w('#ifdef TIMSK0');
       w('    regDet[i] = portInputRegister(digitalPinToPort(BROCHE_DET[i]));');
@@ -590,7 +636,7 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     w('// --- Lecteur NFC PN532 (I2C) ---');
     w('Adafruit_PN532 lecteur(${bn.irq}, ${bn.reset});');
     w('bool lecteurPresent = false, tagPresent = false;');
-    w('unsigned long dernierScan = 0, dernierEssai = 0;');
+    w('unsigned long dernierScan = 0, dernierEssai = 0, dernierControle = 0;');
     w('int absences = 0;');
     w('void etatLecteur() {');
     w('  if (lecteurPresent) envoyer("OK:PN532");');
@@ -624,6 +670,11 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     w('  } else if (tagPresent && ++absences >= 3) {');
     w('    tagPresent = false;');
     w('    envoyer("LIBRE");');
+    w('  }');
+    w('  // Sans tag, le lecteur est revérifié : « OK » ne doit pas rester affiché s\'il se tait.');
+    w('  if (!lu && !tagPresent && millis() - dernierControle >= 5000) {');
+    w('    dernierControle = millis();');
+    w('    if (lecteur.getFirmwareVersion() == 0) { lecteurPresent = false; etatLecteur(); }');
     w('  }');
     w('}');
   }

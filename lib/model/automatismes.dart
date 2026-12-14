@@ -98,10 +98,12 @@ class PointDetecteur {
   final String id;
   String nom;
   Emplacement pos;
-  PointDetecteur(this.id, this.nom, this.pos);
-  Map<String, dynamic> toJson() => {'id': id, 'nom': nom, ...pos.toJson()};
+  /// V5.1 : capteur Hall analogique KY-035 au lieu d'un contact (ILS).
+  bool hall;
+  PointDetecteur(this.id, this.nom, this.pos, {this.hall = false});
+  Map<String, dynamic> toJson() => {'id': id, 'nom': nom, ...pos.toJson(), if (hall) 'capteur': 'ky035'};
   factory PointDetecteur.fromJson(Map<String, dynamic> j) =>
-      PointDetecteur('${j['id']}', '${j['nom'] ?? j['id']}', Emplacement.fromJson(j));
+      PointDetecteur('${j['id']}', '${j['nom'] ?? j['id']}', Emplacement.fromJson(j), hall: j['capteur'] == 'ky035');
 }
 
 /// Canton suivant, valable quand les aiguillages sont dans ces positions.

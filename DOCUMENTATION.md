@@ -112,3 +112,7 @@ Ajouts au JSON (migration automatique 1.2 → 2.0, ancien contenu intact) : `cab
 - Lumières : `SimSession.commanderToutesLumieres`, interrupteur dans `SimulationView`.
 - 3D : `view3d/modeles3d.dart` (lames, cœur, boîtier, plaque, traverses), détail (traverses) dessiné sous `kDistDetail`, projection sans allocation et sans triangles hors écran.
 
+
+## V5.1
+- Détecteur posé : capteur au choix, « ILS / contact » ou « Hall KY-035 » (champ JSON `capteur: "ky035"`). Le KY-035 est lu en analogique (écart au repos mesuré au démarrage, seuil `SEUIL` dans le croquis) ; entrées A0–A5 (Uno, A0–A3 utiles avec le PN532), A0–A15 (Mega), GPIO 32–39 (ESP32).
+- PN532 : RSTO sur D4 (Uno, Mega) au lieu de D3 ; ESP32 inchangé. Sans tag, le lecteur est revérifié toutes les 5 s.

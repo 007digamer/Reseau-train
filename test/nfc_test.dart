@@ -100,8 +100,8 @@ void main() {
     expect('${adresseLien('exemple.fr/a')}', 'https://exemple.fr/a');
     expect(adresseLien('file:///etc/passwd'), isNull);
     expect(adresseLien('javascript:alert(1)'), isNull);
-    expect([for (final l in cablagePn532('arduino_mega')) l.carte], ['5V', 'GND', 'D20', 'D21', 'D2', 'D3']);
-    expect([for (final l in cablagePn532('arduino_uno')) l.carte], ['5V', 'GND', 'A4', 'A5', 'D2', 'D3']);
+    expect([for (final l in cablagePn532('arduino_mega')) l.carte], ['5V', 'GND', 'D20', 'D21', 'D2', 'D4']);
+    expect([for (final l in cablagePn532('arduino_uno')) l.carte], ['5V', 'GND', 'A4', 'A5', 'D2', 'D4']);
     expect([for (final l in cablagePn532('esp32')) l.carte], ['3V3', 'GND', 'GPIO21', 'GPIO22', 'GPIO4', 'GPIO13']);
   });
 

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reseaux/editor/editor_controller.dart';
+import 'package:reseaux/logic/autocablage.dart';
 import 'package:reseaux/logic/calibrage.dart';
 import 'package:reseaux/logic/firmware.dart';
 import 'package:reseaux/logic/parcours.dart';
@@ -185,6 +186,32 @@ void main() {
       final nom = '${carte.split('_').last}_ils';
       Directory('build/croquis/$nom').createSync(recursive: true);
       File('build/croquis/$nom/$nom.ino').writeAsStringSync(code);
+    }
+  });
+
+  test('V5.1 : KY-035 câblé en analogique par « Auto » et lu avec un seuil', () {
+    final droit = TrackDef.fromJson({'id': 'd', 'gabarit': 'droit', 'longueur': 300});
+    TrackDef def(String id) => id == 'd' ? droit : TrackDef.inconnu(id);
+    for (final (carte, analogique) in [('arduino_mega', 'A0'), ('arduino_uno', 'A0'), ('esp32', 'D32')]) {
+      final l = Layout(id: 't', nom: 't');
+      l.rails.add(RailInstance(id: 'R1', defId: 'd'));
+      l.automatismes.points.addAll([
+        PointDetecteur('D1', 'Hall', const Emplacement.surRail('R1', 0, 100), hall: true),
+        PointDetecteur('D2', 'ILS', const Emplacement.surRail('R1', 0, 200)),
+      ]);
+      l.cablage.composants.add(ComposantInstance(id: 'M', type: carte, nom: 'Carte'));
+      final topo = calculerTopologie(l, def);
+      autocabler(l, def, topo);
+      final k = l.cablage.composants.singleWhere((k) => k.type == 'ky035');
+      expect(l.cablage.fils.any((f) => f.touche(Borne.composant('M', analogique)) && f.touche(Borne.composant(k.id, 'S'))),
+          isTrue);
+      final r = genererFirmware(l, def, topo, nfc: true);
+      expect(r.incompatibilites, isEmpty);
+      expect(r.code, contains('const bool DET_HALL[NB_DET] = {true, false};'));
+      expect(r.code, contains('analogRead(BROCHE_DET[i])'));
+      final nom = '${carte.split('_').last}_hall';
+      Directory('build/croquis/$nom').createSync(recursive: true);
+      File('build/croquis/$nom/$nom.ino').writeAsStringSync(r.code);
     }
   });
 

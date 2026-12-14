@@ -305,6 +305,20 @@ final ComposantDef _detecteurPoint = ComposantDef(
   parametresDefaut: const {'detecteur': null},
 );
 
+/// V5.1 : capteur Hall KY-035 (sortie analogique, environ VCC/2 sans aimant).
+final ComposantDef _ky035 = ComposantDef(
+  'ky035',
+  'Capteur Hall KY-035',
+  'entree',
+  80,
+  const [
+    BrocheDef('S', 'passif', nom: 'S (signal)', requis: true),
+    BrocheDef('VCC', 'vcc', nom: '+', requis: true),
+    BrocheDef('GND', 'gnd', nom: '−', requis: true),
+  ],
+  parametresDefaut: const {'detecteur': null},
+);
+
 /// V4.6 : feu de signalisation à LED (cathode commune, résistances comprises
 /// ou à ajouter : 220 à 330 Ω par couleur).
 final ComposantDef _feu = ComposantDef(
@@ -365,7 +379,7 @@ ComposantDef boitierJouef(int n) {
 }
 
 final List<ComposantDef> kComposantsIntegres = [
-  _mega, _uno, _esp32, _l298n, _relais(1), _relais(2), _relais(4), _led, _ampoule, _feu, _ext595, _detecteurPoint, _bouton,
+  _mega, _uno, _esp32, _l298n, _relais(1), _relais(2), _relais(4), _led, _ampoule, _feu, _ext595, _detecteurPoint, _ky035, _bouton,
   boitierJouef(kBoitierDefaut), _alim, _alimAc,
 ];
 

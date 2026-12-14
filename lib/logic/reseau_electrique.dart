@@ -128,6 +128,7 @@ class Materiel {
   final Map<String, List<Sortie?>> aiguillages = {}; // rail -> état -> commande
   final Map<String, MoteurPlaque> plaques = {};
   final Map<String, PinCarte> detecteurs = {}; // rail détecteur -> broche
+  final Set<String> detecteursHall = {}; // lus en analogique (KY-035)
   final Map<String, Map<int, Sortie>> relais = {}; // composant -> voie -> commande
   final Map<String, Sortie> lumieres = {}; // composant -> commande
   /// Voies de relais (« composant/voie ») qui n'existent que pour donner une
@@ -517,6 +518,16 @@ class _Ctx {
               m.detecteurs[id] = pin;
               break;
             }
+          }
+        }
+      }
+      if (c.type == 'ky035') {
+        final id = c.params['detecteur'];
+        if (id is String && l.automatismes.point(id) != null) {
+          final pin = gpioDe(Borne.composant(c.id, 'S'));
+          if (pin != null) {
+            m.detecteurs[id] = pin;
+            m.detecteursHall.add(id);
           }
         }
       }

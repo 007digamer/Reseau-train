@@ -11,6 +11,7 @@ import 'dart:math' as math;
 import '../model/cablage.dart';
 import '../model/composants.dart';
 import '../model/layout.dart';
+import '../model/automatismes.dart';
 import 'firmware.dart' show brochesNfc;
 import 'reseau_electrique.dart';
 import 'routage.dart' show aimanterValeur;
@@ -125,6 +126,14 @@ class _Autocableur {
 
   String get _typeEffectif => (_carte ?? cartePosee)?.type ?? typeCarte;
 
+  /// Entrées analogiques (ESP32 : ADC1 seul, l'ADC2 est pris par le Wi-Fi).
+  List<String> _analogiques() => switch (_typeEffectif) {
+        'arduino_uno' => [for (var i = 0; i < 6; i++) 'A$i'],
+        'arduino_mega' => [for (var i = 0; i < 16; i++) 'A$i'],
+        'esp32' => const ['D32', 'D33', 'D34', 'D35', 'D36', 'D39'],
+        _ => const [],
+      };
+
   List<String> _preference(bool pwm) {
     List<String> d(Iterable<int> n) => [for (final i in n) 'D$i'];
     List<String> a(int n) => [for (var i = 0; i < n; i++) 'A$i'];
@@ -149,7 +158,7 @@ class _Autocableur {
 
   /// Broches libres choisies : d'abord les [pwm], puis les autres ; null si la
   /// carte n'en a pas assez (rien n'est alors réservé).
-  List<String>? broches(int normales, {int pwm = 0}) {
+  List<String>? broches(int normales, {int pwm = 0, bool analogique = false}) {
     final type = _typeEffectif;
     final k = _carte ?? cartePosee;
     final nfc = brochesNfc(type);
@@ -171,7 +180,7 @@ class _Autocableur {
     final res = <String>[];
     for (final (nombre, estPwm) in [(pwm, true), (normales, false)]) {
       var reste = nombre;
-      for (final b in _preference(estPwm)) {
+      for (final b in analogique ? _analogiques() : _preference(estPwm)) {
         if (reste == 0) break;
         if (!dispo(b)) continue;
         prises.add(b);
@@ -660,6 +669,10 @@ class _Autocableur {
   /// Détecteurs posés dans Conception : un composant chacun, câblé comme un bouton.
   void detecteursPoses() {
     for (final d in l.automatismes.points) {
+      if (d.hall) {
+        capteurHall(d);
+        continue;
+      }
       var k = cab.composants.where((x) => x.type == 'detecteur_point' && x.params['detecteur'] == d.id).firstOrNull;
       if (k == null) {
         k = ajouter('detecteur_point');
@@ -691,6 +704,31 @@ class _Autocableur {
       }
       if (retour != null) fil(retour, masse, _noir);
     }
+  }
+
+  /// KY-035 : signal sur une entrée analogique, alimentation par la carte.
+  void capteurHall(PointDetecteur d) {
+    var k = cab.composants.where((x) => x.type == 'ky035' && x.params['detecteur'] == d.id).firstOrNull;
+    if (k == null) {
+      k = ajouter('ky035');
+      k.nom = d.nom;
+      k.params['detecteur'] = d.id;
+    }
+    final esp = carte.type == 'esp32';
+    final signal = Borne.composant(k.id, 'S');
+    if (!materiel.detecteurs.containsKey(d.id) && libre(signal)) {
+      final pin = broches(1, analogique: true)?.first;
+      if (pin == null) {
+        manqueDeBroches = true;
+        impossibles.add('${k.nom} : plus d\'entrée analogique libre');
+        return;
+      }
+      fil(signal, borneCarte(pin));
+      cables.add('${k.nom} : →${nomBroche(pin)}');
+    }
+    final vcc = Borne.composant(k.id, 'VCC'), gnd = Borne.composant(k.id, 'GND');
+    if (libre(vcc)) fil(vcc, borneCarte(esp ? '3V3' : '5V'), _rouge);
+    if (libre(gnd)) fil(gnd, masse, _noir);
   }
 
   // ------------------------------------------------------------ feux (V4.6)

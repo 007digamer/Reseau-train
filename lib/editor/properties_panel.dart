@@ -789,10 +789,28 @@ class _Auto extends StatelessWidget {
         Text('Un seul train par section : l\'arrêt coupe toute la section (Pilotage → Gares).',
             style: TextStyle(fontSize: 12, color: p.texteDoux)),
       ],
-      if (point != null)
-        Text('Câblé comme un bouton poussoir : une borne sur une E/S de la carte, l\'autre à la masse '
-            '(bouton « Auto » du câblage).',
+      if (point != null) ...[
+        _ligne(
+          context,
+          'Capteur',
+          DropdownButton<bool>(
+            key: const ValueKey('detecteur-capteur'),
+            value: point.hall,
+            items: const [
+              DropdownMenuItem(value: false, child: Text('ILS / contact')),
+              DropdownMenuItem(value: true, child: Text('Hall KY-035')),
+            ],
+            onChanged: (v) => c.choisirCapteur(point, v ?? false),
+          ),
+        ),
+        Text(
+            point.hall
+                ? 'S sur une entrée analogique, + au 5 V (3V3 sur ESP32), − à la masse '
+                    '(bouton « Auto » du câblage). Aucun aimant sur le capteur au démarrage de la carte.'
+                : 'Câblé comme un bouton poussoir : une borne sur une E/S de la carte, l\'autre à la masse '
+                    '(bouton « Auto » du câblage).',
             style: TextStyle(fontSize: 12, color: p.texteDoux)),
+      ],
       const SizedBox(height: 6),
       TextButton(
         onPressed: () => c.retirerAutomatisme(id),
