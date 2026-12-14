@@ -201,7 +201,13 @@ void main() {
       ]);
       l.cablage.composants.add(ComposantInstance(id: 'M', type: carte, nom: 'Carte'));
       final topo = calculerTopologie(l, def);
-      autocabler(l, def, topo);
+      final cable = autocabler(l, def, topo).cablage; // copie de travail
+      l.cablage.composants
+        ..clear()
+        ..addAll(cable.composants);
+      l.cablage.fils
+        ..clear()
+        ..addAll(cable.fils);
       final k = l.cablage.composants.singleWhere((k) => k.type == 'ky035');
       expect(l.cablage.fils.any((f) => f.touche(Borne.composant('M', analogique)) && f.touche(Borne.composant(k.id, 'S'))),
           isTrue);
