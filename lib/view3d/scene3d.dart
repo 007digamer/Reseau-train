@@ -60,9 +60,10 @@ class Scene3D {
     final profil = ProfilZ(l, def, t);
     final obstacles = _pointsVoie(l, def, profil, exag);
 
-    const demiVoie = kEcartement / 2 + 1.2;
     for (final r in l.rails) {
       final d = def(r.defId);
+      final demiVoie = d.voie / 2 + 1.2;
+      final ech = d.ballast / kLargeurBallast; // V5.3 : HOe plus étroit
       final pose = r.pose;
       final lames = lamesParChemin(d);
       for (var pi = 0; pi < d.chemins.length; pi++) {
@@ -114,11 +115,11 @@ class Scene3D {
           ctr.add(w.offset);
           caps.add(w.cap);
           nls.add(nl);
-          pg.add([w.x + nl.dx * 15, z, w.y + nl.dy * 15]);
-          pd.add([w.x - nl.dx * 15, z, w.y - nl.dy * 15]);
+          pg.add([w.x + nl.dx * (15 * ech), z, w.y + nl.dy * (15 * ech)]);
+          pd.add([w.x - nl.dx * (15 * ech), z, w.y - nl.dy * (15 * ech)]);
           // Ballast en profil : dessus plat (±11) et épaulements en pente.
-          bg.add([w.x + nl.dx * 11, z + kHBallast, w.y + nl.dy * 11]);
-          bd.add([w.x - nl.dx * 11, z + kHBallast, w.y - nl.dy * 11]);
+          bg.add([w.x + nl.dx * (11 * ech), z + kHBallast, w.y + nl.dy * (11 * ech)]);
+          bd.add([w.x - nl.dx * (11 * ech), z + kHBallast, w.y - nl.dy * (11 * ech)]);
           rg.add([w.x + nl.dx * demiVoie, z + kHBallast, w.y + nl.dy * demiVoie]);
           rd.add([w.x - nl.dx * demiVoie, z + kHBallast, w.y - nl.dy * demiVoie]);
           x0 = math.min(x0, w.x);
@@ -400,7 +401,7 @@ Maillage construireTrains(Layout l, DefResolver def, double exag,
     final zvers = ch.vers >= 0 ? altitudeConnecteur(l, r, ch.vers) : zde;
     final z = (profil?.z(r, p.chemin, s) ?? zde + (zvers - zde) * (len <= 0 ? 0 : s / len)) * exag;
     m.boite(w.x, w.y, z + 2, p.sens >= 0 ? w.cap : w.cap + 180, tr.longueurMm.clamp(40, 400).toDouble(),
-        24, 30, tr.couleur, b0: _bTrain);
+        tr.estHoe ? 16 : 24, tr.estHoe ? 22 : 30, tr.couleur, b0: _bTrain);
   }
   return m;
 }

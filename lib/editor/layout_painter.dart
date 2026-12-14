@@ -36,8 +36,8 @@ _Troncon _troncon(TrackDef d, int pi, double t0, double t1) {
   final poses = d.chemins[pi].geom.samplePoses(t0, t1);
   return m[cle] = _Troncon(
       _polyligne([for (final s in poses) s.offset]),
-      _polyligne(_decale(poses, kEcartement / 2)),
-      _polyligne(_decale(poses, -kEcartement / 2)));
+      _polyligne(_decale(poses, d.voie / 2)),
+      _polyligne(_decale(poses, -d.voie / 2)));
 }
 
 final Expando<_DefPaths> _cache = Expando<_DefPaths>();
@@ -64,18 +64,20 @@ _DefPaths cheminsDe(TrackDef d) {
     final poses = g.samplePoses(0, g.length);
     r.centres.add(_polyligne([for (final s in poses) s.offset]));
     final rails = Path()
-      ..addPath(_polyligne(_decale(poses, kEcartement / 2)), Offset.zero)
-      ..addPath(_polyligne(_decale(poses, -kEcartement / 2)), Offset.zero);
+      ..addPath(_polyligne(_decale(poses, d.voie / 2)), Offset.zero)
+      ..addPath(_polyligne(_decale(poses, -d.voie / 2)), Offset.zero);
     r.rails.add(rails);
     final bords = Path()
-      ..addPath(_polyligne(_decale(poses, kLargeurBallast / 2 + 3)), Offset.zero)
-      ..addPath(_polyligne(_decale(poses, -kLargeurBallast / 2 - 3)), Offset.zero);
+      ..addPath(_polyligne(_decale(poses, d.ballast / 2 + 3)), Offset.zero)
+      ..addPath(_polyligne(_decale(poses, -d.ballast / 2 - 3)), Offset.zero);
     r.bords.add(bords);
-    final n = (g.length / 11).floor();
+    final pas = d.estHoe ? 8.0 : 11.0;
+    final demiTraverse = d.estHoe ? 8.0 : 13.0;
+    final n = (g.length / pas).floor();
     for (var i = 0; i <= n; i++) {
-      final s = g.poseAt(math.min(g.length, i * 11.0 + 3));
-      final a = s.offset + s.normaleGauche * 13;
-      final b = s.offset - s.normaleGauche * 13;
+      final s = g.poseAt(math.min(g.length, i * pas + 3));
+      final a = s.offset + s.normaleGauche * demiTraverse;
+      final b = s.offset - s.normaleGauche * demiTraverse;
       r.traverses
         ..moveTo(a.dx, a.dy)
         ..lineTo(b.dx, b.dy);
@@ -83,8 +85,8 @@ _DefPaths cheminsDe(TrackDef d) {
     if (ch.vers < 0) {
       // butoir : barre en bout de voie
       final e = g.end;
-      final a = e.offset + e.normaleGauche * 16;
-      final b = e.offset - e.normaleGauche * 16;
+      final a = e.offset + e.normaleGauche * (demiTraverse + 3);
+      final b = e.offset - e.normaleGauche * (demiTraverse + 3);
       r.traverses
         ..moveTo(a.dx, a.dy)
         ..lineTo(b.dx, b.dy);
@@ -259,13 +261,13 @@ class LayoutPainter extends CustomPainter {
       for (final cn in d.connecteurs) {
         final n = cn.pose.normaleGauche;
         final o = cn.pose.offset;
-        canvas.drawLine(o + n * (kEcartement / 2), o - n * (kEcartement / 2), amorce);
+        canvas.drawLine(o + n * (d.voie / 2), o - n * (d.voie / 2), amorce);
       }
     }
 
     if (!lectureSeule && c.selection.contains(r.id)) {
       trait
-        ..strokeWidth = kLargeurBallast + 10 * px
+        ..strokeWidth = d.ballast + 10 * px
         ..color = p.selection;
       for (var pi = 0; pi < dp.centres.length; pi++) {
         if (visible(pi)) canvas.drawPath(dp.centres[pi], trait);
@@ -282,7 +284,7 @@ class LayoutPainter extends CustomPainter {
     }
 
     // Ballast coloré par section.
-    trait.strokeWidth = kLargeurBallast;
+    trait.strokeWidth = d.ballast;
     final alphaBallast = dim ? 0x40 : (r.ouvrage == 'tunnel' ? 0x70 : 0xC8);
     for (var pi = 0; pi < d.chemins.length; pi++) {
       if (!visible(pi)) continue;
@@ -606,7 +608,7 @@ class PiecePreview extends CustomPainter {
     }
     final ballast = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = kLargeurBallast
+      ..strokeWidth = d.ballast
       ..color = p.ballastNeutre;
     final rail = Paint()
       ..style = PaintingStyle.stroke

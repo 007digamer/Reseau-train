@@ -89,7 +89,7 @@ class SuiviTrains {
   /// Le train inconnu [inconnu] est en fait [connu].
   void identifier(Layout l, String inconnu, TrainSimple connu) {
     final u = inconnus.where((t) => t.id == inconnu).firstOrNull;
-    if (u == null) return;
+    if (u == null || u.ecartement != connu.ecartement) return;
     connu.position = u.position;
     connu.avantRef = u.avantRef;
     final e = etats[u.id];
@@ -235,7 +235,8 @@ class SuiviTrains {
     final x = train;
     if (x == null) {
       // Personne n'était attendu : train inconnu, à calibrer depuis le début.
-      final u = TrainSimple('?${++_n}', nom: 'Inconnu $_n', couleur: 0xFF757575);
+      final u = TrainSimple('?${++_n}', nom: 'Inconnu $_n', couleur: 0xFF757575)
+        ..ecartement = v.ecartement(cible.rail);
       final a = alim(sectionIls);
       _poser(u, cible, a);
       inconnus.add(u);

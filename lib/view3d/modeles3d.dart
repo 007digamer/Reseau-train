@@ -122,7 +122,7 @@ void detailAiguillage(Maillage m, Layout l, RailInstance r, TrackDef d, double e
   final lames = lamesParChemin(d);
   if (lames.isEmpty) return;
   const ecart = 2.4; // ouverture des lames (mm)
-  const demiVoie = kEcartement / 2 + 1.2;
+  final demiVoie = d.voie / 2 + 1.2;
 
   // Lames.
   for (final e in lames.entries) {
@@ -196,7 +196,7 @@ void detailAiguillage(Maillage m, Layout l, RailInstance r, TrackDef d, double e
   final decal = (e - (d.etats.length - 1) / 2) * 4.0; // la tringle coulisse
   final th = w.cap * kDegToRad;
   final ux = math.cos(th), uy = math.sin(th);
-  const dist = 27.0; // axe du boîtier au centre de la voie
+  final dist = d.estHoe ? 20.0 : 27.0; // axe du boîtier au centre de la voie
   final bx = w.x + nl.dx * sb * dist + ux * decal, by = w.y + nl.dy * sb * dist + uy * decal;
   bloc(m, w.x + nl.dx * sb * dist, w.y + nl.dy * sb * dist, z0, w.cap, 17, 11, 6.5, kBoitier, b0: -4);
   // Tringle : du boîtier à la voie, décalée selon l'état.

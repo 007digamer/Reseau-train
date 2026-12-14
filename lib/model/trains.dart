@@ -30,6 +30,10 @@ class TrainSimple {
   PositionTrain? position;
   int couleur; // ARGB
 
+  /// V5.3 : HO | HOe ; le train ne se pose que sur la voie correspondante.
+  String ecartement;
+  bool get estHoe => ecartement == 'HOe';
+
   /// V5 : la loco roule en marche arrière (l'aimant, à l'avant, suit).
   bool recule;
 
@@ -50,6 +54,7 @@ class TrainSimple {
       this.couleur = 0xFFAE5F40,
       this.recule = false,
       this.avantRef = true,
+      this.ecartement = 'HO',
       Map<String, Map<int, double>>? mesures})
       : mesures = mesures ?? {};
 
@@ -63,6 +68,7 @@ class TrainSimple {
         'couleur': couleur,
         'recule': recule,
         'avant_ref': avantRef,
+        if (estHoe) 'ecartement': ecartement,
         'mesures': {
           for (final e in mesures.entries) e.key: {for (final m in e.value.entries) '${m.key}': m.value}
         },
@@ -77,6 +83,7 @@ class TrainSimple {
       couleur: (j['couleur'] as num?)?.toInt() ?? 0xFFAE5F40,
       recule: j['recule'] == true,
       avantRef: j['avant_ref'] != false,
+      ecartement: j['ecartement'] == 'HOe' ? 'HOe' : 'HO',
       mesures: {
         for (final e in _m(j['mesures']).entries)
           e.key: {

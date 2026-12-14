@@ -49,7 +49,7 @@ class _PeintreCablage extends CustomPainter {
         canvas.rotate(r.cap * kDegToRad);
         final trait = Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = kLargeurBallast
+          ..strokeWidth = c.def(r.defId).ballast
           ..color = p.ballastNeutre.withAlpha(0x55);
         for (final path in dp.centres) {
           canvas.drawPath(path, trait);

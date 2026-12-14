@@ -258,7 +258,7 @@ class SimSession extends ChangeNotifier {
 
   void placerTrain(String id, PointVoie p, {bool recule = false}) {
     final t = c.layout.trains.where((x) => x.id == id).firstOrNull;
-    if (t == null) return;
+    if (t == null || c.planVoie.ecartement(p.rail) != t.ecartement) return;
     avancerTrains();
     c.suivi.placer(c.layout, c.planVoie, t, p, alimSection, recule: recule);
     _trainsModifies();

@@ -13,6 +13,10 @@ const double kEcartement = 16.5;
 /// Largeur dessinée du ballast / des traverses, mm.
 const double kLargeurBallast = 30.0;
 
+/// V5.3 : voie étroite HOe (écartement et ballast), mm.
+const double kEcartementHoe = 9.0;
+const double kLargeurBallastHoe = 18.0;
+
 double normDeg(double a) {
   var r = a % 360.0;
   if (r < 0) r += 360.0;

@@ -58,6 +58,9 @@ class PlanVoie {
   final Layout layout;
   final DefResolver def;
   final Topologie topo;
+
+  /// V5.3 : écartement de la voie au rail [rail].
+  String ecartement(String rail) => def(_rails[rail]?.defId ?? '').ecartement;
   final Map<String, RailInstance> _rails = {};
   final Map<String, List<(String, double)>> _ils = {}; // « rail/chemin » -> (ILS, t)
   final Map<String, PointVoie> _positions = {};

@@ -35,7 +35,8 @@ class _ConnLibre {
   final String rail;
   final Pose local;
   final Pose monde;
-  const _ConnLibre(this.rail, this.local, this.monde);
+  final String ecartement; // V5.3
+  const _ConnLibre(this.rail, this.local, this.monde, this.ecartement);
 }
 
 /// Position affichée dans le panneau : point de référence + angle.
@@ -1097,7 +1098,7 @@ class EditorController extends ChangeNotifier {
       final mobile = ids.contains(r.id);
       for (final c in d.connecteurs) {
         final p = topo.partenaire[cleConn(r.id, c.id)];
-        final lib = _ConnLibre(r.id, c.pose, c.pose.toWorld(r.pose));
+        final lib = _ConnLibre(r.id, c.pose, c.pose.toWorld(r.pose), d.ecartement);
         if (mobile) {
           if (p == null || !ids.contains(p.rail)) _libresMobiles.add(lib);
         } else {
@@ -1152,6 +1153,7 @@ class EditorController extends ChangeNotifier {
       if (r == null) continue;
       final wm = m.local.toWorld(r.pose);
       for (final f in _libresFixes) {
+        if (m.ecartement != f.ecartement) continue;
         final dd = (wm.offset - f.monde.offset).distance;
         if (dd >= bestD) continue;
         if (diffDeg(wm.cap, f.monde.cap + 180).abs() > 20) continue;
@@ -1240,7 +1242,9 @@ class EditorController extends ChangeNotifier {
 
   // ------------------------------------------------------------ édition rails
   void ajouterPiece(TrackDef d, {Offset? monde}) {
-    final cible = monde == null ? _connecteurLibreSelection() : null;
+    var cible = monde == null ? _connecteurLibreSelection() : null;
+    // V5.3 : pas d'accrochage entre HO et HOe.
+    if (cible != null && def(cible.$1.defId).ecartement != d.ecartement) cible = null;
     _commit(() {
       final r = RailInstance(
         id: _nouvelId('rail', 'R', (id) => rail(id) != null),
@@ -1250,7 +1254,7 @@ class EditorController extends ChangeNotifier {
       );
       layout.rails.add(r);
       if (cible != null) {
-        final (fr, fc) = cible;
+        final (fr, fc) = cible!;
         final f = def(fr.defId).connecteurs[fc].pose.toWorld(fr.pose);
         final c0 = d.connecteurs.first.pose;
         final cap = normDeg(f.cap + 180 - c0.cap);

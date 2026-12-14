@@ -23,7 +23,7 @@ class TrainsPainter extends CustomPainter {
       if (pts.isEmpty) continue;
       final ecran = [for (final p in pts) c.versEcran(p)];
       final flou = SuiviTrains.estInconnu(t) || (c.suivi.etats[t.id]?.incertain ?? false);
-      final largeur = math.max(7.0, 24 * c.scale);
+      final largeur = math.max(t.estHoe ? 5.0 : 7.0, (t.estHoe ? 16 : 24) * c.scale);
       final chemin = Path()..addPolygon(ecran, false);
       canvas.drawPath(
           chemin,

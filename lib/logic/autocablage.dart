@@ -219,12 +219,20 @@ class _Autocableur {
   }
 
   // ------------------------------------------------------------ alimentations
-  ComposantInstance alimentation(String type) {
+  /// V5.3 : [hoe] = alimentation et modules propres au circuit HOe.
+  ComposantInstance alimentation(String type, {bool hoe = false}) {
     for (final k in cab.composants) {
-      if (k.type == type) return k;
+      if (k.type == type && _pourHoe(k) == hoe) return k;
     }
-    return ajouter(type);
+    final k = ajouter(type);
+    return hoe ? _marquerHoe(k) : k;
   }
+
+  static bool _pourHoe(ComposantInstance k) => k.params['ecartement'] == 'HOe';
+
+  ComposantInstance _marquerHoe(ComposantInstance k) => k
+    ..params['ecartement'] = 'HOe'
+    ..nom = '${k.nom} HOe';
 
   // ------------------------------------------------------------ L298N
   static String _in1(int canal) => canal == 0 ? 'IN1' : 'IN3';
@@ -233,22 +241,23 @@ class _Autocableur {
   static String _outA(int canal) => canal == 0 ? 'OUT1' : 'OUT3';
   static String _outB(int canal) => canal == 0 ? 'OUT2' : 'OUT4';
 
-  (ComposantInstance, int) canalLibre() {
+  (ComposantInstance, int) canalLibre({bool hoe = false}) {
     bool vide(ComposantInstance k, int c) => [_in1(c), _in2(c), _en(c), _outA(c), _outB(c)]
         .every((b) => libre(Borne.composant(k.id, b)));
     for (final k in cab.composants) {
-      if (k.type != 'l298n') continue;
+      if (k.type != 'l298n' || _pourHoe(k) != hoe) continue;
       for (var c = 0; c < 2; c++) {
         if (vide(k, c)) return (k, c);
       }
     }
-    return (ajouter('l298n'), 0);
+    final m = ajouter('l298n');
+    return (hoe ? _marquerHoe(m) : m, 0);
   }
 
   void alimenterL298(ComposantInstance m) {
     final puissance = Borne.composant(m.id, '12V'), gnd = Borne.composant(m.id, 'GND');
     if (libre(puissance) || libre(gnd)) {
-      final a = alimentation('alim_12v');
+      final a = alimentation('alim_12v', hoe: _pourHoe(m));
       if (libre(puissance)) fil(puissance, Borne.composant(a.id, 'P'), _rouge);
       if (libre(gnd)) fil(gnd, Borne.composant(a.id, 'M'), _noir);
     }
@@ -257,7 +266,7 @@ class _Autocableur {
 
   /// Canal L298N entre les bornes [plus] et [moins] et la carte : neuf si les
   /// deux sont libres, complété s'il est déjà à moitié câblé.
-  void cablerCanal(String quoi, List<Borne> plus, List<Borne> moins, {required bool vitesse}) {
+  void cablerCanal(String quoi, List<Borne> plus, List<Borne> moins, {required bool vitesse, bool hoe = false}) {
     final p = plus.first, m = moins.first;
     ComposantInstance module;
     int canal;
@@ -278,7 +287,7 @@ class _Autocableur {
         return;
       }
     } else if (libre(p) && libre(m)) {
-      (module, canal) = canalLibre();
+      (module, canal) = canalLibre(hoe: hoe);
     } else {
       impossibles.add('$quoi : câblage manuel différent du montage attendu, laissé tel quel');
       return;
@@ -325,6 +334,9 @@ class _Autocableur {
   }
 
   // ------------------------------------------------------------ voies
+  bool _voieHoe(String rail) =>
+      l.rails.any((r) => r.id == rail && def(r.defId).estHoe);
+
   void voies() {
     final parSection = <String, List<Alimentation>>{};
     for (final a in l.alimentations) {
@@ -347,7 +359,7 @@ class _Autocableur {
       final s = materiel.sections[e.key];
       if (s == null) {
         cablerCanal(quoi, [for (final a in alims) plus(a)], [for (final a in alims) moins(a)],
-            vitesse: true);
+            vitesse: true, hoe: _voieHoe(premiere.pos.rail));
         continue;
       }
       // Déjà commandée : seuls les autres points d'alimentation sont reliés.

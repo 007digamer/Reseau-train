@@ -42,7 +42,7 @@ const _libellesChamps = {
   'pas': ('Pas', '°'),
 };
 
-const _clesOptionnelles = ['reference', 'gamme', 'note', 'source', 'capteur'];
+const _clesOptionnelles = ['reference', 'gamme', 'note', 'source', 'capteur', 'ecartement'];
 
 class CatalogueEditorScreen extends StatefulWidget {
   const CatalogueEditorScreen({super.key, required this.catalogue, this.onModifie});
@@ -761,6 +761,11 @@ class _CatalogueEditorScreenState extends State<CatalogueEditorScreen> {
         (null, 'automatique'),
         for (final c in kOrdreCategories) (c, kLibellesCategories[c] ?? c),
       ], (v) => _modifier((x) => v == null ? x.remove('categorie') : x['categorie'] = v)),
+      const SizedBox(height: 10),
+      _choix('Écartement', j['ecartement'] as String?, const [
+        (null, 'HO (16,5 mm)'),
+        ('HOe', 'HOe (9 mm)'),
+      ], (v) => _modifier((x) => v == null ? x.remove('ecartement') : x['ecartement'] = v)),
       _rubrique('Géométrie'),
       if (gab == null)
         Text('Géométrie libre (« chemins ») : à modifier en mode JSON.',

@@ -124,3 +124,6 @@ Ajouts au JSON (migration automatique 1.2 → 2.0, ancien contenu intact) : `cab
 - Une commande manuelle sur la section d'un train reprend la main ; « Tout arrêter » coupe le mode auto.
 - Sons : voix française de l'appareil, klaxons synthétisés, fichiers importés (non exportés avec le projet).
 - 3D : raccords de pente adoucis ; voie en hauteur sur tablier et piliers, sans remblai.
+
+## V5.3 — voie étroite HOe (format 5.3)
+Champ `ecartement` (`HO` par défaut, `HOe` = 9 mm) sur les types de rails et les trains. HO et HOe ne se raccordent jamais : sections et circuits séparés ; le câblage automatique donne au HOe ses propres L298N et alimentation. Catalogue : 7 rails Jouef HOe (V60…V85, plusieurs cotes provisoires), 8 rails Roco H0e (322xx, 324xx).

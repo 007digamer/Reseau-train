@@ -167,6 +167,8 @@ Topologie calculerTopologie(Layout layout, DefResolver def) {
       if (b.rail.id == a.rail.id || t.partenaire.containsKey(b.cle)) continue;
       if ((b.p.y - a.p.y).abs() > 1.0) continue;
       if (diffDeg(a.p.cap, b.p.cap + 180).abs() > 3.0) continue;
+      // V5.3 : HO et HOe ne s'emboîtent pas (circuits séparés).
+      if (def(a.rail.defId).ecartement != def(b.rail.defId).ecartement) continue;
       final ra = ConnRef(a.rail.id, a.conn), rb = ConnRef(b.rail.id, b.conn);
       t.partenaire[ra.cle] = rb;
       t.partenaire[rb.cle] = ra;

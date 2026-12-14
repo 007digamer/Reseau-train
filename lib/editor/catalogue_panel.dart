@@ -75,13 +75,18 @@ class CataloguePanel extends StatefulWidget {
 class _CataloguePanelState extends State<CataloguePanel> {
   String _marque = 'Tous';
   String _recherche = '';
+  String _voie = 'Tous'; // V5.3 : Tous | HO | HOe
 
   @override
   Widget build(BuildContext context) {
     final c = widget.c;
     final p = Pal.of(context);
     final perso = c.piecesPerso();
-    final marques = <String>{for (final d in c.catalogue.rails) if (!d.custom) d.marque}.toList()
+    bool voieOk(TrackDef d) => _voie == 'Tous' || d.ecartement == _voie;
+    final marques = <String>{
+      for (final d in c.catalogue.rails)
+        if (!d.custom && voieOk(d)) d.marque
+    }.toList()
       ..sort();
     if (!['Tous', ...marques, 'Perso'].contains(_marque)) _marque = 'Tous';
     final List<TrackDef> base;
@@ -93,9 +98,10 @@ class _CataloguePanelState extends State<CataloguePanel> {
       base = c.catalogue.rails.where((d) => d.marque == _marque && !d.custom).toList();
     }
     final q = _recherche.trim().toLowerCase();
+    final filtrees = base.where(voieOk).toList();
     final pieces = q.isEmpty
-        ? base
-        : base
+        ? filtrees
+        : filtrees
             .where((d) => '${d.nom} ${d.reference ?? ''} ${d.gamme ?? ''} ${d.id}'
                 .toLowerCase()
                 .contains(q))
@@ -150,6 +156,21 @@ class _CataloguePanelState extends State<CataloguePanel> {
                 prefixIconConstraints: const BoxConstraints(minWidth: 34, minHeight: 30),
               ),
               onChanged: (v) => setState(() => _recherche = v),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+            child: SegmentedButton<String>(
+              key: const ValueKey('filtre-ecartement'),
+              showSelectedIcon: false,
+              style: const ButtonStyle(visualDensity: VisualDensity.compact),
+              segments: const [
+                ButtonSegment(value: 'Tous', label: Text('Tous')),
+                ButtonSegment(value: 'HO', label: Text('HO')),
+                ButtonSegment(value: 'HOe', label: Text('HOe')),
+              ],
+              selected: {_voie},
+              onSelectionChanged: (v) => setState(() => _voie = v.first),
             ),
           ),
           SizedBox(

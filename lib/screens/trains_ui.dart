@@ -71,7 +71,10 @@ List<Widget> sectionTrains(BuildContext context, SimSession s) {
                   icon: const Icon(Icons.help_outline, size: 20),
                   onSelected: (id) => s.identifierTrain(t.id, id),
                   itemBuilder: (_) =>
-                      [for (final x in c.layout.trains) PopupMenuItem(value: x.id, child: Text('C\'est ${x.nom}'))],
+                      [
+                    for (final x in c.layout.trains)
+                      if (x.ecartement == t.ecartement) PopupMenuItem(value: x.id, child: Text('C\'est ${x.nom}'))
+                  ],
                 ),
                 IconButton(
                     tooltip: 'Ignorer',
@@ -116,6 +119,7 @@ Future<void> dialogueTrain(BuildContext context, SimSession s, TrainSimple t) as
   var nom = t.nom;
   var longueur = '${t.longueurMm.round()}';
   var effacer = false;
+  var ecartement = t.ecartement;
   final r = await showDialog<String>(
     context: context,
     builder: (ctx) => StatefulBuilder(
@@ -131,6 +135,16 @@ Future<void> dialogueTrain(BuildContext context, SimSession s, TrainSimple t) as
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(labelText: 'Longueur de la rame (mm)'),
                   onChanged: (v) => longueur = v),
+              const SizedBox(height: 12),
+              SegmentedButton<String>(
+                key: const ValueKey('train-ecartement'),
+                segments: const [
+                  ButtonSegment(value: 'HO', label: Text('HO')),
+                  ButtonSegment(value: 'HOe', label: Text('HOe')),
+                ],
+                selected: {ecartement},
+                onSelectionChanged: (v) => maj(() => ecartement = v.first),
+              ),
               const SizedBox(height: 12),
               const Text('Vitesses apprises', style: TextStyle(fontWeight: FontWeight.w600)),
               if (t.mesures.isEmpty || effacer)
@@ -157,8 +171,11 @@ Future<void> dialogueTrain(BuildContext context, SimSession s, TrainSimple t) as
   );
   if (r == null) return;
   if (r == 'retirer') return s.retirerTrain(t.id);
+  // V5.3 : changer d'écartement retire le train de l'ancienne voie.
+  if (ecartement != t.ecartement && t.position != null) s.retirerTrain(t.id);
   c.appliquer(() {
     if (nom.trim().isNotEmpty) t.nom = nom.trim();
+    t.ecartement = ecartement;
     t.longueurMm = (double.tryParse(longueur) ?? t.longueurMm).clamp(40, 2000).toDouble();
   });
   if (effacer) c.noter(t.mesures.clear);
@@ -174,6 +191,13 @@ Future<void> dialoguePlacement(BuildContext context, SimSession s, String train,
     return;
   }
   if (point == null) return; // à côté de la voie : on attend un autre toucher
+  final voie = c.planVoie.ecartement(point.rail);
+  if (voie != t.ecartement) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('« ${t.nom} » est un train ${t.ecartement} : voie $voie. '
+            'Changer son écartement en touchant son nom.')));
+    return;
+  }
   final cap = c.planVoie.pose(point)!.cap;
   var recule = t.recule;
   final sens = await showDialog<int>(

@@ -95,6 +95,10 @@ class TrackDef {
   final String? source; // origine des cotes / de la référence
   final String? capteur; // contact | detection (rail de détection)
   final bool aVerifier;
+  final String ecartement; // HO | HOe (V5.3)
+  bool get estHoe => ecartement == 'HOe';
+  double get voie => estHoe ? kEcartementHoe : kEcartement;
+  double get ballast => estHoe ? kLargeurBallastHoe : kLargeurBallast;
   final String coeur; // isolant | metal | sans_objet
   final String connecteur; // Jouef | Melchior | Roco | Universel
   final bool relieInterne; // chemins reliés électriquement (croisement)
@@ -122,6 +126,7 @@ class TrackDef {
     required this.source,
     required this.capteur,
     required this.aVerifier,
+    required this.ecartement,
     required this.coeur,
     required this.connecteur,
     required this.relieInterne,
@@ -217,7 +222,7 @@ class TrackDef {
         ..add(PointElectrique(id: 'dc', role: 'detecteur_commun', nom: 'Commun', x: b.dx, y: b.dy));
     }
     if (alimentation) {
-      final a = decaler(kEcartement / 2 + 6), b = decaler(-kEcartement / 2 - 6);
+      final a = decaler(voie / 2 + 6), b = decaler(-voie / 2 - 6);
       res
         ..add(PointElectrique(
             id: 'g', role: 'rail_g', nom: 'Rail gauche', x: a.dx, y: a.dy, chemin: 0))
@@ -243,7 +248,7 @@ class TrackDef {
       }
     }
     final pl = plaque;
-    var b = (r ?? Rect.zero).inflate(kLargeurBallast / 2);
+    var b = (r ?? Rect.zero).inflate(ballast / 2);
     if (pl != null) {
       b = b.expandToInclude(Rect.fromCircle(center: pl.centre, radius: pl.rayonFosse));
     }
@@ -487,6 +492,10 @@ class TrackDef {
     }
 
     final marque = (j['marque'] as String?) ?? 'Inconnue';
+    final ecart = '${j['ecartement'] ?? 'HO'}';
+    if (ecart != 'HO' && ecart != 'HOe') {
+      throw FormatException('$id : « ecartement » doit être HO ou HOe');
+    }
     const systemes = ['Jouef', 'Melchior', 'Roco'];
     return TrackDef._(
       id: id,
@@ -499,6 +508,7 @@ class TrackDef {
       source: j['source'] as String?,
       capteur: j['capteur'] as String?,
       aVerifier: j['à_vérifier'] == true,
+      ecartement: ecart,
       coeur: (j['coeur'] as String?) ??
           (etatsF.length > 1 && plaque == null ? 'isolant' : 'sans_objet'),
       connecteur: (j['connecteur'] as String?) ??
