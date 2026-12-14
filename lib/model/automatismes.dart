@@ -1,6 +1,9 @@
 // V4.6 : itinéraires, feux de signalisation, cantons (anti-collision) et
 // résultats du test du matériel. Enregistrés dans le plan.
+import 'horaires.dart';
 import 'layout.dart' show Emplacement;
+
+export 'horaires.dart';
 
 Map<String, dynamic> _m(dynamic v) => v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
 List _l(dynamic v) => v is List ? v : const [];
@@ -153,15 +156,23 @@ class Automatismes {
   /// Test du matériel : clé de l'élément -> « ok » ou « ko ».
   final Map<String, String> tests;
 
+  /// V5.2 : mode auto / horaires et sons.
+  final ReglagesAuto auto;
+  final ReglagesSons sons;
+
   Automatismes(
-      {List<Itineraire>? itineraires,
+      {ReglagesAuto? auto,
+      ReglagesSons? sons,
+      List<Itineraire>? itineraires,
       List<Feu>? feux,
       List<Canton>? cantons,
       List<Gare>? gares,
       List<PointDetecteur>? points,
       this.antiCollision = false,
       Map<String, String>? tests})
-      : itineraires = itineraires ?? [],
+      : auto = auto ?? ReglagesAuto(),
+        sons = sons ?? ReglagesSons(),
+        itineraires = itineraires ?? [],
         feux = feux ?? [],
         cantons = cantons ?? [],
         gares = gares ?? [],
@@ -197,11 +208,15 @@ class Automatismes {
         'detecteurs_poses': [for (final d in points) d.toJson()],
         'anti_collision': antiCollision,
         'tests': tests,
+        'auto': auto.toJson(),
+        'sons': sons.toJson(),
       };
 
   factory Automatismes.fromJson(dynamic v) {
     final j = _m(v);
     return Automatismes(
+      auto: ReglagesAuto.fromJson(j['auto']),
+      sons: ReglagesSons.fromJson(j['sons']),
       itineraires: [for (final e in _l(j['itineraires'])) Itineraire.fromJson(_m(e))],
       feux: [for (final e in _l(j['feux'])) Feu.fromJson(_m(e))],
       cantons: [for (final e in _l(j['cantons'])) Canton.fromJson(_m(e))],

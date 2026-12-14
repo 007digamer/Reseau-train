@@ -176,6 +176,35 @@ class PlanVoie {
     return res;
   }
 
+  /// V5.2 : distance (mm) devant [p] jusqu'à l'emplacement [e], ou null.
+  double? distanceVers(PointVoie p, Emplacement e, EtatDe etat, {double max = 20000}) {
+    final cibles = <(String, int, double)>[];
+    final r = _rails[e.rail];
+    if (r == null) return null;
+    if (!e.surJonction) {
+      cibles.add((e.rail, e.chemin ?? 0, e.t ?? 0));
+    } else {
+      final autre = topo.partenaire[cleConn(e.rail, e.connecteur!)];
+      for (final c in [ConnRef(e.rail, e.connecteur!), if (autre != null) autre]) {
+        final d = def(_rails[c.rail]!.defId);
+        for (var pi = 0; pi < d.chemins.length; pi++) {
+          if (d.chemins[pi].de == c.conn) cibles.add((c.rail, pi, 0));
+          if (d.chemins[pi].vers == c.conn) cibles.add((c.rail, pi, d.chemins[pi].geom.length));
+        }
+      }
+    }
+    var cumul = 0.0;
+    for (final x in troncons(p, etat)) {
+      for (final c in cibles) {
+        if (c.$1 != x.rail || c.$2 != x.chemin) continue;
+        if ((c.$3 - x.de) * x.sens >= -0.01 && (x.a - c.$3) * x.sens >= -0.01) return cumul + (c.$3 - x.de).abs();
+      }
+      cumul += x.longueur;
+      if (cumul > max) break;
+    }
+    return null;
+  }
+
   /// Section (canton) qui porte le point.
   String? section(PointVoie p) {
     final coupes = topo.coupuresParChemin[cleChemin(p.rail, p.chemin)] ?? const <double>[];

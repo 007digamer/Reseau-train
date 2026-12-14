@@ -11,6 +11,7 @@ import '../services/reglages.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
 import '../view3d/vue3d.dart';
+import 'auto_ui.dart';
 import 'automatismes_ui.dart';
 import 'barre_lignes.dart';
 import 'panneau_pilotage.dart';
@@ -359,6 +360,15 @@ class _SimulationViewState extends State<SimulationView> {
           _flottant(p, const ValueKey('flottant-quitter'), Ic.reduire, 'Quitter le plein écran',
               () => widget.onPlein(false)),
           const SizedBox(height: 10),
+          ListenableBuilder(
+            listenable: _session,
+            builder: (context, _) => _flottant(p, const ValueKey('flottant-auto'), Ic.lecture, 'Mode auto et sons',
+                () => ouvrirAuto(context, _session),
+                actif: _session.modeAuto),
+          ),
+          const SizedBox(height: 10),
+          _flottant(p, const ValueKey('flottant-klaxon'), Ic.klaxon, 'Klaxon', () => klaxonChoisi(context, _session)),
+          const SizedBox(height: 10),
           ValueListenableBuilder<bool>(
             valueListenable: debugVisible,
             builder: (context, v, _) => _flottant(
@@ -390,6 +400,13 @@ class _SimulationViewState extends State<SimulationView> {
               const SizedBox(height: 8),
               _bouton(p, Ic.options, 'Pilotage des appareils', () => setState(() => _panneau = !_panneau),
                   actif: _panneau),
+              ListenableBuilder(
+                listenable: _session,
+                builder: (context, _) => _bouton(
+                    p, Ic.lecture, 'Mode auto et sons', () => ouvrirAuto(context, _session),
+                    actif: _session.modeAuto),
+              ),
+              _bouton(p, Ic.klaxon, 'Klaxon', () => klaxonChoisi(context, _session)),
               ValueListenableBuilder<bool>(
                 valueListenable: debugVisible,
                 builder: (context, v, _) =>

@@ -11,12 +11,14 @@ import '../logic/topology.dart';
 import '../model/geometry.dart';
 import '../model/layout.dart';
 import 'modeles3d.dart';
+import 'profil.dart';
 import 'projection.dart';
 import '../logic/parcours.dart';
 import '../logic/suivi_trains.dart';
 import '../model/trains.dart';
 
 export 'modeles3d.dart';
+export 'profil.dart';
 export 'projection.dart';
 
 /// Biais de tri (mm) : à profondeur voisine, les flancs sont dessinés avant le
@@ -55,6 +57,8 @@ class Scene3D {
     double x0 = double.infinity, y0 = double.infinity, x1 = -double.infinity, y1 = -double.infinity;
     double hMax = 0;
     final reperes = <List<double>>[];
+    final profil = ProfilZ(l, def, t);
+    final obstacles = _pointsVoie(l, def, profil, exag);
 
     const demiVoie = kEcartement / 2 + 1.2;
     for (final r in l.rails) {
@@ -66,8 +70,8 @@ class Scene3D {
         final g = ch.geom;
         final len = g.length;
         if (len <= 0) continue;
-        final zde = altitudeConnecteur(l, r, ch.de);
-        final zvers = ch.vers >= 0 ? altitudeConnecteur(l, r, ch.vers) : zde;
+        double alt(double s) => profil.z(r, pi, s) * exag;
+        final penche = [for (var i = 0; i <= 4; i++) (alt(len * i / 4) - alt(0)).abs()].any((v) => v > 0.5);
         final ts = t.coupuresParChemin[cleChemin(r.id, pi)] ?? const <double>[];
         final actif = cheminsActifs(r, d).contains(pi) || d.etats.isEmpty;
         // Plaque tournante : seul le pont aligné est dessiné.
@@ -79,7 +83,7 @@ class Scene3D {
         // Points de découpe : régulier (droit : long, courbe : fin) + coupures
         // électriques + fin des lames, pour que les couleurs coïncident.
         // Courbes : un segment tous les 3° (flèche < 0,3 mm à R 438) ; droites : 40 mm.
-        final nU = g.kind == PathKind.droit ? math.max(1, (len / 40).ceil()) : math.max(2, (g.angle.abs() / 3).ceil());
+        final nU = g.kind == PathKind.droit ? math.max(1, (len / (penche ? 15 : 40)).ceil()) : math.max(2, (g.angle.abs() / 3).ceil());
         final brut = <double>[for (var i = 0; i <= nU; i++) len * i / nU];
         for (final tt in ts) {
           if (tt > 1 && tt < len - 1) brut.add(tt);
@@ -105,7 +109,7 @@ class Scene3D {
           final s = bs[i];
           final w = g.poseAt(s).toWorld(pose);
           final nl = w.normaleGauche;
-          final z = (zde + (zvers - zde) * s / len) * exag;
+          final z = alt(s);
           zs.add(z);
           ctr.add(w.offset);
           caps.add(w.cap);
@@ -158,6 +162,7 @@ class Scene3D {
           return false;
         }
 
+        var depuisPilier = 100.0;
         for (var i = 0; i < n; i++) {
           final s = (bs[i] + bs[i + 1]) / 2;
           var k = 0;
@@ -189,37 +194,34 @@ class Scene3D {
             m.quad([pg[i][0], zs[i] + hauteur, pg[i][2]], [pd[i][0], zs[i] + hauteur, pd[i][2]],
                 [pg[i + 1][0], zs[i + 1] + hauteur, pg[i + 1][2]], [pd[i + 1][0], zs[i + 1] + hauteur, pd[i + 1][2]],
                 kTunnel);
-          } else if (pont) {
-            // Tablier sous le ballast.
-            m.quad([pg[i][0], zs[i] - 7, pg[i][2]], [pg[i + 1][0], zs[i + 1] - 7, pg[i + 1][2]],
-                [pg[i][0], zs[i], pg[i][2]], [pg[i + 1][0], zs[i + 1], pg[i + 1][2]], kPont, b0: _bFlanc);
-            m.quad([pd[i][0], zs[i] - 7, pd[i][2]], [pd[i + 1][0], zs[i + 1] - 7, pd[i + 1][2]],
-                [pd[i][0], zs[i], pd[i][2]], [pd[i + 1][0], zs[i + 1], pd[i + 1][2]], ombrer(kPont, 0.8),
-                b0: _bFlanc);
-            if (i % 9 == 4 && h > 12) {
-              final c = ctr[i];
-              final nl = Offset(math.sin(caps[i] * kDegToRad), -math.cos(caps[i] * kDegToRad));
-              final a = [c.dx + nl.dx * 9, 0.0, c.dy + nl.dy * 9];
-              final b = [c.dx - nl.dx * 9, 0.0, c.dy - nl.dy * 9];
-              final a2 = [a[0], zs[i] - 7, a[2]], b2 = [b[0], zs[i] - 7, b[2]];
-              m.quad(a, b, a2, b2, ombrer(kPont, 0.7), b0: _bFlanc + 2);
+          } else if (pont || h > 2) {
+            // V5.2 : voie en hauteur = tablier mince, jamais de remblai.
+            final col = pont ? kPont : kTalus;
+            for (final (bord, f) in [(pg, 1.0), (pd, 0.8)]) {
+              final z0 = math.max(0.0, zs[i] - 6), z1 = math.max(0.0, zs[i + 1] - 6);
+              m.quad([bord[i][0], z0, bord[i][2]], [bord[i + 1][0], z1, bord[i + 1][2]],
+                  [bord[i][0], zs[i], bord[i][2]], [bord[i + 1][0], zs[i + 1], bord[i + 1][2]], ombrer(col, f),
+                  b0: _bFlanc);
             }
-          } else if (h > 2) {
-            // Talus : flancs jusqu'à la table.
-            m.quad([pg[i][0], 0, pg[i][2]], [pg[i + 1][0], 0, pg[i + 1][2]],
-                [pg[i][0], zs[i], pg[i][2]], [pg[i + 1][0], zs[i + 1], pg[i + 1][2]], kTalus, b0: _bFlanc);
-            m.quad([pd[i][0], 0, pd[i][2]], [pd[i + 1][0], 0, pd[i + 1][2]],
-                [pd[i][0], zs[i], pd[i][2]], [pd[i + 1][0], zs[i + 1], pd[i + 1][2]], ombrer(kTalus, 0.85),
-                b0: _bFlanc);
+            // Pilier tous les 150 mm environ, là où aucune voie ne passe dessous.
+            depuisPilier += bs[i + 1] - bs[i];
+            if (depuisPilier >= 150 && zs[i] > 14 && piliersLibres(obstacles, ctr[i], zs[i])) {
+              depuisPilier = 0;
+              final nl = Offset(math.sin(caps[i] * kDegToRad), -math.cos(caps[i] * kDegToRad));
+              m.boite(ctr[i].dx + nl.dx * 7, ctr[i].dy + nl.dy * 7, 0, caps[i], 6, 4, zs[i] - 6, ombrer(col, 0.85),
+                  b0: _bFlanc + 2);
+              m.boite(ctr[i].dx - nl.dx * 7, ctr[i].dy - nl.dy * 7, 0, caps[i], 6, 4, zs[i] - 6, ombrer(col, 0.85),
+                  b0: _bFlanc + 2);
+            }
           }
         }
         // Traverses (détail de près) ; poutres du pont de la plaque.
         m.groupeCourant = det.groupeCourant = idx[cleSegment(r.id, pi, 0)] ?? -1;
-        traverses(det, ch, pose, zde, zvers, exag, d.estAiguillage ? d.chemins.sublist(0, pi) : const []);
+        traverses(det, ch, pose, alt, d.estAiguillage ? d.chemins.sublist(0, pi) : const []);
         if (d.selonEtat) detailPont(m, l, r, d, ch, exag);
       }
       m.groupeCourant = idx[cleSegment(r.id, d.selonEtat ? cheminsActifs(r, d).firstOrNull ?? 0 : 0, 0)] ?? -1;
-      if (d.estAiguillage) detailAiguillage(m, l, r, d, exag);
+      if (d.estAiguillage) detailAiguillage(m, l, r, d, exag, profil);
       if (d.plaque != null) detailPlaque(m, l, r, d, exag);
       m.groupeCourant = det.groupeCourant = -1;
     }
@@ -268,6 +270,18 @@ class Scene3D {
     return sc;
   }
 }
+
+/// Points (plan, altitude) de toutes les voies, pour placer les piliers.
+List<(Offset, double)> _pointsVoie(Layout l, DefResolver def, ProfilZ profil, double exag) => [
+      for (final r in l.rails)
+        for (var pi = 0; pi < def(r.defId).chemins.length; pi++)
+          for (var s = 0.0, len = def(r.defId).chemins[pi].geom.length; s <= len && len > 0; s += 12)
+            (def(r.defId).chemins[pi].geom.poseAt(s).toWorld(r.pose).offset, profil.z(r, pi, s) * exag)
+    ];
+
+/// Vrai si aucune voie ne passe sous le point [p] situé à l'altitude [z].
+bool piliersLibres(List<(Offset, double)> voies, Offset p, double z) =>
+    !voies.any((v) => v.$2 < z - 12 && (v.$1 - p).distance < 27);
 
 /// Aiguillage ou plaque tournante le plus proche d'un point de l'écran (appui
 /// long en 3D) : on projette quelques points de chaque appareil et on retient
@@ -361,7 +375,7 @@ String? ligneSousEcran(
 /// Trains (maillage dynamique léger) : un bloc par train positionné.
 /// Avec [voie], le bloc est placé derrière l'aimant (avant de la loco).
 Maillage construireTrains(Layout l, DefResolver def, double exag,
-    {List<TrainSimple>? trains, PlanVoie? voie, EtatDe? etat}) {
+    {List<TrainSimple>? trains, PlanVoie? voie, EtatDe? etat, ProfilZ? profil}) {
   final m = Maillage();
   for (final tr in trains ?? l.trains) {
     var p = tr.position;
@@ -384,7 +398,7 @@ Maillage construireTrains(Layout l, DefResolver def, double exag,
     final w = ch.geom.poseAt(s).toWorld(r.pose);
     final zde = altitudeConnecteur(l, r, ch.de);
     final zvers = ch.vers >= 0 ? altitudeConnecteur(l, r, ch.vers) : zde;
-    final z = (zde + (zvers - zde) * (len <= 0 ? 0 : s / len)) * exag;
+    final z = (profil?.z(r, p.chemin, s) ?? zde + (zvers - zde) * (len <= 0 ? 0 : s / len)) * exag;
     m.boite(w.x, w.y, z + 2, p.sens >= 0 ? w.cap : w.cap + 180, tr.longueurMm.clamp(40, 400).toDouble(),
         24, 30, tr.couleur, b0: _bTrain);
   }

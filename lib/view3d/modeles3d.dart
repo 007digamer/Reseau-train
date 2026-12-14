@@ -8,6 +8,7 @@ import '../logic/topology.dart';
 import '../model/geometry.dart';
 import '../model/layout.dart';
 import '../model/track_def.dart';
+import 'profil.dart';
 import 'projection.dart';
 
 const int kAcierClair = 0xFFD2D6DB; // lame fermée (appuyée contre le rail)
@@ -81,7 +82,7 @@ void bloc(Maillage m, double x, double y, double z, double capDeg, double lg, do
     m.boite(x, y, z, capDeg, lg, la, h, col, b0: b0);
 
 /// Traverses d'un chemin (maillage de détail, dessiné de près seulement).
-void traverses(Maillage m, PathDef ch, Pose pose, double zde, double zvers, double exag,
+void traverses(Maillage m, PathDef ch, Pose pose, double Function(double s) alt,
     [List<PathDef> autres = const []]) {
   final len = ch.geom.length;
   if (len <= 0) return;
@@ -91,7 +92,7 @@ void traverses(Maillage m, PathDef ch, Pose pose, double zde, double zvers, doub
     final loc = ch.geom.poseAt(s).offset;
     if (autres.any((a) => a.geom.nearest(loc).$1 < 14)) continue;
     final w = ch.geom.poseAt(s).toWorld(pose);
-    final z = (zde + (zvers - zde) * s / len) * exag + kHBallast - 0.3;
+    final z = alt(s) + kHBallast - 0.3;
     final th = w.cap * kDegToRad;
     final ux = math.cos(th), uy = math.sin(th), vx = -uy, vy = ux;
     List<double> p(double a, double b, double hh) => [w.x + ux * a + vx * b, z + hh, w.y + uy * a + vy * b];
@@ -102,7 +103,11 @@ void traverses(Maillage m, PathDef ch, Pose pose, double zde, double zvers, doub
   }
 }
 
-double _zChemin(Layout l, RailInstance r, PathDef ch, double s, double exag) {
+double _zChemin(Layout l, RailInstance r, PathDef ch, double s, double exag, [ProfilZ? profil]) {
+  if (profil != null) {
+    final i = profil.def(r.defId).chemins.indexOf(ch);
+    if (i >= 0) return profil.z(r, i, s) * exag;
+  }
   final len = ch.geom.length;
   final zde = altitudeConnecteur(l, r, ch.de);
   final zvers = ch.vers >= 0 ? altitudeConnecteur(l, r, ch.vers) : zde;
@@ -112,7 +117,7 @@ double _zChemin(Layout l, RailInstance r, PathDef ch, double s, double exag) {
 /// Aiguillage : deux lames par chemin (fermées si le chemin est actif, sinon
 /// écartées), cœur, boîtier de manœuvre avec tringle et voyant d'état. Les
 /// deux états ont donc deux modèles visiblement différents.
-void detailAiguillage(Maillage m, Layout l, RailInstance r, TrackDef d, double exag) {
+void detailAiguillage(Maillage m, Layout l, RailInstance r, TrackDef d, double exag, [ProfilZ? profil]) {
   final actifs = cheminsActifs(r, d);
   final lames = lamesParChemin(d);
   if (lames.isEmpty) return;
@@ -134,7 +139,7 @@ void detailAiguillage(Maillage m, Layout l, RailInstance r, TrackDef d, double e
         final nl = w.normaleGauche;
         final dep = ferme ? 0.0 : -sg * ecart * (1 - s / ls);
         final lat = sg * demiVoie + dep;
-        c.add([w.x + nl.dx * lat, _zChemin(l, r, ch, s, exag) + kHBallast, w.y + nl.dy * lat]);
+        c.add([w.x + nl.dx * lat, _zChemin(l, r, ch, s, exag, profil) + kHBallast, w.y + nl.dy * lat]);
         nn.add(nl);
       }
       barre(m, c, nn, kDemiRail, kHRail + 0.7, ferme ? kAcierClair : kAcierSombre, b0: -2);
@@ -168,7 +173,7 @@ void detailAiguillage(Maillage m, Layout l, RailInstance r, TrackDef d, double e
         }
         if (wp == null || meilleur > 4) continue;
         final w = wp.toWorld(r.pose);
-        final z = _zChemin(l, r, p, 0, exag) + kHBallast;
+        final z = _zChemin(l, r, p, 0, exag, profil) + kHBallast;
         bloc(m, w.x, w.y, z, w.cap, 15, 4.6, kHRail + 0.5, coeur, b0: -2);
       }
     }
@@ -186,7 +191,7 @@ void detailAiguillage(Maillage m, Layout l, RailInstance r, TrackDef d, double e
   final sBoitier = math.min(30.0, base.geom.length * 0.2);
   final w = base.geom.poseAt(sBoitier).toWorld(r.pose);
   final nl = w.normaleGauche;
-  final z0 = _zChemin(l, r, base, sBoitier, exag) + kHBallast - 0.5;
+  final z0 = _zChemin(l, r, base, sBoitier, exag, profil) + kHBallast - 0.5;
   final e = etatEffectif(r, d);
   final decal = (e - (d.etats.length - 1) / 2) * 4.0; // la tringle coulisse
   final th = w.cap * kDegToRad;

@@ -2,9 +2,10 @@
 // À incrémenter à chaque livraison (V1.2, V1.3, V2…), avec « version » dans
 // pubspec.yaml (versionName Android = 5.0.0).
 const String kNomApp = 'Réseaux';
-const String kVersionApp = 'V5.1';
+const String kVersionApp = 'V5.2';
 
 /// Version du format JSON des projets et des catalogues.
+/// 5.2 : mode auto / horaires et réglages des sons.
 /// 5.1 : type de capteur d'un détecteur posé (ILS ou Hall KY-035).
 /// 5.0 : trains (vitesses apprises par tronçon, sens, marche arrière).
 /// 4.6 : itinéraires, feux, cantons, tests du matériel, fils montés.
@@ -12,7 +13,7 @@ const String kVersionApp = 'V5.1';
 /// 4.0 : aucun champ nouveau (V4 : mise en avant d'une ligne, optimisations).
 /// 3.2 : tensions d'alimentation, sections libres des fiches NFC, carte cible
 /// de pilotage, couleurs de fils personnalisées, boîtier d'interrupteurs.
-const String kVersionFormat = '5.1';
+const String kVersionFormat = '5.2';
 
 /// Compare deux versions « majeur.mineur » : <0, 0 ou >0.
 int comparerVersions(String a, String b) {

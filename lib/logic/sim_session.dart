@@ -2,14 +2,18 @@
 // moteur de programme, commandes manuelles (aiguillages, traction, lampes,
 // relais, plaques), recopie vers la carte réelle et suivi des trains.
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../editor/editor_controller.dart';
 import '../model/automatismes.dart';
 import '../model/programme.dart';
+import '../model/trains.dart';
 import '../services/liaison.dart';
+import '../services/sons.dart';
 import '../view3d/projection.dart';
+import 'auto_trains.dart';
 import 'parcours.dart';
 import 'presence_tag.dart';
 import 'protocole.dart';
@@ -19,8 +23,9 @@ import 'sim_engine.dart';
 import 'suivi_trains.dart';
 
 class SimSession extends ChangeNotifier {
-  SimSession(this.c, {Liaison? liaison, DateTime Function()? horloge})
-      : liaison = liaison ?? Liaison.instance,
+  SimSession(this.c, {Liaison? liaison, DateTime Function()? horloge, Sonneur? sonneur})
+      : sonneur = sonneur ?? SonneurAppareil(),
+        liaison = liaison ?? Liaison.instance,
         horloge = horloge ?? DateTime.now {
     this.liaison.addListener(_surLiaison);
     _abo = this.liaison.messages.listen(_surMessage);
@@ -38,6 +43,159 @@ class SimSession extends ChangeNotifier {
   }
 
   final DateTime Function() horloge;
+  final Sonneur sonneur;
+
+  // ------------------------------------------------------------ mode auto
+  PiloteAuto? pilote;
+  Timer? _horlogeAuto;
+  DateTime? _dernierAuto;
+
+  bool get modeAuto => pilote != null;
+  ReglagesSons get sons => c.layout.automatismes.sons;
+
+  /// Démarre le mode auto ; message si c'est impossible.
+  String? demarrerAuto() {
+    if (actif) return 'Arrête d\'abord le programme par blocs.';
+    avancerTrains();
+    final trains = [for (final t in c.layout.trains) if (t.position != null) t];
+    if (trains.isEmpty) return 'Aucun train placé sur le plan.';
+    pilote = PiloteAuto(c.layout.automatismes.auto);
+    for (final t in trains) {
+      pilote!.etat(t.id, puissanceActuelle: section(_sectionDe(t) ?? '').pct);
+    }
+    _dernierAuto = horloge();
+    _horlogeAuto = Timer.periodic(const Duration(milliseconds: 100), (_) => ticAuto());
+    notifyListeners();
+    return null;
+  }
+
+  /// [couper] : arrête aussi la traction des trains conduits.
+  void arreterAuto({bool couper = true}) {
+    final p = pilote;
+    if (p == null) return;
+    _horlogeAuto?.cancel();
+    _horlogeAuto = null;
+    pilote = null;
+    sonneur.taire();
+    if (couper) {
+      for (final t in c.layout.trains) {
+        final sid = t.position == null ? null : _sectionDe(t);
+        if (sid != null && p.etats[t.id]?.phase != PhaseAuto.manuel) commanderSection(sid, pct: 0);
+      }
+    }
+    notifyListeners();
+  }
+
+  String? _sectionDe(TrainSimple t) {
+    final q = c.suivi.marche(t, c.planVoie, alimSection);
+    return q == null ? null : c.planVoie.section(q);
+  }
+
+  /// Un pas du mode auto (appelé 10 fois par seconde).
+  void ticAuto() {
+    final p = pilote;
+    if (p == null) return;
+    final now = horloge();
+    final dt = now.difference(_dernierAuto ?? now).inMicroseconds / 1e6;
+    _dernierAuto = now;
+    p.ecoule += dt;
+    p.r = c.layout.automatismes.auto;
+    avancerTrains();
+    final gares = c.layout.automatismes.gares;
+    final demandes = <String, double>{}; // section -> puissance (la plus basse l'emporte)
+    final suivantes = <String, (double, bool)>{};
+    for (final t in c.layout.trains) {
+      if (t.position == null || !p.r.train(t.id).auto) continue;
+      final q = c.suivi.marche(t, c.planVoie, alimSection);
+      if (q == null) continue;
+      final sid = c.planVoie.section(q);
+      if (sid == null) continue;
+      p.etat(t.id, puissanceActuelle: section(sid).pct);
+      final ev = p.avancer(t.id, dt,
+          gares: [for (final g in gares) GareVue(g.id, avecDetecteur: g.detecteur != null)],
+          distance: (id) {
+            final g = gares.where((x) => x.id == id).firstOrNull;
+            return g == null ? null : c.planVoie.distanceVers(q, g.pos, _etatVoie);
+          },
+          vitesse: c.suivi.etat(t).vitesse);
+      final e = p.etats[t.id]!;
+      if (e.phase != PhaseAuto.manuel) {
+        demandes[sid] = math.min(palier(e.pct), demandes[sid] ?? 100);
+        // La section suivante est préparée avant que le train y entre.
+        if (e.pct > 0) {
+          final devant = c.planVoie.section(c.planVoie.avancer(q, 150, _etatVoie));
+          final libre = !c.layout.trains
+              .any((u) => u.id != t.id && u.position != null && _sectionDe(u) == devant);
+          if (devant != null && devant != sid && libre) suivantes[devant] = (palier(e.pct), section(sid).avant);
+        }
+      }
+      if (ev != null) _annoncer(t.id, ev == 'arrivee' ? e.gare : e.ignore, depart: ev == 'depart');
+    }
+    for (final d in demandes.entries) {
+      _alimenter(d.key, d.value);
+    }
+    for (final d in suivantes.entries) {
+      if (!demandes.containsKey(d.key)) _alimenter(d.key, d.value.$1, avant: d.value.$2);
+    }
+    notifyListeners();
+  }
+
+  void _alimenter(String sid, double pct, {bool? avant}) {
+    final s = section(sid);
+    if (s.pct == pct && (avant == null || s.avant == avant)) return;
+    commanderSection(sid, pct: pct, avant: avant, auto: true);
+  }
+
+  /// Rend un train repris à la main au mode auto.
+  void rendreAuto(String train) {
+    final t = c.layout.trains.where((x) => x.id == train).firstOrNull;
+    if (t == null || pilote == null) return;
+    pilote!.rendre(train, section(_sectionDe(t) ?? '').pct);
+    notifyListeners();
+  }
+
+  // ------------------------------------------------------------ sons
+  String _nomAnnonce(String id) {
+    final n = c.layout.automatismes.auto.trains[id]?.nomAnnonce ?? '';
+    return n.isNotEmpty ? n : (c.layout.trains.where((x) => x.id == id).firstOrNull?.nom ?? 'train');
+  }
+
+  Son _klaxonDe(String train) {
+    final t = c.layout.automatismes.auto.train(train);
+    if (t.klaxon == 'fichier' && t.fichierKlaxon != null) return Son.fichier(t.fichierKlaxon!);
+    return Son.synthese(t.klaxon, hauteur: t.hauteur, duree: t.duree);
+  }
+
+  void klaxonner(String train) => sonneur.jouer([_klaxonDe(train)], sons);
+
+  void annonceLibre(AnnonceLibre a) => sonneur.jouer(
+      [if (sons.carillon) const Son.synthese('carillon'), Son.annonce(a.texte)], sons);
+
+  void _annoncer(String train, String? gareId, {required bool depart}) {
+    final g = c.layout.automatismes.gares.where((x) => x.id == gareId).firstOrNull;
+    if (g == null) return;
+    final r = c.layout.automatismes.auto.gare(g.id);
+    final s = sons;
+    final liste = <Son>[];
+    if (depart ? s.annonceDepart : s.annonceArrivee) {
+      if (s.carillon) liste.add(const Son.synthese('carillon'));
+      final fichier = depart ? r.fichierDepart : r.fichierArrivee;
+      if (fichier != null) {
+        liste.add(Son.fichier(fichier));
+      } else {
+        final propre = depart ? r.texteDepart : r.texteArrivee;
+        final p = pilote;
+        liste.add(Son.annonce(remplirAnnonce(
+            propre.isNotEmpty ? propre : (depart ? s.modeleDepart : s.modeleArrivee),
+            train: _nomAnnonce(train),
+            gare: g.nom,
+            heure: p == null ? '' : ecrireHeure(p.minute),
+            attente: p == null ? '' : '${p.secondesRestantes(train).round()}')));
+      }
+    }
+    if (depart ? s.klaxonDepart : s.klaxonArrivee) liste.add(_klaxonDe(train));
+    if (liste.isNotEmpty) sonneur.jouer(liste, s);
+  }
   final EditorController c;
   final Liaison liaison;
 
@@ -210,7 +368,13 @@ class SimSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  void commanderSection(String id, {double? pct, bool? avant}) {
+  void commanderSection(String id, {double? pct, bool? avant, bool auto = false}) {
+    // Commande manuelle : elle l'emporte sur le mode auto.
+    if (!auto && pilote != null) {
+      for (final t in c.layout.trains) {
+        if (t.position != null && _sectionDe(t) == id) pilote!.reprendreEnMain(t.id);
+      }
+    }
     avancerTrains(); // jusqu'ici avec l'ancienne puissance
     final s = section(id);
     if (pct != null) s.pct = pct.clamp(0, 100).toDouble();
@@ -290,12 +454,17 @@ class SimSession extends ChangeNotifier {
         _majHorlogeTrains();
         c.trainsChange.value++;
         c.noter(() {});
+        if (sons.klaxonDetecteurs.contains(rail)) klaxonner(train);
+        for (final g in c.layout.automatismes.gares) {
+          if (g.detecteur == rail) pilote?.arriveDetecteur(train, g.id);
+        }
       }
     }
     c.occupation.detecteur(c.layout.automatismes, rail, actif, etatRail, avant: (id) => section(id).avant);
     if (actif) {
       for (final g in c.layout.automatismes.gares) {
-        if (g.detecteur == rail) arreterGare(g);
+        // En mode auto, c'est le pilote qui décide de l'arrêt.
+        if (g.detecteur == rail && pilote == null) arreterGare(g);
       }
     }
     _majAutomatismes();
@@ -485,6 +654,8 @@ class SimSession extends ChangeNotifier {
 
   /// Arrêt d'urgence : programme stoppé, traction coupée partout.
   void toutArreter() {
+    arreterAuto(couper: false);
+    sonneur.taire();
     avancerTrains();
     _minuterie?.cancel();
     _minuterie = null;
@@ -502,6 +673,7 @@ class SimSession extends ChangeNotifier {
 
   // ------------------------------------------------------------ programme
   void demarrer(Programme p) {
+    arreterAuto(couper: false);
     arreter();
     programme = p;
     final m = SimEngine(c.layout, c.def, c.topo, p);
@@ -593,6 +765,7 @@ class SimSession extends ChangeNotifier {
   // ------------------------------------------------------------ carte
   void _surLiaison() {
     if (liaison.prete && !_etaitPrete) {
+      arreterAuto(couper: false);
       // La liaison vient d'envoyer STOP : traction à zéro ; on rétablit les
       // lampes et relais (jamais d'impulsion d'aiguillage à la connexion).
       for (final s in (moteur?.sections ?? _sections).values) {
@@ -695,6 +868,8 @@ class SimSession extends ChangeNotifier {
     if (moteur != null || _sections.values.any((s) => s.pct > 0)) liaison.envoyer('STOP');
     _minuterie?.cancel();
     _horlogeTrains?.cancel();
+    _horlogeAuto?.cancel();
+    sonneur.dispose();
     // Traction coupée en quittant : les intervalles en cours sont abandonnés.
     c.suivi.suspendre();
     if (_trainsDeplaces) c.onModifie?.call();

@@ -37,6 +37,11 @@ void main() {
   if (manifeste.existsSync() && !manifeste.readAsStringSync().contains('usesCleartextTraffic')) {
     remplacer(manifeste.path, RegExp(r'<application'), '<application android:usesCleartextTraffic="true"');
   }
+  // Android 11+ : visibilité du moteur de synthèse vocale (annonces).
+  if (manifeste.existsSync() && !manifeste.readAsStringSync().contains('TTS_SERVICE')) {
+    remplacer(manifeste.path, RegExp(r'<application'),
+        '<queries><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent></queries>\n    <application');
+  }
   // Windows : titre de la fenêtre (échappement é pour le source C++).
   remplacer('windows/runner/main.cpp', RegExp(r'L"reseaux"'), r'L"Réseaux"');
   // Windows : description du fichier .exe.
