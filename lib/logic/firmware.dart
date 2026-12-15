@@ -6,6 +6,7 @@
 // brèves, une à la fois ; sans nouvelle de l'application pendant 3 s, la
 // traction est coupée.
 import 'montage.dart';
+import '../model/automatismes.dart';
 import '../model/cablage.dart';
 import '../model/composants.dart';
 import '../model/layout.dart';
