@@ -4,6 +4,10 @@ on:
   push:
   workflow_dispatch:
 
+# Écriture : brouillon de publication si le quota d'artefacts est plein.
+permissions:
+  contents: write
+
 jobs:
   android:
     runs-on: ubuntu-latest
@@ -41,9 +45,19 @@ jobs:
           grep -q 'android:label="Réseaux"' $M
           grep -rq 'fr.antoine.reseaux' android/app/build.gradle*
       - uses: actions/upload-artifact@v4
+        id: artefact
+        continue-on-error: true
         with:
           name: reseaux-android-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+      - name: Repli en brouillon de publication
+        if: steps.artefact.outcome == 'failure'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk reseaux-android.apk
+          gh release create "test-${GITHUB_REF_NAME}-android-${GITHUB_RUN_NUMBER}" reseaux-android.apk --draft --prerelease --target "$GITHUB_SHA" --title "Test ${GITHUB_REF_NAME} (android)" --notes "Compilation de test"
 
   windows:
     runs-on: windows-latest
@@ -63,9 +77,19 @@ jobs:
         shell: bash
         run: grep -q 'L"Réseaux"' windows/runner/main.cpp
       - uses: actions/upload-artifact@v4
+        id: artefact
+        continue-on-error: true
         with:
           name: reseaux-windows
           path: build/windows/x64/runner/Release
+      - name: Repli en brouillon de publication
+        if: steps.artefact.outcome == 'failure'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          7z a reseaux-windows.zip ./build/windows/x64/runner/Release/*
+          gh release create "test-${GITHUB_REF_NAME}-windows-${GITHUB_RUN_NUMBER}" reseaux-windows.zip --draft --prerelease --target "$GITHUB_SHA" --title "Test ${GITHUB_REF_NAME} (windows)" --notes "Compilation de test"
 
   croquis:
     runs-on: ubuntu-latest
