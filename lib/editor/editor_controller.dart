@@ -27,7 +27,7 @@ import '../logic/suivi_trains.dart';
 /// Nombre de couleurs de section (taille de Pal.sections).
 const int kNbCouleursSections = 12;
 
-enum ModeEdition { selection, vue, coupure, alimentation, feu, gare, detecteur }
+enum ModeEdition { selection, vue, coupure, alimentation, feu, gare, detecteur, passage }
 
 enum _Geste { aucun, pan, zoom, deplacement, rotation, rotationDoigts, marqueur, rectangle }
 
@@ -200,6 +200,7 @@ class EditorController extends ChangeNotifier {
   /// V4.6 : état d'exécution (non enregistré) des détecteurs, cantons et feux.
   final Occupation occupation = Occupation();
   final Map<String, CouleurFeu> couleursFeux = {};
+  final Set<String> passagesFermes = {}; // V5.4, non enregistré
 
   /// V5 : suivi des trains (conservé quand on change d'onglet).
   final SuiviTrains suivi = SuiviTrains();
@@ -302,6 +303,14 @@ class EditorController extends ChangeNotifier {
     for (final f in layout.automatismes.feux) {
       final p = positionFeu(f);
       if (p != null && (p - monde).distance <= 18 + 10 / scale) return f;
+    }
+    return null;
+  }
+
+  PassageNiveau? passageSous(Offset monde) {
+    for (final x in layout.automatismes.passages) {
+      final p = positionMarqueur(x);
+      if (p != null && (p - monde).distance <= 28 + 10 / scale) return x;
     }
     return null;
   }
@@ -691,7 +700,7 @@ class EditorController extends ChangeNotifier {
     for (final g in au.gares) {
       if (g.id == id) return g;
     }
-    return au.point(id);
+    return au.point(id) ?? au.passage(id);
   }
 
   Feu? get feuSelectionne {
@@ -707,6 +716,11 @@ class EditorController extends ChangeNotifier {
   PointDetecteur? get pointSelectionne {
     final m = marqueurSelectionne == null ? null : _marqueur(marqueurSelectionne!);
     return m is PointDetecteur ? m : null;
+  }
+
+  PassageNiveau? get passageSelectionne {
+    final m = marqueurSelectionne == null ? null : _marqueur(marqueurSelectionne!);
+    return m is PassageNiveau ? m : null;
   }
 
   /// Détecteurs utilisables : rails de détection et détecteurs posés (id, nom).
@@ -749,7 +763,9 @@ class EditorController extends ChangeNotifier {
   /// Position (monde) du symbole d'un marqueur d'automatisme.
   Offset? positionMarqueur(Object m) {
     if (m is Feu) return positionFeu(m);
-    final e = m is Gare ? m.pos : (m is PointDetecteur ? m.pos : null);
+    final e = m is Gare
+        ? m.pos
+        : (m is PointDetecteur ? m.pos : (m is PassageNiveau ? m.pos : null));
     return e == null ? null : poseEmplacement(e)?.offset;
   }
 
@@ -764,10 +780,12 @@ class EditorController extends ChangeNotifier {
     a.feux.removeWhere((x) => x.id == id);
     a.gares.removeWhere((x) => x.id == id);
     a.points.removeWhere((x) => x.id == id);
+    a.passages.removeWhere((x) => x.id == id);
     final comps = {
       for (final k in layout.cablage.composants)
         if ((k.type == 'feu_tricolore' && k.params['feu'] == id) ||
-            ((k.type == 'detecteur_point' || k.type == 'ky035') && k.params['detecteur'] == id))
+            ((k.type == 'detecteur_point' || k.type == 'ky035') && k.params['detecteur'] == id) ||
+            (k.type == 'passage_niveau' && k.params['passage'] == id))
           k.id
     };
     layout.cablage.composants.removeWhere((k) => comps.contains(k.id));
@@ -838,6 +856,9 @@ class EditorController extends ChangeNotifier {
     }
     for (final d in au.points) {
       testerPos(d.id, d);
+    }
+    for (final x in au.passages) {
+      testerPos(x.id, x);
     }
     return best;
   }
@@ -1326,6 +1347,7 @@ class EditorController extends ChangeNotifier {
         for (final f in au.feux) if (ids.contains(f.pos.rail)) f.id,
         for (final g in au.gares) if (ids.contains(g.pos.rail)) g.id,
         for (final d in au.points) if (ids.contains(d.pos.rail)) d.id,
+        for (final x in au.passages) if (ids.contains(x.pos.rail)) x.id,
       ]) {
         _retirerAuto(id);
       }
@@ -1689,6 +1711,10 @@ class EditorController extends ChangeNotifier {
         final id = _nouvelId('detecteur', 'D', (id) => _marqueur(id) != null);
         au.points.add(PointDetecteur(id, 'Détecteur $id', e));
         marqueurSelectionne = id;
+      } else if (mode == ModeEdition.passage) {
+        final id = _nouvelId('passage', 'P', (id) => _marqueur(id) != null);
+        au.passages.add(PassageNiveau(id, 'Passage $id', e));
+        marqueurSelectionne = id;
       } else if (coupure) {
         final id = _nouvelId('coupure', 'C', (id) => _marqueur(id) != null);
         layout.coupures.add(Coupure(id, e));
@@ -1720,6 +1746,8 @@ class EditorController extends ChangeNotifier {
     } else if (m is Gare) {
       m.pos = e;
     } else if (m is PointDetecteur) {
+      m.pos = e;
+    } else if (m is PassageNiveau) {
       m.pos = e;
     }
     _gesteModifie = true;

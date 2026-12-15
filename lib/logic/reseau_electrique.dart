@@ -118,7 +118,14 @@ class ChaineRegistres {
   const ChaineRegistres(this.data, this.clk, this.latch, this.composants);
 }
 
+/// V5.4 : sorties d'un passage à niveau.
+class SortiePassage {
+  final PinCarte? servo, led1, led2;
+  const SortiePassage(this.servo, this.led1, this.led2);
+}
+
 class Materiel {
+  final Map<String, SortiePassage> passages = {};
   /// V4.6 : feu (id du plan) -> sorties rouge, orange, vert.
   final Map<String, List<SortieSignal?>> feux = {};
   ChaineRegistres? registres;
@@ -475,6 +482,14 @@ class _Ctx {
 
       final s = [sortie('R'), sortie('O'), sortie('V')];
       if (s.any((x) => x != null)) m.feux[feu] = s;
+    }
+    // Passages à niveau.
+    for (final c in l.cablage.composants) {
+      if (c.type != 'passage_niveau') continue;
+      final id = c.params['passage'];
+      if (id is! String || l.automatismes.passage(id) == null) continue;
+      final s = SortiePassage(gpioDeBroche(c.id, 'S'), gpioDeBroche(c.id, 'L1'), gpioDeBroche(c.id, 'L2'));
+      if (s.servo != null || s.led1 != null || s.led2 != null) m.passages[id] = s;
     }
     // Relais et lumières.
     for (final c in l.cablage.composants) {

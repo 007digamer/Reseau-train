@@ -98,6 +98,12 @@ class _SimulationViewState extends State<SimulationView> {
       dialoguePlacement(context, _session, train, monde);
       return true;
     }
+    final pn = widget.c.passageSous(monde);
+    if (pn != null) {
+      _session.basculerPassage(pn.id);
+      _message(widget.c.passagesFermes.contains(pn.id) ? '${pn.nom} : fermé' : '${pn.nom} : ouvert');
+      return true;
+    }
     final f = widget.c.feuSous(monde);
     if (f == null) {
       final d = widget.c.detecteurSous(monde);

@@ -138,6 +138,7 @@ class LayoutPainter extends CustomPainter {
     if (!lectureSeule) _connecteursLibres(canvas, px);
     _marqueurs(canvas, px);
     _feux(canvas, px);
+    _passages(canvas, px);
     _pointsAuto(canvas, px);
     if (c.snapIndicateur != null && !lectureSeule) {
       canvas.drawCircle(
@@ -454,6 +455,37 @@ class LayoutPainter extends CustomPainter {
         ..lineTo(o.dx - rayon * 0.05, o.dy - rayon * 0.1)
         ..close();
       canvas.drawPath(z, Paint()..color = _dim(p.alimSymbole, hors));
+    }
+  }
+
+  /// V5.4 : route en travers de la voie, deux barrières et feux rouges.
+  void _passages(Canvas canvas, double px) {
+    for (final x in c.layout.automatismes.passages) {
+      final pose = c.poseEmplacement(x.pos);
+      final r = c.rail(x.pos.rail);
+      if (pose == null || r == null) continue;
+      final o = pose.offset, n = pose.normaleGauche;
+      final t = Offset(n.dy, -n.dx); // le long de la voie
+      final k = c.def(r.defId).ballast / kLargeurBallast;
+      final ferme = lectureSeule && c.passagesFermes.contains(x.id);
+      if (c.marqueurSelectionne == x.id && !lectureSeule) {
+        canvas.drawCircle(o, 48 * k, Paint()..color = p.selection);
+      }
+      canvas.drawLine(o - n * (42 * k), o + n * (42 * k), Paint()
+        ..strokeWidth = 30 * k
+        ..color = const Color(0x66606468));
+      for (final s in const [1.0, -1.0]) {
+        final pied = o + n * (27 * k * s) - t * (18 * k * s);
+        final bout = pied + t * ((ferme ? 36 : 9) * k * s);
+        canvas.drawLine(pied, bout, Paint()
+          ..strokeWidth = math.max(3.5 * k, 2 * px)
+          ..color = const Color(0xFFF5F5F5));
+        canvas.drawLine(pied + (bout - pied) * 0.35, pied + (bout - pied) * 0.65, Paint()
+          ..strokeWidth = math.max(3.5 * k, 2 * px)
+          ..color = const Color(0xFFD32F2F));
+        canvas.drawCircle(pied, math.max(4 * k, 2 * px),
+            Paint()..color = ferme ? const Color(0xFFE53935) : const Color(0xFF37474F));
+      }
     }
   }
 

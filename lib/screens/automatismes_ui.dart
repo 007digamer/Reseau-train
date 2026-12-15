@@ -270,6 +270,19 @@ List<Widget> sectionsAutomatismes(BuildContext context, SimSession s) {
           modifier(() => editerFeu(context, c, feu: f)),
         ]),
     ],
+    if (a.passages.isNotEmpty) ...[
+      titre('Passages à niveau'),
+      for (final x in a.passages)
+        Row(children: [
+          Icon(Icons.circle, size: 14, color: c.passagesFermes.contains(x.id) ? feux[CouleurFeu.rouge] : p.texteFaible),
+          const SizedBox(width: 8),
+          Expanded(child: Text(x.nom, style: const TextStyle(fontSize: 14))),
+          TextButton(
+              key: ValueKey('passage-${x.id}'),
+              onPressed: () => s.basculerPassage(x.id),
+              child: Text(c.passagesFermes.contains(x.id) ? 'Ouvrir' : 'Fermer')),
+        ]),
+    ],
     if (a.gares.isNotEmpty) ...[
       titre('Gares'),
       for (final g in a.gares)

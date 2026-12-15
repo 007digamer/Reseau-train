@@ -36,6 +36,9 @@ class SuiviTrains {
 
   /// Trains détectés par un ILS sans qu'on sache lesquels (non enregistrés).
   final List<TrainSimple> inconnus = [];
+
+  /// V5.4 : faux en simulation pure : rien n'est ajouté aux carnets.
+  bool reel = true;
   int _n = 0;
 
   static bool estInconnu(TrainSimple t) => t.id.startsWith('?');
@@ -104,6 +107,8 @@ class SuiviTrains {
         m[x.key] = m[x.key] == null ? x.value : (m[x.key]! + x.value) / 2;
       }
     }
+    connu.distanceMm += inconnu.distanceMm;
+    connu.tempsS += inconnu.tempsS;
     inconnus.remove(inconnu);
     etats.remove(inconnu.id);
   }
@@ -143,6 +148,7 @@ class SuiviTrains {
       if (dt <= 0) continue;
       e.sommePct += a.pct * dt;
       e.duree += dt;
+      if (reel) t.tempsS += dt;
       if (!e.sensConnu) continue;
       final suivant = v.prochains(p, etatRail).firstOrNull;
       e.attendu = suivant?.ils;
@@ -162,6 +168,7 @@ class SuiviTrains {
       if (d <= 0) continue;
       final q = v.avancer(p, d, etatRail);
       e.parcouru += d;
+      if (reel) t.distanceMm += d;
       var a2 = a;
       final s2 = v.section(q);
       if (s2 != section) {
@@ -252,6 +259,8 @@ class SuiviTrains {
 
     final e = etat(x);
     final r = chemin;
+    // Reste du trajet jusqu'à l'ILS (l'estimation n'y était pas encore).
+    if (reel && r != null && !enArriere) x.distanceMm += r.distance;
     if (r != null && !enArriere && e.mesurable && e.ils != null && e.ils != ils) {
       final dt = ms != null && e.ms != null ? ((ms - e.ms!) & 0xFFFFFFFF) / 1000 : t - e.t;
       final pct = e.duree > 0 ? e.sommePct / e.duree : alim(sectionIls).pct;

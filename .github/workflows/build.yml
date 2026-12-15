@@ -77,7 +77,7 @@ jobs:
           cache: true
       - run: flutter create --platforms=android --org fr.antoine --project-name reseaux .
       - run: flutter pub get
-      - run: flutter test test/firmware_test.dart test/v5_test.dart
+      - run: flutter test test/firmware_test.dart test/v5_test.dart test/v54_test.dart
       - uses: arduino/setup-arduino-cli@v2
       - name: Installer les cartes et bibliothèques
         run: |

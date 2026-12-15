@@ -334,6 +334,24 @@ final ComposantDef _feu = ComposantDef(
   ],
 );
 
+/// V5.4 : passage à niveau : un ou deux servos sur le même signal et deux LED
+/// rouges clignotantes (résistances 220 à 330 Ω).
+final ComposantDef _passage = ComposantDef(
+  'passage_niveau',
+  'Passage à niveau (servos + 2 LED)',
+  'sortie',
+  96,
+  const [
+    BrocheDef('S', 'logique', nom: 'Signal servos', requis: true),
+    BrocheDef('VP', 'vcc', nom: '+5 V servos', requis: true),
+    BrocheDef('GND', 'gnd', nom: '− servos', requis: true),
+    BrocheDef('L1', 'charge', nom: 'LED 1', droite: true),
+    BrocheDef('L2', 'charge', nom: 'LED 2', droite: true),
+    BrocheDef('K', 'charge', nom: 'Commun LED −', droite: true),
+  ],
+  parametresDefaut: const {'passage': null},
+);
+
 /// V4.6 : extension de 8 sorties (registre à décalage 74HC595), chaînable :
 /// DOUT vers DATA du suivant, CLK et LATCH en parallèle, OE à la masse et MR
 /// au 5 V.
@@ -379,7 +397,7 @@ ComposantDef boitierJouef(int n) {
 }
 
 final List<ComposantDef> kComposantsIntegres = [
-  _mega, _uno, _esp32, _l298n, _relais(1), _relais(2), _relais(4), _led, _ampoule, _feu, _ext595, _detecteurPoint, _ky035, _bouton,
+  _mega, _uno, _esp32, _l298n, _relais(1), _relais(2), _relais(4), _led, _ampoule, _feu, _passage, _ext595, _detecteurPoint, _ky035, _bouton,
   boitierJouef(kBoitierDefaut), _alim, _alimAc,
 ];
 

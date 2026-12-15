@@ -13,6 +13,7 @@ import '../services/fiches.dart';
 import '../services/liaison.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
+import 'carnet_ui.dart';
 import 'fiche_page.dart';
 import 'nfc_avance.dart';
 
@@ -296,6 +297,25 @@ class _NfcViewState extends State<NfcView> {
             const SizedBox(height: 16),
             _lecteur(p),
             const SizedBox(height: 20),
+            if (widget.c.layout.trains.isNotEmpty) ...[
+              Text('Carnet d\'entretien', style: Theme.of(context).textTheme.titleMedium),
+              for (final t in widget.c.layout.trains)
+                ListTile(
+                  key: ValueKey('carnet-${t.id}'),
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(t.aEntretenir ? Icons.build_circle : Icons.train_outlined,
+                      color: t.aEntretenir ? p.attention : p.texteDoux),
+                  title: Text(t.nom),
+                  subtitle: Text(t.aEntretenir
+                      ? 'À entretenir : ${distance(t.depuisEntretienMm)} depuis le dernier'
+                      : '${distance(t.distanceMm)} parcourus'),
+                  onTap: () async {
+                    await ouvrirCarnet(context, widget.c, t);
+                    if (mounted) setState(() {});
+                  },
+                ),
+              const SizedBox(height: 20),
+            ],
             Text('Fiches (${_fiches.length + sansFiche.length})', style: Theme.of(context).textTheme.titleMedium),
             if (_fiches.isEmpty && sansFiche.isEmpty)
               Padding(

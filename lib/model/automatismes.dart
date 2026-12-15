@@ -109,6 +109,53 @@ class PointDetecteur {
       PointDetecteur('${j['id']}', '${j['nom'] ?? j['id']}', Emplacement.fromJson(j), hall: j['capteur'] == 'ky035');
 }
 
+/// V5.4 : passage à niveau posé sur une voie. Un détecteur d'un côté le ferme,
+/// un détecteur de l'autre côté le rouvre après [delai] secondes.
+class PassageNiveau {
+  final String id;
+  String nom;
+  Emplacement pos;
+  final Set<String> coteA, coteB;
+  int angleOuvert, angleFerme; // servos, degrés
+  int delai; // s après le détecteur de sortie
+  int delaiMax; // s : réouverture de secours (0 = jamais)
+  PassageNiveau(this.id, this.nom, this.pos,
+      {Set<String>? coteA,
+      Set<String>? coteB,
+      this.angleOuvert = 90,
+      this.angleFerme = 0,
+      this.delai = 3,
+      this.delaiMax = 60})
+      : coteA = coteA ?? {},
+        coteB = coteB ?? {};
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'nom': nom,
+        ...pos.toJson(),
+        'cote_a': coteA.toList(),
+        'cote_b': coteB.toList(),
+        'angle_ouvert': angleOuvert,
+        'angle_ferme': angleFerme,
+        'delai': delai,
+        'delai_max': delaiMax,
+      };
+  factory PassageNiveau.fromJson(Map<String, dynamic> j) {
+    int n(String k, int d) => j[k] is num ? (j[k] as num).toInt() : d;
+    return PassageNiveau(
+      '${j['id']}',
+      '${j['nom'] ?? j['id']}',
+      Emplacement.fromJson(j),
+      coteA: {for (final d in _l(j['cote_a'])) '$d'},
+      coteB: {for (final d in _l(j['cote_b'])) '$d'},
+      angleOuvert: n('angle_ouvert', 90).clamp(0, 180),
+      angleFerme: n('angle_ferme', 0).clamp(0, 180),
+      delai: n('delai', 3),
+      delaiMax: n('delai_max', 60),
+    );
+  }
+}
+
 /// Canton suivant, valable quand les aiguillages sont dans ces positions.
 class Suite {
   String section;
@@ -151,6 +198,7 @@ class Automatismes {
   final List<Canton> cantons;
   final List<Gare> gares;
   final List<PointDetecteur> points;
+  final List<PassageNiveau> passages; // V5.4
   bool antiCollision;
 
   /// Test du matériel : clé de l'élément -> « ok » ou « ko ».
@@ -168,6 +216,7 @@ class Automatismes {
       List<Canton>? cantons,
       List<Gare>? gares,
       List<PointDetecteur>? points,
+      List<PassageNiveau>? passages,
       this.antiCollision = false,
       Map<String, String>? tests})
       : auto = auto ?? ReglagesAuto(),
@@ -177,6 +226,7 @@ class Automatismes {
         cantons = cantons ?? [],
         gares = gares ?? [],
         points = points ?? [],
+        passages = passages ?? [],
         tests = tests ?? {};
 
   Feu? feu(String id) {
@@ -189,6 +239,13 @@ class Automatismes {
   PointDetecteur? point(String id) {
     for (final d in points) {
       if (d.id == id) return d;
+    }
+    return null;
+  }
+
+  PassageNiveau? passage(String id) {
+    for (final x in passages) {
+      if (x.id == id) return x;
     }
     return null;
   }
@@ -206,6 +263,7 @@ class Automatismes {
         'cantons': [for (final c in cantons) c.toJson()],
         'gares': [for (final g in gares) g.toJson()],
         'detecteurs_poses': [for (final d in points) d.toJson()],
+        if (passages.isNotEmpty) 'passages_niveau': [for (final x in passages) x.toJson()],
         'anti_collision': antiCollision,
         'tests': tests,
         'auto': auto.toJson(),
@@ -222,6 +280,7 @@ class Automatismes {
       cantons: [for (final e in _l(j['cantons'])) Canton.fromJson(_m(e))],
       gares: [for (final e in _l(j['gares'])) Gare.fromJson(_m(e))],
       points: [for (final e in _l(j['detecteurs_poses'])) PointDetecteur.fromJson(_m(e))],
+      passages: [for (final e in _l(j['passages_niveau'])) PassageNiveau.fromJson(_m(e))],
       antiCollision: j['anti_collision'] == true,
       tests: {for (final e in _m(j['tests']).entries) e.key: '${e.value}'},
     );

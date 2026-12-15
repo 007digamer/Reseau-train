@@ -879,6 +879,39 @@ class _Autocableur {
     }
   }
 
+  // ------------------------------------------------------------ passages à niveau (V5.4)
+  void passagesNiveau() {
+    for (final p in l.automatismes.passages) {
+      var k = cab.composants.where((x) => x.type == 'passage_niveau' && x.params['passage'] == p.id).firstOrNull;
+      if (k == null) {
+        k = ajouter('passage_niveau');
+        k.nom = p.nom;
+        k.params['passage'] = p.id;
+      }
+      final manque = [for (final b in ['S', 'L1', 'L2']) if (libre(Borne.composant(k.id, b))) b];
+      if (manque.isNotEmpty) {
+        final pins = broches(manque.length);
+        if (pins == null) {
+          sansBroche(k.nom);
+          continue;
+        }
+        for (var i = 0; i < manque.length; i++) {
+          fil(Borne.composant(k.id, manque[i]), borneCarte(pins[i]));
+        }
+        cables.add('${k.nom} : sur la carte');
+      }
+      final vcc = Borne.composant(k.id, 'VP');
+      if (libre(vcc)) fil(vcc, borneCarte(carte.type == 'esp32' ? 'VIN' : '5V'), _rouge);
+      for (final b in ['GND', 'K']) {
+        if (libre(Borne.composant(k.id, b))) fil(Borne.composant(k.id, b), masse, _noir);
+      }
+    }
+    if (l.automatismes.passages.isNotEmpty) {
+      remarques.add('Passage à niveau : une résistance de 220 à 330 Ω par LED ; '
+          'avec deux servos, les alimenter par un 5 V séparé (masse commune).');
+    }
+  }
+
   // ------------------------------------------------------------ exécution
   (ResultatAutocablage, bool) executer() {
     voies();
@@ -892,6 +925,7 @@ class _Autocableur {
     boutons();
     detecteursPoses();
     feux();
+    passagesNiveau();
     completerModules();
     placer();
     if (cab.composants.any((k) => k.type == 'boitier_jouef')) {

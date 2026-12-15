@@ -229,6 +229,7 @@ class SimSession extends ChangeNotifier {
     final now = horloge();
     final avant = _dernierTrains;
     _dernierTrains = now;
+    c.suivi.reel = liaison.prete; // V5.4 : carnet d'entretien
     if (c.suivi.actifs(c.layout).isEmpty) return;
     final dt = avant == null ? 0.0 : now.difference(avant).inMicroseconds / 1e6 * (actif ? vitesse : 1);
     if (c.suivi.avancer(c.layout, c.planVoie, dt, _etatVoie, alimSection)) {
@@ -460,6 +461,12 @@ class SimSession extends ChangeNotifier {
         }
       }
     }
+    if (actif && (ms != null || !c.occupation.detecteurs.contains(rail))) {
+      for (final p in c.layout.automatismes.passages) {
+        _passages.putIfAbsent(p.id, EtatPassage.new).detecteur(p, rail, _secondes);
+      }
+      majPassages();
+    }
     c.occupation.detecteur(c.layout.automatismes, rail, actif, etatRail, avant: (id) => section(id).avant);
     if (actif) {
       for (final g in c.layout.automatismes.gares) {
@@ -469,6 +476,48 @@ class SimSession extends ChangeNotifier {
     }
     _majAutomatismes();
     notifyListeners();
+  }
+
+  // ------------------------------------------------------------ passages à niveau
+  final Map<String, EtatPassage> _passages = {};
+  Timer? _horlogePassages;
+  double get _secondes => horloge().microsecondsSinceEpoch / 1e6;
+
+  void basculerPassage(String id) {
+    _passages.putIfAbsent(id, EtatPassage.new).basculer();
+    majPassages();
+    notifyListeners();
+  }
+
+  /// Applique les échéances, informe la carte des changements et arme le réveil.
+  void majPassages() {
+    final a = c.layout.automatismes;
+    final t = _secondes;
+    var change = false;
+    double? prochaine;
+    final fermes = <String>{};
+    for (final p in a.passages) {
+      final e = _passages[p.id];
+      if (e == null) continue;
+      e.tic(t);
+      if (e.ferme) fermes.add(p.id);
+      final x = e.echeance;
+      if (x != null && (prochaine == null || x < prochaine)) prochaine = x;
+    }
+    for (final p in a.passages) {
+      final ferme = fermes.contains(p.id);
+      if (ferme == c.passagesFermes.contains(p.id)) continue;
+      change = true;
+      if (liaison.prete && materielDe(c).passages.containsKey(p.id)) liaison.envoyer(cmdPassage(p.id, ferme));
+    }
+    c.passagesFermes
+      ..clear()
+      ..addAll(fermes);
+    _horlogePassages?.cancel();
+    _horlogePassages = prochaine == null
+        ? null
+        : Timer(Duration(milliseconds: ((prochaine - t) * 1000).ceil() + 20), majPassages);
+    if (change) c.rafraichir();
   }
 
   // ------------------------------------------------------------ feux
@@ -505,6 +554,10 @@ class SimSession extends ChangeNotifier {
   void _renvoyerFeux() {
     final m = materielDe(c);
     var i = 0;
+    for (final id in m.passages.keys) {
+      final ferme = c.passagesFermes.contains(id);
+      _envois.add(Timer(Duration(milliseconds: 60 * ++i), () => liaison.envoyer(cmdPassage(id, ferme))));
+    }
     for (final e in c.couleursFeux.entries) {
       if (!m.feux.containsKey(e.key)) continue;
       _envois.add(Timer(Duration(milliseconds: 60 * ++i), () => liaison.envoyer(cmdFeu(e.key, lettreFeu(e.value)))));
@@ -869,6 +922,8 @@ class SimSession extends ChangeNotifier {
     _minuterie?.cancel();
     _horlogeTrains?.cancel();
     _horlogeAuto?.cancel();
+    _horlogePassages?.cancel();
+    c.passagesFermes.clear();
     sonneur.dispose();
     // Traction coupée en quittant : les intervalles en cours sont abandonnés.
     c.suivi.suspendre();

@@ -90,6 +90,7 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   final detecteurs = m.detecteurs.keys.toList();
   final feux = m.feux.keys.toList();
   final reg = m.registres;
+  final pns = m.passages.keys.toList(); // V5.4
   // Pont ESP32 : un Mega le relie à Serial1 ; un Uno n'a que Serial (0 / 1).
   final pontSerie1 = pont && type == 'arduino_mega';
 
@@ -165,6 +166,11 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     for (final p in [reg.data, reg.clk, reg.latch]) {
       utilise(p, 'extension 74HC595');
     }
+  }
+  for (final e in m.passages.entries) {
+    utilise(e.value.servo, 'servo du passage ${e.key}');
+    utilise(e.value.led1, 'LED du passage ${e.key}');
+    utilise(e.value.led2, 'LED du passage ${e.key}');
   }
   if (pontSerie1) {
     for (final n in [18, 19]) {
@@ -631,6 +637,51 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('  gererDetecteurs();  // les passages datés partent avant l\'état');
   w('  for (int i = 0; i < NB_DET; i++) etatDetecteur(i);');
   w('}');
+  if (pns.isNotEmpty) {
+    // Impulsions servo faites à la main : la bibliothèque Servo couperait la
+    // PWM de broches utilisées par les L298N.
+    final n = pns.length;
+    String broches(PinCarte? Function(SortiePassage) f) =>
+        pns.map((i) => f(m.passages[i]!) == null ? '-1' : nomBrocheArduino(f(m.passages[i]!)!)).join(', ');
+    String us(int Function(PassageNiveau) f) =>
+        pns.map((i) => '${600 + f(l.automatismes.passage(i)!) * 10}').join(', ');
+    w('');
+    w('// --- Passages à niveau ---');
+    table('PN', pns);
+    w('const int PN_SERVO[$n] = {${broches((s) => s.servo)}};');
+    w('const int PN_L1[$n] = {${broches((s) => s.led1)}};');
+    w('const int PN_L2[$n] = {${broches((s) => s.led2)}};');
+    w('const int PN_OUVERT[$n] = {${us((p) => p.angleOuvert)}};   // µs');
+    w('const int PN_FERME[$n] = {${us((p) => p.angleFerme)}};');
+    w('bool pnFerme[$n];');
+    w('int pnUs[$n], pnRepos[$n];');
+    w('unsigned long pnDernier = 0;');
+    w('void passage(int i, bool ferme) { pnFerme[i] = ferme; pnRepos[i] = 25; }');
+    w('bool passageActif() {   // fermé ou en mouvement');
+    w('  for (int i = 0; i < NB_PN; i++) if (pnFerme[i] || pnRepos[i] > 0) return true;');
+    w('  return false;');
+    w('}');
+    w('void gererPassages() {');
+    w('  unsigned long t = millis();');
+    w('  bool a = (t / 500) % 2;');
+    w('  for (int i = 0; i < NB_PN; i++) {');
+    w('    if (PN_L1[i] >= 0) digitalWrite(PN_L1[i], pnFerme[i] && a ? HIGH : LOW);');
+    w('    if (PN_L2[i] >= 0) digitalWrite(PN_L2[i], pnFerme[i] && !a ? HIGH : LOW);');
+    w('  }');
+    w('  if (t - pnDernier < 20) return;');
+    w('  pnDernier = t;');
+    w('  for (int i = 0; i < NB_PN; i++) {');
+    w('    int cible = pnFerme[i] ? PN_FERME[i] : PN_OUVERT[i];');
+    w('    if (pnUs[i] != cible) { pnUs[i] += constrain(cible - pnUs[i], -20, 20); pnRepos[i] = 25; }');
+    w('    else if (pnRepos[i] > 0) pnRepos[i]--;');
+    w('    else continue;   // barrière au repos : plus d\'impulsions');
+    w('    if (PN_SERVO[i] < 0) continue;');
+    w('    digitalWrite(PN_SERVO[i], HIGH);');
+    w('    delayMicroseconds(pnUs[i]);');
+    w('    digitalWrite(PN_SERVO[i], LOW);');
+    w('  }');
+    w('}');
+  }
   if (nfc) {
     w('');
     w('// --- Lecteur NFC PN532 (I2C) ---');
@@ -651,6 +702,7 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     w('}');
     w('void gererNfc() {');
     w('  if (enCoursAig >= 0) return;');
+    if (pns.isNotEmpty) w('  if (passageActif()) return;   // la lecture bloque : clignotement et servos d\'abord');
     w('  if (!lecteurPresent) {   // nouvel essai toutes les 5 s, sans redémarrer la carte');
     w('    if (millis() - dernierEssai < 5000) return;');
     w('    dernierEssai = millis();');
@@ -702,6 +754,10 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('    for (int s = 0; s < NB_SEC; s++) if (pctSection[s] > 0) tractionActive = true;');
   w('  } else if (!strcmp(cmd, "FEU") && (i = chercher(ID_FEU, NB_FEU, a)) >= 0) {');
   w('    feu(i, b[0]);');
+  if (pns.isNotEmpty) {
+    w('  } else if (!strcmp(cmd, "PN") && (i = chercher(ID_PN, NB_PN, a)) >= 0) {');
+    w('    passage(i, atoi(b) != 0);');
+  }
   w('  } else if (!strcmp(cmd, "PLQ") && (i = chercher(ID_PLQ, NB_PLQ, a)) >= 0) {');
   w('    tournerPlaque(i, atoi(b));');
   w('  } else if (!strcmp(cmd, "LUM") && (i = chercher(ID_LUM, NB_LUM, a)) >= 0) {');
@@ -778,7 +834,13 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     sortie(reg.clk, 'LOW');
     sortie(reg.latch, 'LOW');
   }
+  for (final s in m.passages.values) {
+    sortie(s.servo, 'LOW');
+    sortie(s.led1, 'LOW');
+    sortie(s.led2, 'LOW');
+  }
   init.forEach(w);
+  if (pns.isNotEmpty) w('  for (int i = 0; i < NB_PN; i++) { pnUs[i] = PN_OUVERT[i]; pnRepos[i] = 50; }');
   w('  demarrerDetecteurs();');
   w('  for (int i = 0; i < NB_FEU; i++) feu(i, \'R\');');
   w('  for (int i = 0; i < NB_BTN; i++) pinMode(BROCHE_BTN[i], INPUT_PULLUP);');
@@ -809,6 +871,7 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('  }');
   w('  gererAiguillages();');
   w('  gererPlaques();');
+  if (pns.isNotEmpty) w('  gererPassages();');
   w('  gererBoutons();');
   w('  gererDetecteurs();');
   if (nfc) w('  gererNfc();');

@@ -51,6 +51,10 @@ class _PanneauProprietesState extends State<PanneauProprietes> {
           final d = c.pointSelectionne!;
           titre = d.nom;
           contenu = _Auto(c: c, m: d, key: ValueKey(d.id));
+        } else if (c.passageSelectionne != null) {
+          final x = c.passageSelectionne!;
+          titre = x.nom;
+          contenu = _Passage(c: c, x: x, key: ValueKey(x.id));
         } else if (c.selection.length == 1) {
           final r = c.rail(c.selection.first);
           if (r != null) {
@@ -814,6 +818,77 @@ class _Auto extends StatelessWidget {
       const SizedBox(height: 6),
       TextButton(
         onPressed: () => c.retirerAutomatisme(id),
+        child: Text('Supprimer', style: TextStyle(color: p.danger)),
+      ),
+    ]);
+  }
+}
+
+/// V5.4 : réglages d'un passage à niveau.
+class _Passage extends StatelessWidget {
+  const _Passage({super.key, required this.c, required this.x});
+  final EditorController c;
+  final PassageNiveau x;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Pal.of(context);
+    final dets = c.detecteursDisponibles();
+    Widget cote(String titre, Set<String> choix, Set<String> autre, String cle) =>
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _rubrique(context, titre),
+          Wrap(spacing: 6, children: [
+            for (final d in dets)
+              FilterChip(
+                  key: ValueKey('pn-$cle-${d.$1}'),
+                  label: Text(d.$2),
+                  selected: choix.contains(d.$1),
+                  onSelected: (v) => c.modifierAutomatisme(() {
+                        if (v) {
+                          choix.add(d.$1);
+                          autre.remove(d.$1);
+                        } else {
+                          choix.remove(d.$1);
+                        }
+                      })),
+          ]),
+        ]);
+    Widget nombre(String label, int v, int max, String unite, void Function(int) ok) => TextFormField(
+          key: ValueKey('pn-${x.id}-$label'),
+          initialValue: '$v',
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(labelText: label, suffixText: unite, isDense: true),
+          onChanged: (s) {
+            final n = int.tryParse(s.trim());
+            if (n != null && n >= 0 && n <= max) c.noter(() => ok(n));
+          },
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      TextFormField(
+        key: ValueKey('auto-nom-${x.id}'),
+        initialValue: x.nom,
+        decoration: const InputDecoration(labelText: 'Nom', isDense: true),
+        onChanged: (v) => c.noter(() => x.nom = v),
+      ),
+      if (dets.isEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text('Poser d\'abord un détecteur de chaque côté du passage.',
+              style: TextStyle(fontSize: 12, color: p.danger)),
+        ),
+      cote('Détecteurs côté A', x.coteA, x.coteB, 'a'),
+      cote('Détecteurs côté B', x.coteB, x.coteA, 'b'),
+      nombre('Réouverture après la sortie', x.delai, 600, 's', (n) => x.delai = n),
+      nombre('Réouverture de secours (0 = jamais)', x.delaiMax, 3600, 's', (n) => x.delaiMax = n),
+      nombre('Angle barrière levée', x.angleOuvert, 180, '°', (n) => x.angleOuvert = n),
+      nombre('Angle barrière baissée', x.angleFerme, 180, '°', (n) => x.angleFerme = n),
+      Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text('Câblage : bouton « Auto ». Angles : téléverser à nouveau le croquis après changement.',
+            style: TextStyle(fontSize: 12, color: p.texteDoux)),
+      ),
+      TextButton(
+        onPressed: () => c.retirerAutomatisme(x.id),
         child: Text('Supprimer', style: TextStyle(color: p.danger)),
       ),
     ]);

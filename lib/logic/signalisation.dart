@@ -65,3 +65,53 @@ CouleurFeu couleurFeu(Automatismes a, Feu f,
   if (s != null && arret(s)) return CouleurFeu.orange;
   return CouleurFeu.vert;
 }
+
+/// V5.4 : état d'un passage à niveau (non enregistré). Temps en secondes.
+class EtatPassage {
+  bool _main = false; // fermé à la main
+  String? _entree; // côté par lequel le train est arrivé
+  double? _ouvrirA, _limite;
+
+  bool get ferme => _main || _entree != null;
+
+  /// Prochaine réouverture programmée, ou null.
+  double? get echeance {
+    final a = _ouvrirA, b = _limite;
+    if (a == null || b == null) return a ?? b;
+    return a < b ? a : b;
+  }
+
+  /// Front montant d'un détecteur.
+  void detecteur(PassageNiveau p, String det, double t) {
+    final cote = p.coteA.contains(det) ? 'A' : (p.coteB.contains(det) ? 'B' : null);
+    if (cote == null) return;
+    _limite = p.delaiMax > 0 ? t + p.delaiMax : null;
+    if (_entree == null) {
+      _entree = cote;
+      _ouvrirA = null;
+    } else {
+      _ouvrirA = cote == _entree ? null : t + p.delai;
+    }
+  }
+
+  void tic(double t) {
+    final e = echeance;
+    if (e != null && t >= e) _ouvrir();
+  }
+
+  /// Toucher : ouvre un passage fermé, ferme un passage ouvert.
+  void basculer() {
+    if (ferme) {
+      _main = false;
+      _ouvrir();
+    } else {
+      _main = true;
+    }
+  }
+
+  void _ouvrir() {
+    _entree = null;
+    _ouvrirA = null;
+    _limite = null;
+  }
+}

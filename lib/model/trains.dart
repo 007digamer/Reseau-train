@@ -1,6 +1,8 @@
 // Trains et tags NFC. V5 : chaque train garde sa position et les vitesses
 // apprises entre deux ILS (voir logic/calibrage.dart et logic/suivi_trains.dart).
 
+import 'dart:math' as math;
+
 double _d(dynamic v, [double def = 0]) => v is num ? v.toDouble() : def;
 Map<String, dynamic> _m(dynamic v) =>
     v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
@@ -19,6 +21,13 @@ class PositionTrain {
   factory PositionTrain.fromJson(Map<String, dynamic> j) => PositionTrain(
       '${j['rail']}', (j['chemin'] as num?)?.toInt() ?? 0, _d(j['t']),
       sens: (j['sens'] as num?)?.toInt() ?? 1);
+}
+
+/// V5.4 : ligne du carnet d'entretien.
+class Entretien {
+  final DateTime date;
+  final String note;
+  const Entretien(this.date, this.note);
 }
 
 class TrainSimple {
@@ -45,6 +54,20 @@ class TrainSimple {
   /// (pas de 5 %) -> mm/s.
   final Map<String, Map<int, double>> mesures;
 
+  /// V5.4 : carnet d'entretien. Distance et temps de roulage estimés (carte
+  /// connectée seulement) ; [seuilM] = rappel tous les n mètres (0 = aucun).
+  double distanceMm, distanceEntretienMm, tempsS;
+  int seuilM;
+  final List<Entretien> journal;
+
+  double get depuisEntretienMm => math.max(0, distanceMm - distanceEntretienMm);
+  bool get aEntretenir => seuilM > 0 && depuisEntretienMm >= seuilM * 1000;
+
+  void noterEntretien(String note, DateTime date) {
+    journal.insert(0, Entretien(date, note));
+    distanceEntretienMm = distanceMm;
+  }
+
   TrainSimple(this.id,
       {this.nom = 'Train',
       this.tagNfc,
@@ -55,8 +78,14 @@ class TrainSimple {
       this.recule = false,
       this.avantRef = true,
       this.ecartement = 'HO',
+      this.distanceMm = 0,
+      this.distanceEntretienMm = 0,
+      this.tempsS = 0,
+      this.seuilM = 500,
+      List<Entretien>? journal,
       Map<String, Map<int, double>>? mesures})
-      : mesures = mesures ?? {};
+      : mesures = mesures ?? {},
+        journal = journal ?? [];
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -69,6 +98,11 @@ class TrainSimple {
         'recule': recule,
         'avant_ref': avantRef,
         if (estHoe) 'ecartement': ecartement,
+        'distance_mm': distanceMm.roundToDouble(),
+        'distance_entretien_mm': distanceEntretienMm.roundToDouble(),
+        'temps_s': tempsS.roundToDouble(),
+        'seuil_m': seuilM,
+        'journal': [for (final e in journal) {'date': e.date.toIso8601String(), 'note': e.note}],
         'mesures': {
           for (final e in mesures.entries) e.key: {for (final m in e.value.entries) '${m.key}': m.value}
         },
@@ -84,6 +118,15 @@ class TrainSimple {
       recule: j['recule'] == true,
       avantRef: j['avant_ref'] != false,
       ecartement: j['ecartement'] == 'HOe' ? 'HOe' : 'HO',
+      distanceMm: _d(j['distance_mm']),
+      distanceEntretienMm: _d(j['distance_entretien_mm']),
+      tempsS: _d(j['temps_s']),
+      seuilM: (j['seuil_m'] as num?)?.toInt() ?? 500,
+      journal: [
+        for (final e in (j['journal'] is List ? j['journal'] as List : const []))
+          if (e is Map)
+            Entretien(DateTime.tryParse('${e['date']}') ?? DateTime(2000), '${e['note'] ?? ''}')
+      ],
       mesures: {
         for (final e in _m(j['mesures']).entries)
           e.key: {

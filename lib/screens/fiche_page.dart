@@ -15,6 +15,7 @@ import '../services/fiches.dart';
 import '../services/image_web.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
+import 'carnet_ui.dart';
 
 /// État d'une fiche ouverte, partagé avec l'onglet NFC.
 class SuiviFiche {
@@ -348,6 +349,11 @@ class _FichePageState extends State<FichePage> with WidgetsBindingObserver {
         Text('Tag $uid', style: TextStyle(fontSize: 12, color: p.texteFaible)),
         const SizedBox(height: 6),
         _choixTrain(p),
+        for (final t in c.layout.trains)
+          if (t.id == _tag?.trainId) ...[
+            _titreSection(p, 'Carnet d\'entretien'),
+            CarnetEntretien(key: ValueKey('carnet-fiche-${t.id}'), c: c, train: t),
+          ],
         const SizedBox(height: 8),
         if (large && encadre != null)
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

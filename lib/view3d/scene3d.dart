@@ -376,8 +376,9 @@ String? ligneSousEcran(
 /// Trains (maillage dynamique léger) : un bloc par train positionné.
 /// Avec [voie], le bloc est placé derrière l'aimant (avant de la loco).
 Maillage construireTrains(Layout l, DefResolver def, double exag,
-    {List<TrainSimple>? trains, PlanVoie? voie, EtatDe? etat, ProfilZ? profil}) {
+    {List<TrainSimple>? trains, PlanVoie? voie, EtatDe? etat, ProfilZ? profil, Set<String> fermes = const {}}) {
   final m = Maillage();
+  _passages3d(m, l, def, exag, profil, fermes);
   for (final tr in trains ?? l.trains) {
     var p = tr.position;
     if (p == null) continue;
@@ -404,6 +405,35 @@ Maillage construireTrains(Layout l, DefResolver def, double exag,
         tr.estHoe ? 16 : 24, tr.estHoe ? 22 : 30, tr.couleur, b0: _bTrain);
   }
   return m;
+}
+
+/// V5.4 : barrières des passages à niveau (levées ou baissées).
+void _passages3d(Maillage m, Layout l, DefResolver def, double exag, ProfilZ? profil, Set<String> fermes) {
+  for (final x in l.automatismes.passages) {
+    final r = l.rails.where((r) => r.id == x.pos.rail).firstOrNull;
+    if (r == null) continue;
+    final d = def(r.defId);
+    final i = x.pos.chemin ?? 0;
+    if (i < 0 || i >= d.chemins.length) continue;
+    final ch = d.chemins[i];
+    final s = (x.pos.t ?? (x.pos.connecteur == ch.de ? 0.0 : ch.geom.length)).clamp(0, ch.geom.length).toDouble();
+    final w = ch.geom.poseAt(s).toWorld(r.pose);
+    final z = (profil?.z(r, i, s) ?? altitudeConnecteur(l, r, ch.de)) * exag;
+    final cap = w.cap * kDegToRad, k = d.ballast / kLargeurBallast;
+    final tx = math.cos(cap), ty = math.sin(cap);
+    final ferme = fermes.contains(x.id);
+    for (final cote in const [1.0, -1.0]) {
+      final bx = w.x - ty * 27 * k * cote - tx * 18 * k * cote;
+      final by = w.y + tx * 27 * k * cote - ty * 18 * k * cote;
+      m.boite(bx, by, z, w.cap, 4 * k, 4 * k, 20 * k, ferme ? 0xFFE53935 : 0xFF37474F, b0: _bTrain);
+      if (ferme) {
+        m.boite(bx + tx * 18 * k * cote, by + ty * 18 * k * cote, z + 16 * k, w.cap, 36 * k, 2.5 * k, 3 * k,
+            0xFFF5F5F5, b0: _bTrain);
+      } else {
+        m.boite(bx, by, z + 18 * k, w.cap, 2.5 * k, 2.5 * k, 34 * k, 0xFFF5F5F5, b0: _bTrain);
+      }
+    }
+  }
 }
 
 class Peintre3D extends CustomPainter {

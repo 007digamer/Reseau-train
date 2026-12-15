@@ -318,7 +318,7 @@ class _BarreHaut extends StatelessWidget {
         const SizedBox(width: 20),
         ongletBouton(0, 'Conception'),
         ongletBouton(1, 'Simulation'),
-        ongletBouton(2, 'NFC'),
+        ongletBouton(2, 'Trains'),
         const Spacer(),
         if (onglet == 0)
           ListenableBuilder(

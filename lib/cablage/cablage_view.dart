@@ -246,7 +246,7 @@ class _CablageViewState extends State<CablageView> {
         title: const Text('Ajouter un composant'),
         children: [
           for (final d in kComposantsIntegres)
-            if (d.type != 'feu_tricolore' && d.type != 'detecteur_point' && d.type != 'ky035') // posés dans Conception
+            if (d.type != 'feu_tricolore' && d.type != 'detecteur_point' && d.type != 'ky035' && d.type != 'passage_niveau') // posés dans Conception
             SimpleDialogOption(
               onPressed: () => Navigator.pop(ctx, d.type),
               child: Row(children: [

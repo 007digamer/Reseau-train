@@ -139,6 +139,7 @@ class _BarreOutils extends StatelessWidget {
               mode(ModeEdition.feu, Ic.feu, 'Placer un feu 3 couleurs'),
               mode(ModeEdition.gare, Ic.gare, 'Placer une gare (point d\'arrêt)'),
               mode(ModeEdition.detecteur, Ic.detecteur, 'Placer un détecteur'),
+              mode(ModeEdition.passage, Ic.passage, 'Placer un passage à niveau'),
               separateur(),
               outil(
                 Ic.aimant,
@@ -244,6 +245,8 @@ class _BarreEtat extends StatelessWidget {
           ModeEdition.gare => 'Toucher un rail pour poser une gare (point d\'arrêt de la section) · glisser pour la déplacer',
           ModeEdition.detecteur =>
             'Toucher un rail pour poser un détecteur (câblé comme un bouton poussoir) · glisser pour le déplacer',
+          ModeEdition.passage =>
+            'Toucher un rail pour poser un passage à niveau · détecteurs de chaque côté dans le panneau',
         };
         final style = TextStyle(fontSize: 11.5, color: p.texteFaible);
         return Container(

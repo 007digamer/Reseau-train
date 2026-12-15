@@ -127,3 +127,6 @@ Ajouts au JSON (migration automatique 1.2 → 2.0, ancien contenu intact) : `cab
 
 ## V5.3 — voie étroite HOe (format 5.3)
 Champ `ecartement` (`HO` par défaut, `HOe` = 9 mm) sur les types de rails et les trains. HO et HOe ne se raccordent jamais : sections et circuits séparés ; le câblage automatique donne au HOe ses propres L298N et alimentation. Catalogue : 7 rails Jouef HOe (V60…V85, plusieurs cotes provisoires), 8 rails Roco H0e (322xx, 324xx).
+
+## V5.4 — passage à niveau et carnet d'entretien (format 5.4)
+Passage à niveau posé dans Conception, avec des détecteurs de chaque côté : fermé par le premier côté touché, rouvert après l'autre (délai réglable, réouverture de secours). Commande `PN <id> <0|1>` ; impulsions servo générées par le croquis, sans la bibliothèque Servo (qui prendrait un timer PWM). Carnet d'entretien : distance et temps estimés quand la carte est connectée, rappel tous les n mètres. Onglet NFC renommé « Trains ».

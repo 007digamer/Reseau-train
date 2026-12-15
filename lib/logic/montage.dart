@@ -118,6 +118,8 @@ List<BlocMateriel> listeMateriel(Layout l, DefResolver def, Topologie topo, Offs
     BlocMateriel('Petit matériel', [
       if (nb('feu_tricolore') > 0) '${nb('feu_tricolore') * 3} × résistance 220–330 Ω (si les feux n\'en ont pas)',
       if (nb('led') > 0) '${nb('led')} × résistance de LED (si non intégrée)',
+      if (nb('passage_niveau') > 0)
+        '${nb('passage_niveau') * 2} × micro-servo (SG90), ${nb('passage_niveau') * 2} × LED rouge + résistance 220–330 Ω',
       if (l.pontEsp32) '1 × ESP32 DevKit (pont Wi-Fi) + résistances 1 kΩ et 2 kΩ',
       if (l.avecNfc) '1 × lecteur NFC PN532 (I2C)',
     ]),

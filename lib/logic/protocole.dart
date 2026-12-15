@@ -4,6 +4,7 @@
 //   Appli → carte : PING · STOP · AIG <rail> <état> · SEC <section> <%> <A|R>
 //                   LUM <composant> <0|1> · REL <composant> <voie> <0|1>
 //                   PLQ <rail> <voie> · FEU <feu> <R|O|V> · ETATS
+//                   PN <passage> <0|1>   (V5.4 : 1 = fermé)
 //   Carte → appli : PRET Reseaux 3 · OK · ERR:<texte>
 //                   ETAT AIG <rail> <état> · ETAT LUM <composant> <0|1>
 //                   ETAT REL <composant> <voie> <0|1>   (boutons physiques)
@@ -20,6 +21,7 @@ String cmdLumiere(String comp, bool allume) => 'LUM $comp ${allume ? 1 : 0}';
 String cmdRelais(String comp, int voie, bool colle) => 'REL $comp $voie ${colle ? 1 : 0}';
 String cmdPlaque(String rail, int voie) => 'PLQ $rail $voie';
 String cmdFeu(String feu, String couleur) => 'FEU $feu $couleur';
+String cmdPassage(String id, bool ferme) => 'PN $id ${ferme ? 1 : 0}';
 
 enum TypeMessage { pret, ok, erreur, aiguillage, lumiere, relais, detecteur, uid, libre, autre }
 
