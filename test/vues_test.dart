@@ -211,6 +211,8 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('menu-pilotage')));
     await t.pumpAndSettle();
+    await t.tap(find.text('Réseau'));
+    await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('aide-aiguillages')), findsOneWidget);
     expect(find.byType(ChoiceChip), findsNothing);
     await t.tap(find.byTooltip('Replier'));

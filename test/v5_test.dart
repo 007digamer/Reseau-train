@@ -247,6 +247,8 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('menu-pilotage')));
     await t.pumpAndSettle();
+    await t.tap(find.descendant(of: find.byKey(const ValueKey('onglets-pilotage')), matching: find.text('Trains')));
+    await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('train-T1')), findsOneWidget);
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());

@@ -10,7 +10,6 @@ import '../logic/sim_session.dart';
 import '../model/automatismes.dart';
 import '../model/horaires.dart';
 import '../model/trains.dart';
-import '../theme/theme.dart';
 import 'briques.dart';
 
 Future<void> ouvrirAuto(BuildContext context, SimSession s) => Navigator.of(context)
@@ -45,7 +44,6 @@ class _EcranAutoState extends State<EcranAuto> with BriquesReglages<EcranAuto> {
     super.dispose();
   }
 
-  Widget _page(List<Widget> e) => bPage(e);
   void _maj(VoidCallback f) => maj(f);
 
   // ---------------------------------------------------------- marche

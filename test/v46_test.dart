@@ -239,8 +239,12 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('menu-pilotage')));
     await t.pumpAndSettle();
+    await t.tap(find.descendant(of: find.byKey(const ValueKey('onglets-pilotage')), matching: find.text('Réseau')));
+    await t.pumpAndSettle();
     await t.scrollUntilVisible(find.byKey(const ValueKey('anti-collision')), 200,
         scrollable: find.byType(Scrollable).first);
+    await t.tap(find.descendant(of: find.byKey(const ValueKey('onglets-pilotage')), matching: find.text('Carte')));
+    await t.pumpAndSettle();
     await t.scrollUntilVisible(find.byKey(const ValueKey('test-materiel')), 200,
         scrollable: find.byType(Scrollable).first);
     await t.tap(find.byKey(const ValueKey('test-materiel')));
