@@ -337,8 +337,8 @@ void main() {
     expect(find.text('Impulsion d\'aiguillage'), findsWidgets);
     await t.tap(find.text('OK'));
     await t.pumpAndSettle();
-    await t.scrollUntilVisible(find.byKey(const ValueKey('options-defaut')), 200,
-        scrollable: find.descendant(of: find.byType(ListView).first, matching: find.byType(Scrollable)).first);
+    await t.ensureVisible(find.byKey(const ValueKey('options-defaut')));
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('options-defaut')));
     await t.pumpAndSettle();
     expect(l.croquis.impulsionMs, 200);
