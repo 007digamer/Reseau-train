@@ -356,7 +356,7 @@ void main() {
     expect(find.textContaining('Adafruit_PN532 lecteur(4, 13)'), findsOneWidget);
     await t.tap(find.text('Aide'));
     await t.pumpAndSettle();
-    expect(find.text('Dépannage'), findsOneWidget);
+    expect(find.textContaining('Téléverser pas à pas'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 }
