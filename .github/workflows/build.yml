@@ -50,8 +50,8 @@ jobs:
         with:
           name: reseaux-android-apk
           path: build/app/outputs/flutter-apk/app-release.apk
-      - name: Repli en brouillon de publication
-        if: steps.artefact.outcome == 'failure'
+      - name: Brouillon de publication (APK téléchargeable depuis Releases)
+        if: success()
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
