@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reseaux/editor/editor_controller.dart';
 import 'package:reseaux/logic/aide_croquis.dart';
+import 'package:reseaux/logic/arduino_codegen.dart';
 import 'package:reseaux/logic/firmware.dart';
 import 'package:reseaux/logic/topology.dart';
 import 'package:reseaux/model/cablage.dart';

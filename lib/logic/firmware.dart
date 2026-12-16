@@ -13,7 +13,6 @@ import '../model/layout.dart';
 import '../model/options_croquis.dart';
 import '../model/track_def.dart';
 import 'arduino_codegen.dart';
-import 'protocole.dart';
 import 'reseau_electrique.dart';
 import 'topology.dart';
 
