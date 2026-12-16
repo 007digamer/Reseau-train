@@ -127,7 +127,7 @@ class _DialogueCroquisState extends State<_DialogueCroquis> {
     return Theme(
       data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
       child: ExpansionTile(
-        key: PageStorageKey('section-$titre'),
+        key: ValueKey('section-$titre'),
         tilePadding: EdgeInsets.zero,
         childrenPadding: const EdgeInsets.only(bottom: 12),
         title: Text(titre, style: TextStyle(fontFamily: kPoliceTitres, fontSize: 16, color: p.texte)),
