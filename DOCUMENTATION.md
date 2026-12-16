@@ -130,3 +130,10 @@ Champ `ecartement` (`HO` par défaut, `HOe` = 9 mm) sur les types de rails et le
 
 ## V5.4 — passage à niveau et carnet d'entretien (format 5.4)
 Passage à niveau posé dans Conception, avec des détecteurs de chaque côté : fermé par le premier côté touché, rouvert après l'autre (délai réglable, réouverture de secours). Commande `PN <id> <0|1>` ; impulsions servo générées par le croquis, sans la bibliothèque Servo (qui prendrait un timer PWM). Carnet d'entretien : distance et temps estimés quand la carte est connectée, rappel tous les n mètres. Onglet NFC renommé « Trains ».
+
+## V5.6 — réglages du croquis et PN532 sur le pont ESP32 (format 5.6)
+- Dialogue « Croquis de pilotage » en 4 onglets : Réglages, Câblage, Code, Aide. Mode simple par défaut (carte, NFC, pont) ; interrupteur « Réglages avancés » : Wi-Fi (point d'accès ou box, SSID, mot de passe, port, IP fixe), sécurité et temps (impulsion, repos, chien de garde, débit), fonctions incluses (boutons, lumières, feux, passages, détecteurs, MP3, messages DBG), broches et temps du PN532. Chaque réglage a une icône ⓘ.
+- PN532 sur l'ESP32 du pont : l'ESP32 lit le tag et envoie lui-même `OK:PN532`, `UID:…`, `LIBRE` à l'application ; l'Arduino ne porte plus le lecteur. Attente de tag 100 ms sur le pont (la lecture bloque le relais série), tampon série 1024 octets.
+- Mode « box » : la carte rejoint le Wi-Fi (IP fixe facultative) ; sans réponse en 15 s, point d'accès de secours « Reseaux ».
+- Modèle : `lib/model/options_croquis.dart` (JSON `electrique.croquis`, seules les valeurs modifiées sont écrites). Génération : `genererFirmware(..., opt:)` et `croquisPontEsp32(opt:, nfc:)`. Aide, câblage déduit, guide et dépannage : `lib/logic/aide_croquis.dart`.
+- Non testé sur matériel : seuls la génération, les tests et la compilation CI (arduino-cli) sont vérifiés.

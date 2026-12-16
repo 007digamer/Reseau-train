@@ -10,6 +10,7 @@ import '../model/automatismes.dart';
 import '../model/cablage.dart';
 import '../model/composants.dart';
 import '../model/layout.dart';
+import '../model/options_croquis.dart';
 import '../model/track_def.dart';
 import 'arduino_codegen.dart';
 import 'protocole.dart';
@@ -30,6 +31,38 @@ BrochesNfc brochesNfc(String typeCarte) => switch (typeCarte) {
       'arduino_mega' => const BrochesNfc(20, 21, 2, 4),
       _ => const BrochesNfc(18, 19, 2, 4), // Uno : SDA = A4, SCL = A5
     };
+
+/// Broches du PN532 pour [typeCarte] avec les réglages de [op] : SDA et SCL ne
+/// se déplacent que sur l'ESP32 (I2C matériel fixe sur Uno et Mega).
+BrochesNfc brochesNfcAvec(String typeCarte, OptionsCroquis op) {
+  final d = brochesNfc(typeCarte);
+  final esp = typeCarte == 'esp32';
+  return BrochesNfc(esp ? op.sda ?? d.sda : d.sda, esp ? op.scl ?? d.scl : d.scl, op.irq ?? d.irq, op.reset ?? d.reset);
+}
+
+/// Pourquoi ces broches de PN532 ne conviennent pas à [typeCarte] (vide : elles conviennent).
+/// [reservees] : broches déjà prises ailleurs (liaison série du pont, par exemple).
+List<String> problemesBrochesNfc(String typeCarte, BrochesNfc b, {Map<int, String> reservees = const {}}) {
+  final r = <String>[];
+  final noms = [('SDA', b.sda), ('SCL', b.scl), ('IRQ', b.irq), ('RSTO', b.reset)];
+  final vus = <int, String>{};
+  for (final (nom, n) in noms) {
+    final avant = vus[n];
+    if (avant != null) r.add('Lecteur NFC : $avant et $nom sur la même broche ($n).');
+    vus[n] = nom;
+    if (reservees[n] != null) r.add('Lecteur NFC : $nom (broche $n) est prise par ${reservees[n]}.');
+    if (typeCarte == 'esp32') {
+      if (!kGpioEsp32.contains(n)) r.add('Lecteur NFC : $nom sur GPIO$n, absent ou réservé sur l\'ESP32 DevKit.');
+    } else if (n <= 1) {
+      r.add('Lecteur NFC : $nom sur la broche $n, réservée à la liaison série USB.');
+    } else if (typeCarte == 'arduino_uno' && n > 19) {
+      r.add('Lecteur NFC : $nom sur la broche $n, absente de l\'Arduino Uno.');
+    } else if (typeCarte == 'arduino_mega' && n > 69) {
+      r.add('Lecteur NFC : $nom sur la broche $n, absente de l\'Arduino Mega.');
+    }
+  }
+  return r;
+}
 
 String _chaine(String s) => '"${s.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"';
 
@@ -68,7 +101,15 @@ Map<String, Sortie> lumieresLibres(Materiel m) {
 }
 
 CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
-    {String? carte, String? cible, bool nfc = false, bool pont = false, String ssid = 'Reseaux', String motDePasse = 'trains1234'}) {
+    {String? carte,
+    String? cible,
+    bool nfc = false,
+    bool pont = false,
+    String? ssid,
+    String? motDePasse,
+    OptionsCroquis? opt}) {
+  final op = opt ?? l.croquis;
+  final wifiNom = ssid ?? op.ssid, wifiCle = motDePasse ?? op.cle;
   ComposantInstance? k = carte == null ? null : l.cablage.composant(carte);
   for (final c in l.cablage.composants) {
     if (k == null && (c.def?.estCarte ?? false)) k = c;
@@ -84,6 +125,29 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     warn.add('Le câblage utilise « ${nomCarte(typeCable)} » mais le croquis vise « ${nomCarte(type)} » : vérifiez la correspondance des broches.');
   }
   final m = deduireMateriel(l, def, topo, carte: k?.id);
+  // V5.6 : fonctions retirées du croquis (avec un avertissement si le plan les utilise).
+  void sans(bool garde, int n, String quoi, String consequence) {
+    if (!garde && n > 0) warn.add('Retiré du croquis : $quoi ($n dans le plan) — $consequence');
+  }
+
+  sans(op.boutons, m.boutons.length, 'Boutons physiques', 'ils ne feront rien.');
+  sans(op.lumieres, m.lumieres.length, 'Lumières', 'elles ne s\'allumeront pas.');
+  sans(op.feux, m.feux.length, 'Feux', 'ils restent éteints.');
+  sans(op.passages, m.passages.length, 'Passages à niveau', 'barrières et feux inactifs.');
+  sans(op.detecteurs, m.detecteurs.length, 'Détecteurs', 'l\'application ne recevra plus aucun passage de train.');
+  sans(op.son, m.dfTx != null ? 1 : 0, 'Lecteur MP3', 'aucun son depuis la carte.');
+  if (!op.boutons) m.boutons.clear();
+  if (!op.lumieres) m.lumieres.clear();
+  if (!op.feux) m.feux.clear();
+  if (!op.passages) m.passages.clear();
+  if (!op.detecteurs) {
+    m.detecteurs.clear();
+    m.detecteursHall.clear();
+  }
+  if (!op.son) {
+    m.dfTx = null;
+    m.dfRx = null;
+  }
   final relais = relaisLibres(m), lumieres = lumieresLibres(m);
   final aigs = m.aiguillages.keys.toList();
   final secs = m.sections.keys.toList();
@@ -193,8 +257,12 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     incompat.add('La liaison Wi-Fi de « ${itf.first.nom} » n\'est gérée que par l\'ESP32 : ${nomCarte(type)} n\'a pas de Wi-Fi (liaison USB uniquement).');
   }
   if (nfc && type == 'autre') incompat.add('Lecteur NFC : les broches I2C d\'une carte « autre » sont inconnues.');
-  final bn = brochesNfc(type);
+  final bn = brochesNfcAvec(type, op);
   if (nfc) {
+    incompat.addAll(problemesBrochesNfc(type, bn, reservees: {
+      if (pontSerie1) 18: 'le pont ESP32 (TX1)',
+      if (pontSerie1) 19: 'le pont ESP32 (RX1)',
+    }));
     for (final p in [bn.sda, bn.scl, bn.irq, bn.reset]) {
       if (utilisees.containsKey(p)) {
         incompat.add('Broche $p partagée entre le lecteur NFC et ${utilisees[p]} : le lecteur ne répondra pas. Déplacer ce fil.');
@@ -247,14 +315,11 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('');
   // Déclaré en tête : l'IDE Arduino ajoute ses prototypes avant les fonctions.
   w('struct Tampon { char t[64]; int n; };');
-  w('const unsigned long IMPULSION_MS = $kImpulsionMs;');
-  w('const unsigned long REPOS_MS = 150;          // recharge entre deux aiguillages');
-  w('const unsigned long CHIEN_DE_GARDE_MS = $kChienDeGardeMs;');
+  w('const unsigned long IMPULSION_MS = ${op.impulsionMs};');
+  w('const unsigned long REPOS_MS = ${op.reposMs};          // recharge entre deux aiguillages');
+  w('const unsigned long CHIEN_DE_GARDE_MS = ${op.chienMs};');
   if (esp) {
-    w('const char* WIFI_NOM = ${_chaine(ssid)};');
-    w('const char* WIFI_CLE = ${_chaine(motDePasse)};  // 8 caractères minimum');
-    w('WiFiServer serveur($kPortWifi);');
-    w('WiFiClient client;');
+    _declarationsWifi(op, wifiNom, wifiCle).forEach(w);
   }
   w('unsigned long dernierMessage = 0;');
   w('bool tractionActive = false;');
@@ -264,6 +329,7 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   if (pontSerie1) w('  Serial1.println(s);');
   if (esp) w('  if (client && client.connected()) client.println(s);');
   w('}');
+  w('void dbg(const String& s) {${op.debogage ? ' envoyer(s);' : ''} }   // messages « DBG » ${op.debogage ? 'actifs' : 'coupés (réglage du croquis)'}');
 
   // Tables de noms.
   void table(String nom, List<String> ids) {
@@ -323,7 +389,7 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('  if (enCoursAig >= 0) {');
   w('    if (t - finImpulsion >= IMPULSION_MS) {');
   w('      bobine(enCoursAig, enCoursEtat, false);');
-  w('      envoyer(String("DBG BOBINE OFF ") + ID_AIG[enCoursAig] + " " + enCoursEtat);');
+  w('      dbg(String("DBG BOBINE OFF ") + ID_AIG[enCoursAig] + " " + enCoursEtat);');
   w('      envoyer(String("ETAT AIG ") + ID_AIG[enCoursAig] + " " + enCoursEtat);');
   w('      enCoursAig = -1; finRepos = t;');
   w('    }');
@@ -331,7 +397,7 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('    int a = fileAig[tete], e = fileEtat[tete]; tete = (tete + 1) % FILE_MAX;');
   w('    if (bobine(a, e, true)) {');
   w('      enCoursAig = a; enCoursEtat = e; finImpulsion = t;');
-  w('      envoyer(String("DBG BOBINE ON ") + ID_AIG[a] + " " + e + " pendant " + IMPULSION_MS + " ms");');
+  w('      dbg(String("DBG BOBINE ON ") + ID_AIG[a] + " " + e + " pendant " + IMPULSION_MS + " ms");');
   w('    }');
   w('    else envoyer(String("ERR:position non cablee ") + ID_AIG[a]);');
   w('  }');
@@ -743,17 +809,17 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     w('    if (demarrerLecteur()) { lecteurPresent = true; etatLecteur(); }');
     w('    return;');
     w('  }');
-    w('  if (millis() - dernierScan < 20) return;');
+    w('  if (millis() - dernierScan < ${op.scanMs}) return;');
     w('  dernierScan = millis();');
     w('  uint8_t uid[7]; uint8_t len = 0;');
-    w('  bool lu = lecteur.readPassiveTargetID(PN532_MIFARE_ISO14443A, uid, &len, 500);');
+    w('  bool lu = lecteur.readPassiveTargetID(PN532_MIFARE_ISO14443A, uid, &len, ${op.delaiLecture()});');
     w('  if (lu && len <= 7) {');
     w('    String s = "UID:";');
     w('    for (uint8_t i = 0; i < len; i++) { if (uid[i] < 0x10) s += \'0\'; s += String(uid[i], HEX); }');
     w('    s.toUpperCase();');
     w('    envoyer(s);');
     w('    tagPresent = true; absences = 0;');
-    w('  } else if (tagPresent && ++absences >= 3) {');
+    w('  } else if (tagPresent && ++absences >= ${op.absences}) {');
     w('    tagPresent = false;');
     w('    envoyer("LIBRE");');
     w('  }');
@@ -822,8 +888,8 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   // setup.
   w('');
   w('void setup() {');
-  w('  Serial.begin(115200);');
-  if (pontSerie1) w('  Serial1.begin(115200);   // pont ESP32 : TX1 = 18, RX1 = 19');
+  w('  Serial.begin(${op.debit});');
+  if (pontSerie1) w('  Serial1.begin(${op.debit});   // pont ESP32 : TX1 = 18, RX1 = 19');
   final init = <String>{};
   void sortie(PinCarte? p, String niveau) {
     if (p == null) return;
@@ -890,8 +956,7 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('  for (int i = 0; i < NB_FEU; i++) feu(i, \'R\');');
   w('  for (int i = 0; i < NB_BTN; i++) pinMode(BROCHE_BTN[i], INPUT_PULLUP);');
   if (esp) {
-    w('  WiFi.softAP(WIFI_NOM, WIFI_CLE);   // adresse de la carte : 192.168.4.1');
-    w('  serveur.begin();');
+    _demarrageWifi(op, dbg: 'dbg').forEach(w);
   }
   w('  envoyer("PRET Reseaux 3");');
   if (nfc) {
@@ -939,53 +1004,170 @@ String croquisLecteurNfc(String typeCarte) {
 }
 
 
-/// V4.6 : croquis de l'ESP32 utilisé comme simple pont Wi-Fi <-> série. Les
-/// composants restent sur l'Arduino ; l'ESP32 ne fait que relayer les lignes.
-String croquisPontEsp32({String ssid = 'Reseaux', String motDePasse = 'trains1234'}) => '''
-// Généré par Réseaux — pont Wi-Fi ESP32 <-> Arduino (port série).
-// ESP32 GPIO17 (TX2) -> Arduino RX   (Uno : D0 ; Mega : 19 / RX1)
-// Arduino TX (Uno : D1 ; Mega : 18 / TX1) -> pont diviseur -> ESP32 GPIO16 (RX2)
-//   diviseur obligatoire (5 V -> 3,3 V) : TX --[1 kOhm]--+--[2 kOhm]-- GND, RX2 au point +
-// GND ESP32 <-> GND Arduino. Uno : débrancher D0 / D1 pour téléverser son croquis.
-#include <Arduino.h>
-#include <WiFi.h>
+List<String> _declarationsWifi(OptionsCroquis op, String nom, String cle) => [
+      'const char* WIFI_NOM = ${_chaine(nom)};',
+      'const char* WIFI_CLE = ${_chaine(cle)};  // 8 caractères minimum',
+      'WiFiServer serveur(${op.port});',
+      'WiFiClient client;',
+    ];
 
-const char* WIFI_NOM = ${_chaine(ssid)};
-const char* WIFI_CLE = ${_chaine(motDePasse)};
-WiFiServer serveur($kPortWifi);
-WiFiClient client;
-String versArduino, versAppli;
-
-void setup() {
-  Serial2.begin(115200, SERIAL_8N1, 16, 17);
-  WiFi.softAP(WIFI_NOM, WIFI_CLE);   // adresse : 192.168.4.1
-  serveur.begin();
+/// Démarrage du Wi-Fi : point d'accès « Reseaux » (192.168.4.1) ou connexion à
+/// la box, avec retour au point d'accès si la box ne répond pas en 15 s.
+/// [dbg] : fonction qui affiche le message de diagnostic.
+List<String> _demarrageWifi(OptionsCroquis op, {required String dbg}) {
+  if (!op.station) {
+    return [
+      '  WiFi.softAP(WIFI_NOM, WIFI_CLE);   // adresse de la carte : 192.168.4.1',
+      '  serveur.begin();',
+    ];
+  }
+  final ip = op.ipFixe.isEmpty ? null : OptionsCroquis.octets(op.ipFixe);
+  final gw = OptionsCroquis.octets(op.passerelle);
+  return [
+    '  WiFi.mode(WIFI_STA);   // la carte rejoint votre box (2,4 GHz)',
+    if (ip != null && gw != null)
+      '  WiFi.config(IPAddress(${ip.join(', ')}), IPAddress(${gw.join(', ')}), IPAddress(255, 255, 255, 0));',
+    '  WiFi.begin(WIFI_NOM, WIFI_CLE);',
+    '  unsigned long debutWifi = millis();',
+    '  while (WiFi.status() != WL_CONNECTED && millis() - debutWifi < 15000) delay(250);',
+    '  if (WiFi.status() == WL_CONNECTED) {',
+    '    $dbg(String("DBG WIFI adresse ") + WiFi.localIP().toString());',
+    '  } else {   // box introuvable : réseau de secours « Reseaux » (192.168.4.1)',
+    '    WiFi.mode(WIFI_AP);',
+    '    WiFi.softAP("Reseaux", "trains1234");',
+    '  }',
+    '  serveur.begin();',
+  ];
 }
 
-void loop() {
-  WiFiClient nouveau = serveur.accept();
-  if (nouveau) {
-    client.stop();
-    client = nouveau;
-    client.setNoDelay(true);
-    versArduino = "";
-  }
-  static bool connecte = false;
-  bool maintenant = client && client.connected();
-  if (connecte && !maintenant) Serial2.println("STOP");   // tablette perdue
-  connecte = maintenant;
-  while (maintenant && client.available()) {
-    char c = client.read();
-    if (c == '\\n') { Serial2.println(versArduino); versArduino = ""; }
-    else if (c != '\\r' && versArduino.length() < 80) versArduino += c;
-  }
-  while (Serial2.available()) {
-    char c = Serial2.read();
-    if (c == '\\n') { if (maintenant) client.println(versAppli); versAppli = ""; }
-    else if (c != '\\r' && versAppli.length() < 120) versAppli += c;
-  }
+/// Problèmes de broches du lecteur PN532 porté par l'ESP32 du pont.
+List<String> problemesPont(OptionsCroquis op, {required bool nfc}) {
+  if (!nfc) return const [];
+  return problemesBrochesNfc('esp32', brochesNfcAvec('esp32', op),
+      reservees: const {16: 'la liaison série du pont (RX2)', 17: 'la liaison série du pont (TX2)'});
 }
-''';
+
+/// V4.6 : croquis de l'ESP32 utilisé comme pont Wi-Fi <-> série. Les composants
+/// restent sur l'Arduino ; l'ESP32 relaie les lignes. V5.6 : il peut aussi
+/// porter le lecteur PN532 ([nfc]) et envoyer lui-même UID / LIBRE à l'application.
+String croquisPontEsp32({String? ssid, String? motDePasse, OptionsCroquis? opt, bool nfc = false, String? typeArduino}) {
+  final op = opt ?? OptionsCroquis();
+  final bn = brochesNfcAvec('esp32', op);
+  final o = StringBuffer();
+  void w(String s) => o.writeln(s);
+  final rx = switch (typeArduino) { 'arduino_uno' => 'Uno : D0', 'arduino_mega' => 'Mega : 19 / RX1', _ => 'Uno : D0 ; Mega : 19 / RX1' };
+  final tx = switch (typeArduino) { 'arduino_uno' => 'Uno : D1', 'arduino_mega' => 'Mega : 18 / TX1', _ => 'Uno : D1 ; Mega : 18 / TX1' };
+  w('// Généré par Réseaux — pont Wi-Fi ESP32 <-> Arduino (port série)${nfc ? ' avec lecteur NFC PN532' : ''}.');
+  w('// ESP32 GPIO17 (TX2) -> Arduino RX   ($rx)');
+  w('// Arduino TX ($tx) -> pont diviseur -> ESP32 GPIO16 (RX2)');
+  w('//   diviseur obligatoire (5 V -> 3,3 V) : TX --[1 kOhm]--+--[2 kOhm]-- GND, RX2 au point +');
+  w('// GND ESP32 <-> GND Arduino. Uno : débrancher D0 / D1 pour téléverser son croquis.');
+  w('// Liaison série : ${op.debit} bauds (même réglage que le croquis de l\'Arduino).');
+  if (nfc) {
+    w('// PN532 sur l\'ESP32 (I2C) : SDA=GPIO${bn.sda} SCL=GPIO${bn.scl} IRQ=GPIO${bn.irq} RSTO=GPIO${bn.reset} ; alimentation 3V3.');
+    w('// Bibliothèques : « Adafruit PN532 » et « Adafruit BusIO ». Paquet de cartes « esp32 » 3.0 ou plus.');
+  }
+  w('#include <Arduino.h>');
+  w('#include <WiFi.h>');
+  if (nfc) {
+    w('#include <Wire.h>');
+    w('#include <Adafruit_PN532.h>');
+  }
+  w('');
+  _declarationsWifi(op, ssid ?? op.ssid, motDePasse ?? op.cle).forEach(w);
+  w('String versArduino, versAppli;');
+  if (nfc) {
+    w('');
+    w('// --- Lecteur NFC PN532 : l\'ESP32 annonce lui-même OK:PN532, UID:… et LIBRE ---');
+    w('Adafruit_PN532 lecteur(${bn.irq}, ${bn.reset});');
+    w('bool lecteurPresent = false, tagPresent = false;');
+    w('unsigned long dernierScan = 0, dernierEssai = 0, dernierControle = 0;');
+    w('int absences = 0;');
+    w('void annoncer(const String& s) {');
+    w('  Serial.println(s);   // aussi sur l\'USB de l\'ESP32 (diagnostic)');
+    w('  if (client && client.connected()) client.println(s);');
+    w('}');
+    w('void etatLecteur() {');
+    w('  if (lecteurPresent) annoncer("OK:PN532");');
+    w('  else annoncer("ERR:PN532 introuvable (cablage ou interrupteurs I2C)");');
+    w('}');
+    w('bool demarrerLecteur() {');
+    w('  Wire.begin(${bn.sda}, ${bn.scl});');
+    w('  lecteur.begin();');
+    w('  if (lecteur.getFirmwareVersion() == 0) return false;');
+    w('  lecteur.SAMConfig();');
+    w('  return true;');
+    w('}');
+    w('void gererNfc() {');
+    w('  if (!lecteurPresent) {   // nouvel essai toutes les 5 s');
+    w('    if (millis() - dernierEssai < 5000) return;');
+    w('    dernierEssai = millis();');
+    w('    if (demarrerLecteur()) { lecteurPresent = true; etatLecteur(); }');
+    w('    return;');
+    w('  }');
+    w('  if (millis() - dernierScan < ${op.scanMs}) return;');
+    w('  dernierScan = millis();');
+    w('  uint8_t uid[7]; uint8_t len = 0;');
+    w('  bool lu = lecteur.readPassiveTargetID(PN532_MIFARE_ISO14443A, uid, &len, ${op.delaiLecture(pont: true)});');
+    w('  if (lu && len <= 7) {');
+    w('    String s = "UID:";');
+    w('    for (uint8_t i = 0; i < len; i++) { if (uid[i] < 0x10) s += \'0\'; s += String(uid[i], HEX); }');
+    w('    s.toUpperCase();');
+    w('    annoncer(s);');
+    w('    tagPresent = true; absences = 0;');
+    w('  } else if (tagPresent && ++absences >= ${op.absences}) {');
+    w('    tagPresent = false;');
+    w('    annoncer("LIBRE");');
+    w('  }');
+    w('  if (!lu && !tagPresent && millis() - dernierControle >= 5000) {');
+    w('    dernierControle = millis();');
+    w('    if (lecteur.getFirmwareVersion() == 0) { lecteurPresent = false; etatLecteur(); }');
+    w('  }');
+    w('}');
+  }
+  w('');
+  w('void setup() {');
+  w('  Serial.begin(115200);   // USB de l\'ESP32 : messages de diagnostic seulement');
+  w('  Serial2.setRxBufferSize(1024);   // la lecture NFC bloque brièvement le relais');
+  w('  Serial2.begin(${op.debit}, SERIAL_8N1, 16, 17);');
+  _demarrageWifi(op, dbg: 'Serial.println').forEach(w);
+  if (nfc) {
+    w('  lecteurPresent = demarrerLecteur();');
+    w('  etatLecteur();');
+  }
+  w('}');
+  w('');
+  w('void loop() {');
+  w('  WiFiClient nouveau = serveur.accept();');
+  w('  if (nouveau) {');
+  w('    client.stop();');
+  w('    client = nouveau;');
+  w('    client.setNoDelay(true);');
+  w('    versArduino = "";');
+  if (nfc) w('    etatLecteur();');
+  w('  }');
+  w('  static bool connecte = false;');
+  w('  bool maintenant = client && client.connected();');
+  w('  if (connecte && !maintenant) Serial2.println("STOP");   // tablette perdue');
+  w('  connecte = maintenant;');
+  w('  while (maintenant && client.available()) {');
+  w('    char c = client.read();');
+  w('    if (c == \'\\n\') {');
+  if (nfc) w('      if (versArduino == "STOP") etatLecteur();   // l\'application redemande l\'état');
+  w('      Serial2.println(versArduino);');
+  w('      versArduino = "";');
+  w('    }');
+  w('    else if (c != \'\\r\' && versArduino.length() < 80) versArduino += c;');
+  w('  }');
+  w('  while (Serial2.available()) {');
+  w('    char c = Serial2.read();');
+  w('    if (c == \'\\n\') { if (maintenant) client.println(versAppli); versAppli = ""; }');
+  w('    else if (c != \'\\r\' && versAppli.length() < 120) versAppli += c;');
+  w('  }');
+  if (nfc) w('  gererNfc();');
+  w('}');
+  return o.toString();
+}
 
 /// Cartes proposées pour le croquis de pilotage.
 const Map<String, String> kCartesCibles = {

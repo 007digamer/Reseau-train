@@ -14,8 +14,8 @@ String nomBrocheNfc(String typeCarte, int n) {
   return 'D$n';
 }
 
-List<LigneCablage> cablagePn532(String typeCarte) {
-  final b = brochesNfc(typeCarte);
+List<LigneCablage> cablagePn532(String typeCarte, {BrochesNfc? broches}) {
+  final b = broches ?? brochesNfc(typeCarte);
   final esp = typeCarte == 'esp32';
   final v = esp ? '3,3 V' : '5 V';
   String n(int p) => nomBrocheNfc(typeCarte, p);

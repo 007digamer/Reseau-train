@@ -6,6 +6,7 @@ import 'automatismes.dart';
 import 'cablage.dart';
 import 'geometry.dart';
 import 'migration.dart';
+import 'options_croquis.dart';
 import 'programme.dart';
 import 'trains.dart';
 
@@ -286,6 +287,9 @@ class Layout {
   bool avecNfc;
   bool pontEsp32;
 
+  /// V5.6 : réglages du croquis à téléverser (Wi-Fi, temps, fonctions, PN532).
+  final OptionsCroquis croquis;
+
   final Automatismes automatismes;
 
   /// V2.
@@ -314,12 +318,14 @@ class Layout {
     this.carteCible,
     this.avecNfc = false,
     this.pontEsp32 = false,
+    OptionsCroquis? croquis,
     Automatismes? automatismes,
     Cablage? cablage,
     List<Programme>? programmes,
     List<TrainSimple>? trains,
     List<TagNfc>? tags,
-  })  : automatismes = automatismes ?? Automatismes(),
+  })  : croquis = croquis ?? OptionsCroquis(),
+        automatismes = automatismes ?? Automatismes(),
         cablage = cablage ?? Cablage(),
         programmes = programmes ?? [],
         trains = trains ?? [],
@@ -371,6 +377,7 @@ class Layout {
           if (carteCible != null) 'carte_cible': carteCible,
           if (avecNfc) 'lecteur_nfc': true,
           if (pontEsp32) 'pont_esp32': true,
+          if (croquis.toJson().isNotEmpty) 'croquis': croquis.toJson(),
           'puissance': 'à définir (1 canal pont en H par section)',
         },
         'capteurs': <dynamic>[],
@@ -419,6 +426,7 @@ class Layout {
       carteCible: _m(j['electrique'])['carte_cible'] is String ? _m(j['electrique'])['carte_cible'] as String : null,
       avecNfc: _m(j['electrique'])['lecteur_nfc'] == true,
       pontEsp32: _m(j['electrique'])['pont_esp32'] == true,
+      croquis: OptionsCroquis.fromJson(_m(j['electrique'])['croquis']),
       automatismes: Automatismes.fromJson(j['automatismes']),
       cablage: Cablage.fromJson(j['cablage']),
       programmes: _l(j['programmes']).map((e) => Programme.fromJson(_m(e))).toList(),

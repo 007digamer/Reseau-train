@@ -1,10 +1,11 @@
 // Version de l'application et du format de fichier.
 // À incrémenter à chaque livraison (V1.2, V1.3, V2…), avec « version » dans
-// pubspec.yaml (versionName Android = 5.4.0).
+// pubspec.yaml (versionName Android = 5.6.0).
 const String kNomApp = 'Réseaux';
-const String kVersionApp = 'V5.4';
+const String kVersionApp = 'V5.6';
 
 /// Version du format JSON des projets et des catalogues.
+/// 5.6 : réglages du croquis à téléverser (Wi-Fi, temps, fonctions, PN532 sur le pont ESP32).
 /// 5.4 : passages à niveau, carnet d'entretien des trains.
 /// 5.3 : écartement HO / HOe des rails et des trains.
 /// 5.2 : mode auto / horaires et réglages des sons.
@@ -15,7 +16,7 @@ const String kVersionApp = 'V5.4';
 /// 4.0 : aucun champ nouveau (V4 : mise en avant d'une ligne, optimisations).
 /// 3.2 : tensions d'alimentation, sections libres des fiches NFC, carte cible
 /// de pilotage, couleurs de fils personnalisées, boîtier d'interrupteurs.
-const String kVersionFormat = '5.4';
+const String kVersionFormat = '5.6';
 
 /// Compare deux versions « majeur.mineur » : <0, 0 ou >0.
 int comparerVersions(String a, String b) {
