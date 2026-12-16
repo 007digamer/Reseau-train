@@ -340,47 +340,84 @@ class _SimulationViewState extends State<SimulationView> {
             bottom: _mode == ModeSimulation.vue3d && !widget.plein ? 32 : 12,
             child: Align(alignment: Alignment.bottomLeft, child: BarreLignes(c: widget.c)),
           ),
-          Positioned(right: 12, bottom: 12, child: _interrupteurLumieres(Pal.of(context))),
+          if (!widget.plein) Positioned(right: 12, bottom: 12, child: _interrupteurLumieres(Pal.of(context))),
         ],
       ]);
 
+  bool _menu = false;
+
+  /// Plein écran : un seul bouton, le reste se déplie dans un menu.
   Widget _pleinEcran(Pal p) {
     final en3d = _mode == ModeSimulation.vue3d;
+    void puis(VoidCallback f) {
+      setState(() => _menu = false);
+      f();
+    }
+
+    Widget ligne(Key cle, Ic i, String texte, VoidCallback onTap, {bool actif = false, Widget? fin}) => ListTile(
+          key: cle,
+          dense: true,
+          visualDensity: VisualDensity.compact,
+          leading: IconeFine(i, taille: 20, couleur: actif ? p.accent : p.texte),
+          title: Text(texte, style: TextStyle(fontSize: 14, color: actif ? p.accent : p.texte)),
+          trailing: fin,
+          onTap: onTap,
+        );
+
     return Stack(children: [
       Positioned.fill(child: _zone()),
-      Positioned(
-        left: _panneau ? kLargeurPanneau + 12 : 12,
-        top: 12,
-        child: _flottant(p, const ValueKey('flottant-pilotage'), _panneau ? Ic.chevronG : Ic.options,
-            'Pilotage des appareils', () => setState(() => _panneau = !_panneau),
-            actif: _panneau),
-      ),
+      if (_menu) Positioned.fill(child: GestureDetector(behavior: HitTestBehavior.translucent, onTap: () => setState(() => _menu = false))),
       Positioned(
         right: 12,
         top: 12,
-        child: Column(children: [
-          _flottant(p, const ValueKey('flottant-vue'), en3d ? Ic.plan2d : Ic.cube,
-              en3d ? 'Passer en 2D' : 'Passer en 3D',
-              () => _choisir(en3d ? ModeSimulation.plan : ModeSimulation.vue3d)),
-          const SizedBox(height: 10),
-          _flottant(p, const ValueKey('flottant-quitter'), Ic.reduire, 'Quitter le plein écran',
-              () => widget.onPlein(false)),
-          const SizedBox(height: 10),
-          ListenableBuilder(
-            listenable: _session,
-            builder: (context, _) => _flottant(p, const ValueKey('flottant-auto'), Ic.lecture, 'Mode auto et sons',
-                () => ouvrirAuto(context, _session),
-                actif: _session.modeAuto),
-          ),
-          const SizedBox(height: 10),
-          _flottant(p, const ValueKey('flottant-klaxon'), Ic.klaxon, 'Klaxon', () => klaxonChoisi(context, _session)),
-          const SizedBox(height: 10),
-          ValueListenableBuilder<bool>(
-            valueListenable: debugVisible,
-            builder: (context, v, _) => _flottant(
-                p, const ValueKey('flottant-debug'), Ic.debug, 'Débogage : échanges avec la carte', _basculerDebug,
-                actif: v),
-          ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          _flottant(p, const ValueKey('flottant-menu'), _menu ? Ic.fermer : Ic.menu, 'Menu', () => setState(() => _menu = !_menu),
+              actif: _menu),
+          if (_menu)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Material(
+                key: const ValueKey('menu-simulation'),
+                color: p.surface,
+                elevation: 6,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: p.bordureForte)),
+                child: SizedBox(
+                  width: 260,
+                  child: ListenableBuilder(
+                    listenable: _session,
+                    builder: (context, _) {
+                      final aucune = _session.lampesCablees.isEmpty;
+                      return Column(mainAxisSize: MainAxisSize.min, children: [
+                        ligne(const ValueKey('menu-pilotage'), Ic.options, 'Pilotage des appareils',
+                            () => puis(() => setState(() => _panneau = !_panneau)),
+                            actif: _panneau),
+                        ligne(const ValueKey('menu-vue'), en3d ? Ic.plan2d : Ic.cube, en3d ? 'Passer en 2D' : 'Passer en 3D',
+                            () => puis(() => _choisir(en3d ? ModeSimulation.plan : ModeSimulation.vue3d))),
+                        ligne(const ValueKey('menu-auto'), Ic.lecture, 'Mode auto', () => puis(() => ouvrirAuto(context, _session)),
+                            actif: _session.modeAuto),
+                        ligne(
+                          const ValueKey('menu-lumieres'),
+                          Ic.eclair,
+                          'Lumières',
+                          aucune ? () {} : () => _session.commanderToutesLumieres(!_session.toutesLumieresAllumees),
+                          fin: Switch(
+                              value: _session.toutesLumieresAllumees,
+                              onChanged: aucune ? null : _session.commanderToutesLumieres),
+                        ),
+                        ValueListenableBuilder<bool>(
+                          valueListenable: debugVisible,
+                          builder: (context, v, _) => ligne(const ValueKey('menu-debug'), Ic.debug, 'Débogage carte',
+                              () => puis(_basculerDebug),
+                              actif: v),
+                        ),
+                        const Divider(height: 1),
+                        ligne(const ValueKey('menu-quitter'), Ic.reduire, 'Quitter le plein écran', () => puis(() => widget.onPlein(false))),
+                      ]);
+                    },
+                  ),
+                ),
+              ),
+            ),
         ]),
       ),
     ]);
@@ -409,10 +446,9 @@ class _SimulationViewState extends State<SimulationView> {
               ListenableBuilder(
                 listenable: _session,
                 builder: (context, _) => _bouton(
-                    p, Ic.lecture, 'Mode auto et sons', () => ouvrirAuto(context, _session),
+                    p, Ic.lecture, 'Mode auto', () => ouvrirAuto(context, _session),
                     actif: _session.modeAuto),
               ),
-              _bouton(p, Ic.klaxon, 'Klaxon', () => klaxonChoisi(context, _session)),
               ValueListenableBuilder<bool>(
                 valueListenable: debugVisible,
                 builder: (context, v, _) =>

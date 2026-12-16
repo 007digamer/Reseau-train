@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../services/reglages.dart';
+import 'sons_ui.dart';
 import '../editor/catalogue_panel.dart';
 import '../editor/dialogs.dart';
 import '../editor/editor_canvas.dart';
@@ -140,6 +142,17 @@ class _BarreOutils extends StatelessWidget {
               mode(ModeEdition.gare, Ic.gare, 'Placer une gare (point d\'arrêt)'),
               mode(ModeEdition.detecteur, Ic.detecteur, 'Placer un détecteur'),
               mode(ModeEdition.passage, Ic.passage, 'Placer un passage à niveau'),
+              ValueListenableBuilder<bool>(
+                valueListenable: selectionLignes,
+                builder: (context, v, _) => KeyedSubtree(
+                  key: const ValueKey('conception-surlignage'),
+                  child: outil(Ic.surlignage, v ? 'Masquer surlignage et polarité' : 'Afficher surlignage et polarité', () {
+                    reglerSelectionLignes(!v);
+                    if (v) c.isolerLigne(null);
+                  }, actif: v),
+                ),
+              ),
+              outil(Ic.son, 'Sons et annonces', () => ouvrirSons(context, c)),
               separateur(),
               outil(
                 Ic.aimant,

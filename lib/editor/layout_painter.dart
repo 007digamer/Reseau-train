@@ -207,9 +207,10 @@ class LayoutPainter extends CustomPainter {
     }
   }
 
-  /// Simulation avec « Surlignage : non » : ballast neutre, sections non colorées.
+  /// « Surlignage : non » (Conception et Simulation) : ballast neutre, ni
+  /// couleurs de section ni polarité.
   Color _couleurBallast(String? sectionId) =>
-      lectureSeule && !selectionLignes.value ? c.pal.ballastNeutre : c.couleurSection(sectionId);
+      !selectionLignes.value ? c.pal.ballastNeutre : c.couleurSection(sectionId);
 
   void _rail(Canvas canvas, RailInstance r, double px, bool details) {
     final d = c.def(r.defId);
@@ -355,7 +356,7 @@ class LayoutPainter extends CustomPainter {
       }
     }
 
-    if (c.afficherCourant && !dim) _courant(canvas, r, d, px, visible);
+    if (c.afficherCourant && selectionLignes.value && !dim) _courant(canvas, r, d, px, visible);
 
     // Rail de détection / contact : petit losange au milieu.
     if (d.capteur != null && d.chemins.isNotEmpty) {

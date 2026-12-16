@@ -235,7 +235,9 @@ void main() {
     expect(c.ligneIsolee, isNull);
     expect(find.byKey(const ValueKey('ligne-toutes')), findsNothing);
 
-    await t.tap(find.byKey(const ValueKey('flottant-pilotage')));
+    await t.tap(find.byKey(const ValueKey('flottant-menu')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('menu-pilotage')));
     await t.pumpAndSettle();
     await t.scrollUntilVisible(find.byKey(const ValueKey('anti-collision')), 200,
         scrollable: find.byType(Scrollable).first);

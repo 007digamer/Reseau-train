@@ -352,6 +352,21 @@ final ComposantDef _passage = ComposantDef(
   parametresDefaut: const {'passage': null},
 );
 
+/// V5.5 : lecteur MP3 DFPlayer Mini (carte microSD) : sortie son pour des
+/// écouteurs ou un petit haut-parleur sur SPK/DAC.
+final ComposantDef _dfplayer = ComposantDef(
+  'dfplayer',
+  'Lecteur MP3 (DFPlayer Mini)',
+  'sortie',
+  96,
+  const [
+    BrocheDef('TX', 'logique', nom: 'Carte → RX du lecteur (via 1 kΩ)', requis: true),
+    BrocheDef('RX', 'logique', nom: 'TX du lecteur → carte', requis: true),
+    BrocheDef('VCC', 'vcc', nom: '+5 V', requis: true),
+    BrocheDef('GND', 'gnd', nom: '−', requis: true),
+  ],
+);
+
 /// V4.6 : extension de 8 sorties (registre à décalage 74HC595), chaînable :
 /// DOUT vers DATA du suivant, CLK et LATCH en parallèle, OE à la masse et MR
 /// au 5 V.
@@ -397,7 +412,7 @@ ComposantDef boitierJouef(int n) {
 }
 
 final List<ComposantDef> kComposantsIntegres = [
-  _mega, _uno, _esp32, _l298n, _relais(1), _relais(2), _relais(4), _led, _ampoule, _feu, _passage, _ext595, _detecteurPoint, _ky035, _bouton,
+  _mega, _uno, _esp32, _l298n, _relais(1), _relais(2), _relais(4), _led, _ampoule, _feu, _passage, _dfplayer, _ext595, _detecteurPoint, _ky035, _bouton,
   boitierJouef(kBoitierDefaut), _alim, _alimAc,
 ];
 

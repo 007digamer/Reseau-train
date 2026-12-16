@@ -101,14 +101,18 @@ void main() {
     expect(c.ligneIsolee, isNull);
 
     // Panneau : toucher le nom d'une section la met en avant.
-    await t.tap(find.byKey(const ValueKey('flottant-pilotage')));
+    await t.tap(find.byKey(const ValueKey('flottant-menu')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('menu-pilotage')));
     await t.pumpAndSettle();
     await t.tap(find.byKey(ValueKey('ligne-panneau-$a')));
     await t.pumpAndSettle();
     expect(c.ligneIsolee, a);
 
     // 3D : la sélection est conservée et le dessin ne lève rien.
-    await t.tap(find.byKey(const ValueKey('flottant-vue')));
+    await t.tap(find.byKey(const ValueKey('flottant-menu')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('menu-vue')));
     await t.pumpAndSettle();
     expect(find.byType(Vue3D), findsOneWidget);
     expect(c.ligneIsolee, a);

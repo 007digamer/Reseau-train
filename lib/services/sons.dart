@@ -1,4 +1,4 @@
-// V5.2 : sons de la tablette ou du PC. Klaxons et carillon synthétisés (aucun
+// V5.2 : sons de la tablette ou du PC. Carillon synthétisé (aucun
 // fichier à fournir), annonces lues par la voix de l'appareil en français, et
 // fichiers audio importés par l'utilisateur.
 import 'dart:async';
@@ -18,21 +18,24 @@ import 'storage.dart';
 class Son {
   final String? texte; // annonce lue
   final String? fichier; // fichier importé (nom dans le dossier « sons »)
-  final String? synthese; // klaxon intégré ou « carillon »
+  final String? synthese; // « carillon »
   final double hauteur, duree;
-  const Son.annonce(String t)
+
+  /// V5.5 : numéro de la piste MP3 sur la carte du lecteur (null : aucune).
+  final int? piste;
+  const Son.annonce(String t, {this.piste})
       : texte = t,
         fichier = null,
         synthese = null,
         hauteur = 1,
         duree = 1;
-  const Son.fichier(String f)
+  const Son.fichier(String f, {this.piste})
       : texte = null,
         fichier = f,
         synthese = null,
         hauteur = 1,
         duree = 1;
-  const Son.synthese(String s, {this.hauteur = 1, this.duree = 1})
+  const Son.synthese(String s, {this.hauteur = 1, this.duree = 1, this.piste})
       : texte = null,
         fichier = null,
         synthese = s;
@@ -45,34 +48,18 @@ abstract class Sonneur {
   void dispose() {}
 }
 
-/// Fichier WAV (mono, 16 bits) d'un klaxon ou du carillon.
+/// Fichier WAV (mono, 16 bits) du carillon.
 Uint8List synthetiser(String type, {double hauteur = 1, double duree = 1}) {
   const hz = 22050;
   // (fréquences simultanées, début, durée) en secondes.
-  final notes = switch (type) {
-    'carillon' => [
-        ([659.0], 0.0, 0.35),
-        ([523.0], 0.35, 0.6)
-      ],
-    'electrique' => [
-        ([740.0, 932.0], 0.0, 0.8)
-      ],
-    'vapeur' => [
-        ([523.0, 622.0, 784.0], 0.0, 1.3)
-      ],
-    'bip' => [
-        ([880.0], 0.0, 0.18),
-        ([880.0], 0.3, 0.18)
-      ],
-    _ => [
-        ([311.0, 370.0], 0.0, 1.1)
-      ],
-  };
+  const notes = [
+    ([659.0], 0.0, 0.35),
+    ([523.0], 0.35, 0.6)
+  ];
   final k = duree.clamp(0.3, 3.0).toDouble();
   final total = notes.map((n) => n.$2 + n.$3).reduce(math.max) * k;
   final n = (total * hz).round();
   final ech = Float64List(n);
-  final rnd = math.Random(1);
   for (final (freqs, debut, long) in notes) {
     final a = (debut * k * hz).round(), b = math.min(n, ((debut + long) * k * hz).round());
     for (var i = a; i < b; i++) {
@@ -81,12 +68,9 @@ Uint8List synthetiser(String type, {double hauteur = 1, double duree = 1}) {
       var v = 0.0;
       for (final f in freqs) {
         final w = 2 * math.pi * f * hauteur * t;
-        v += type == 'carillon'
-            ? math.sin(w) * math.exp(-3 * t)
-            : math.sin(w) + 0.35 * math.sin(2 * w) + 0.18 * math.sin(3 * w);
+        v += math.sin(w) * math.exp(-3 * t);
       }
       v /= freqs.length * 1.5;
-      if (type == 'vapeur') v += (rnd.nextDouble() - 0.5) * 0.12;
       ech[i] += v * env * 0.8;
     }
   }

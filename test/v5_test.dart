@@ -243,7 +243,9 @@ void main() {
     expect(c.layout.trains.first.position?.rail, 'R3');
     expect(c.placement.value, isNull);
 
-    await t.tap(find.byKey(const ValueKey('flottant-pilotage')));
+    await t.tap(find.byKey(const ValueKey('flottant-menu')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('menu-pilotage')));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('train-T1')), findsOneWidget);
     expect(t.takeException(), isNull);

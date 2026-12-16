@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../editor/editor_controller.dart';
+import '../logic/calibrage.dart';
 import '../logic/presence_tag.dart';
 import '../logic/protocole.dart';
 import '../model/fiche.dart';
@@ -272,6 +273,33 @@ class _NfcViewState extends State<NfcView> {
     );
   }
 
+  /// V5.5 : vitesses apprises d'un train, par puissance, en mm/s et en km/h à l'échelle.
+  Widget _vitesses(Pal p, TrainSimple t) {
+    final v = vitessesMoyennes(t);
+    String fmt(double x) => x.toStringAsFixed(0);
+    return Padding(
+      key: ValueKey('vitesses-${t.id}'),
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(t.nom),
+        if (v.isEmpty)
+          Text('Rien d\'appris : faites rouler le train sur au moins deux ILS.',
+              style: TextStyle(fontSize: 12, color: p.texteFaible))
+        else ...[
+          Text(
+              'Moyenne : ${fmt(v.map((e) => e.$2).reduce((a, b) => a + b) / v.length)} mm/s '
+              '(≈ ${fmt(kmhEchelle(v.map((e) => e.$2).reduce((a, b) => a + b) / v.length))} km/h à l\'échelle)',
+              style: TextStyle(fontSize: 12, color: p.texteDoux)),
+          const SizedBox(height: 4),
+          Wrap(spacing: 6, runSpacing: 4, children: [
+            for (final (pct, mm) in v)
+              Chip(label: Text('$pct % : ${fmt(mm)} mm/s · ${fmt(kmhEchelle(mm))} km/h')),
+          ]),
+        ],
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = Pal.of(context);
@@ -314,6 +342,11 @@ class _NfcViewState extends State<NfcView> {
                     if (mounted) setState(() {});
                   },
                 ),
+              const SizedBox(height: 20),
+            ],
+            if (widget.c.layout.trains.isNotEmpty) ...[
+              Text('Vitesses moyennes', style: Theme.of(context).textTheme.titleMedium),
+              for (final t in widget.c.layout.trains) _vitesses(p, t),
               const SizedBox(height: 20),
             ],
             Text('Fiches (${_fiches.length + sansFiche.length})', style: Theme.of(context).textTheme.titleMedium),

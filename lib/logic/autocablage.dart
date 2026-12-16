@@ -912,6 +912,42 @@ class _Autocableur {
     }
   }
 
+  // ------------------------------------------------------------ lecteur MP3 (V5.5)
+  void lecteurMp3() {
+    if (l.automatismes.sons.sortie == 'appareil') return;
+    var k = cab.composants.where((x) => x.type == 'dfplayer').firstOrNull;
+    if (k == null) {
+      k = ajouter('dfplayer');
+      k.nom = 'Lecteur MP3';
+    }
+    // Mega : la réception logicielle n'existe que sur certaines broches.
+    if (_typeEffectif == 'arduino_mega' && libre(Borne.composant(k.id, 'RX'))) {
+      final d = (_carte ?? cartePosee)?.def ?? definitionComposant(_typeEffectif, {})!;
+      for (final b in const ['D10', 'D11', 'D12', 'D13', 'D14', 'D15', 'D50', 'D51', 'D52', 'D53']) {
+        if (d.broche(b) == null || !libre(borneCarte(b))) continue;
+        fil(Borne.composant(k.id, 'RX'), borneCarte(b));
+        break;
+      }
+    }
+    final manque = [for (final b in ['TX', 'RX']) if (libre(Borne.composant(k.id, b))) b];
+    if (manque.isNotEmpty) {
+      final pins = broches(manque.length);
+      if (pins == null) {
+        sansBroche(k.nom);
+        return;
+      }
+      for (var i = 0; i < manque.length; i++) {
+        fil(Borne.composant(k.id, manque[i]), borneCarte(pins[i]));
+      }
+    }
+    cables.add('${k.nom} : sur la carte');
+    final vcc = Borne.composant(k.id, 'VCC');
+    if (libre(vcc)) fil(vcc, borneCarte(carte.type == 'esp32' ? 'VIN' : '5V'), _rouge);
+    if (libre(Borne.composant(k.id, 'GND'))) fil(Borne.composant(k.id, 'GND'), masse, _noir);
+    remarques.add('Lecteur MP3 : 1 kΩ entre la broche TX de la carte et RX du lecteur ; écouteur entre SPK_1 et SPK_2 '
+        '(ou une oreillette entre DAC_R et GND) ; carte microSD FAT32 avec le dossier MP3 (voir Conception → Sons).');
+  }
+
   // ------------------------------------------------------------ exécution
   (ResultatAutocablage, bool) executer() {
     voies();
@@ -926,6 +962,7 @@ class _Autocableur {
     detecteursPoses();
     feux();
     passagesNiveau();
+    lecteurMp3();
     completerModules();
     placer();
     if (cab.composants.any((k) => k.type == 'boitier_jouef')) {

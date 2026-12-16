@@ -80,13 +80,35 @@ List<Widget> sectionTrains(BuildContext context, SimSession s) {
                     tooltip: 'Ignorer',
                     icon: const Icon(Icons.close, size: 20),
                     onPressed: () => s.retirerTrain(t.id)),
-              ] else
+              ] else ...[
                 IconButton(
                   key: ValueKey('placer-${t.id}'),
                   tooltip: 'Placer sur un rail',
                   icon: const Icon(Icons.add_location_alt_outlined, size: 20),
                   onPressed: () => c.placement.value = t.id,
                 ),
+                PopupMenuButton<String>(
+                  key: ValueKey('menu-train-${t.id}'),
+                  tooltip: 'Plus',
+                  icon: const Icon(Icons.more_vert, size: 20),
+                  onSelected: (a) {
+                    switch (a) {
+                      case 'modifier':
+                        dialogueTrain(context, s, t);
+                      case 'retirer':
+                        s.retirerTrain(t.id);
+                      case 'supprimer':
+                        supprimerTrain(context, s, t);
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(value: 'modifier', child: Text('Modifier')),
+                    if (t.position != null) const PopupMenuItem(value: 'retirer', child: Text('Retirer du plan')),
+                    PopupMenuItem(
+                        key: ValueKey('supprimer-${t.id}'), value: 'supprimer', child: const Text('Supprimer le train')),
+                  ],
+                ),
+              ],
             ]),
           ),
       ]),
@@ -101,6 +123,27 @@ List<Widget> sectionTrains(BuildContext context, SimSession s) {
       ),
     ),
   ];
+}
+
+/// Supprime définitivement un train (après confirmation) et ses réglages auto.
+Future<void> supprimerTrain(BuildContext context, SimSession s, TrainSimple t) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text('Supprimer « ${t.nom} » ?'),
+      content: const Text('Le train, ses vitesses apprises et son carnet d\'entretien seront perdus.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+        FilledButton(key: const ValueKey('confirmer-suppression'), onPressed: () => Navigator.pop(ctx, true), child: const Text('Supprimer')),
+      ],
+    ),
+  );
+  if (ok != true) return;
+  s.retirerTrain(t.id);
+  s.c.appliquer(() {
+    s.c.layout.trains.removeWhere((x) => x.id == t.id);
+    s.c.layout.automatismes.auto.trains.remove(t.id);
+  });
 }
 
 TrainSimple ajouterTrain(EditorController c) {
@@ -163,6 +206,7 @@ Future<void> dialogueTrain(BuildContext context, SimSession s, TrainSimple t) as
         actions: [
           if (t.position != null)
             TextButton(onPressed: () => Navigator.pop(ctx, 'retirer'), child: const Text('Retirer du plan')),
+          TextButton(onPressed: () => Navigator.pop(ctx, 'supprimer'), child: const Text('Supprimer')),
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
           FilledButton(onPressed: () => Navigator.pop(ctx, 'ok'), child: const Text('Enregistrer')),
         ],
@@ -171,6 +215,7 @@ Future<void> dialogueTrain(BuildContext context, SimSession s, TrainSimple t) as
   );
   if (r == null) return;
   if (r == 'retirer') return s.retirerTrain(t.id);
+  if (r == 'supprimer') return context.mounted ? supprimerTrain(context, s, t) : null;
   // V5.3 : changer d'écartement retire le train de l'ancienne voie.
   if (ecartement != t.ecartement && t.position != null) s.retirerTrain(t.id);
   c.appliquer(() {

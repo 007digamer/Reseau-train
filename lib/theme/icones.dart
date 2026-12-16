@@ -12,7 +12,7 @@ enum Ic {
   fermer, retour, chevronD, chevronG, chevronBas, chevronHaut, options, aimant,
   cible, retourner, contraste, nfc, train, reduire, crayon, reinitialiser,
   importer, exporter, livre, recherche, info, coche, rectangle, regle,
-  polarite, cube, fil, blocs, lecture, arret, puce, plan2d, debug, baguette, feu, gare, detecteur, klaxon, passage,
+  polarite, cube, fil, blocs, lecture, arret, puce, plan2d, debug, baguette, feu, gare, detecteur, passage, surlignage, son, menu,
 }
 
 class IconeFine extends StatelessWidget {
@@ -265,12 +265,10 @@ class _IconePainter extends CustomPainter {
         l(18, 12, 22, 12);
         cercle(8, 6, 0.8);
       case Ic.feu:
-        rect(8, 2.5, 8, 14, 3);
-        cercle(12, 6, 1.4, true);
-        cercle(12, 9.5, 1.4);
-        cercle(12, 13, 1.4);
-        l(12, 16.5, 12, 21.5);
-        l(9, 21.5, 15, 21.5);
+        rect(7.5, 2.5, 9, 19, 4.5);
+        cercle(12, 7, 1.7, true);
+        cercle(12, 12, 1.7, true);
+        cercle(12, 17, 1.7, true);
       case Ic.gare:
         l(5, 21, 5, 3);
         poly([5, 4, 19, 4, 15.5, 8.5, 19, 13, 5, 13]);
@@ -286,11 +284,17 @@ class _IconePainter extends CustomPainter {
         l(9, 8.8, 10.5, 12);
         l(14, 6.6, 15.5, 10);
         l(2, 21, 22, 21);
-      case Ic.klaxon:
-        poly([4, 9, 8, 9, 15, 4, 15, 20, 8, 15, 4, 15], ferme: true);
-        l(18, 9, 21, 7.5);
-        l(18.5, 12, 22, 12);
-        l(18, 15, 21, 16.5);
+      case Ic.surlignage:
+        poly([5, 15, 14, 4, 19, 8, 10, 19, 5, 19], ferme: true);
+        l(3, 22, 21, 22);
+      case Ic.son:
+        poly([4, 9, 8, 9, 14, 4, 14, 20, 8, 15, 4, 15], ferme: true);
+        arc(14, 12, 4, -pi / 3, pi * 2 / 3);
+        arc(14, 12, 7.5, -pi / 3, pi * 2 / 3);
+      case Ic.menu:
+        l(4, 6.5, 20, 6.5);
+        l(4, 12, 20, 12);
+        l(4, 17.5, 20, 17.5);
       case Ic.debug:
         rect(3, 4.5, 18, 15, 2);
         poly([7, 9.5, 10.5, 12, 7, 14.5]);

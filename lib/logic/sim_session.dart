@@ -16,6 +16,7 @@ import '../view3d/projection.dart';
 import 'auto_trains.dart';
 import 'parcours.dart';
 import 'presence_tag.dart';
+import 'pistes_son.dart';
 import 'protocole.dart';
 import 'reseau_electrique.dart';
 import 'signalisation.dart';
@@ -160,16 +161,25 @@ class SimSession extends ChangeNotifier {
     return n.isNotEmpty ? n : (c.layout.trains.where((x) => x.id == id).firstOrNull?.nom ?? 'train');
   }
 
-  Son _klaxonDe(String train) {
-    final t = c.layout.automatismes.auto.train(train);
-    if (t.klaxon == 'fichier' && t.fichierKlaxon != null) return Son.fichier(t.fichierKlaxon!);
-    return Son.synthese(t.klaxon, hauteur: t.hauteur, duree: t.duree);
+  /// Vrai si un lecteur MP3 est câblé à la carte connectée.
+  bool get sonCarte => liaison.prete && materielDe(c).dfTx != null;
+
+  /// Envoie les sons à la tablette, au lecteur MP3 de la carte, ou aux deux
+  /// (réglage « sortie »). Le lecteur MP3 ne joue qu'une piste à la fois : on
+  /// envoie l'annonce plutôt que le carillon.
+  void jouerSons(List<Son> liste, {int? piste}) {
+    final s = sons;
+    final carte = s.sortie != 'appareil';
+    if (s.sortie != 'carte') sonneur.jouer(liste, s);
+    if (!carte || !s.actif || !sonCarte) return;
+    final p = piste ?? liste.map((x) => x.piste).whereType<int>().lastOrNull;
+    if (p != null) liaison.envoyer(cmdSon(p, s.volumeCarte));
   }
 
-  void klaxonner(String train) => sonneur.jouer([_klaxonDe(train)], sons);
-
-  void annonceLibre(AnnonceLibre a) => sonneur.jouer(
-      [if (sons.carillon) const Son.synthese('carillon'), Son.annonce(a.texte)], sons);
+  void annonceLibre(AnnonceLibre a) {
+    final i = sons.libres.indexOf(a);
+    jouerSons([if (sons.carillon) const Son.synthese('carillon'), Son.annonce(a.texte)], piste: pisteLibre(c.layout, i));
+  }
 
   void _annoncer(String train, String? gareId, {required bool depart}) {
     final g = c.layout.automatismes.gares.where((x) => x.id == gareId).firstOrNull;
@@ -178,10 +188,10 @@ class SimSession extends ChangeNotifier {
     final s = sons;
     final liste = <Son>[];
     if (depart ? s.annonceDepart : s.annonceArrivee) {
-      if (s.carillon) liste.add(const Son.synthese('carillon'));
+      if (s.carillon) liste.add(Son.synthese('carillon', piste: pisteCarillon()));
       final fichier = depart ? r.fichierDepart : r.fichierArrivee;
       if (fichier != null) {
-        liste.add(Son.fichier(fichier));
+        liste.add(Son.fichier(fichier, piste: pisteGare(c.layout, g.id, depart: depart)));
       } else {
         final propre = depart ? r.texteDepart : r.texteArrivee;
         final p = pilote;
@@ -190,11 +200,11 @@ class SimSession extends ChangeNotifier {
             train: _nomAnnonce(train),
             gare: g.nom,
             heure: p == null ? '' : ecrireHeure(p.minute),
-            attente: p == null ? '' : '${p.secondesRestantes(train).round()}')));
+            attente: p == null ? '' : '${p.secondesRestantes(train).round()}'),
+            piste: pisteGare(c.layout, g.id, depart: depart)));
       }
     }
-    if (depart ? s.klaxonDepart : s.klaxonArrivee) liste.add(_klaxonDe(train));
-    if (liste.isNotEmpty) sonneur.jouer(liste, s);
+    if (liste.isNotEmpty) jouerSons(liste);
   }
   final EditorController c;
   final Liaison liaison;
@@ -455,7 +465,6 @@ class SimSession extends ChangeNotifier {
         _majHorlogeTrains();
         c.trainsChange.value++;
         c.noter(() {});
-        if (sons.klaxonDetecteurs.contains(rail)) klaxonner(train);
         for (final g in c.layout.automatismes.gares) {
           if (g.detecteur == rail) pilote?.arriveDetecteur(train, g.id);
         }

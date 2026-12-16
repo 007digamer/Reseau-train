@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../logic/signalisation.dart';
 import '../logic/topology.dart';
 import '../model/geometry.dart';
 import '../model/layout.dart';
@@ -373,38 +374,135 @@ String? ligneSousEcran(
   return best;
 }
 
-/// Trains (maillage dynamique léger) : un bloc par train positionné.
-/// Avec [voie], le bloc est placé derrière l'aimant (avant de la loco).
+/// Trains (maillage dynamique léger). Avec [voie], chaque rame suit la voie
+/// derrière l'aimant (avant de la loco) : locomotive et wagons découpés en
+/// petits tronçons, qui épousent les courbes et les pentes.
 Maillage construireTrains(Layout l, DefResolver def, double exag,
-    {List<TrainSimple>? trains, PlanVoie? voie, EtatDe? etat, ProfilZ? profil, Set<String> fermes = const {}}) {
+    {List<TrainSimple>? trains,
+    PlanVoie? voie,
+    EtatDe? etat,
+    ProfilZ? profil,
+    Set<String> fermes = const {},
+    Map<String, CouleurFeu> couleursFeux = const {}}) {
   final m = Maillage();
   _passages3d(m, l, def, exag, profil, fermes);
+  _feux3d(m, l, def, exag, profil, couleursFeux);
+  final rails = {for (final r in l.rails) r.id: r};
   for (final tr in trains ?? l.trains) {
-    var p = tr.position;
-    if (p == null) continue;
-    if (voie != null && etat != null) {
-      final long = tr.longueurMm.clamp(40, 400).toDouble();
-      final q = voie.avancer(SuiviTrains.nez(tr)!.demiTour, long / 2, etat).demiTour;
-      p = PositionTrain(q.rail, q.chemin, q.t, sens: q.sens);
-    }
-    RailInstance? r;
-    for (final x in l.rails) {
-      if (x.id == p.rail) r = x;
-    }
-    if (r == null) continue;
-    final d = def(r.defId);
-    if (p.chemin < 0 || p.chemin >= d.chemins.length) continue;
-    final ch = d.chemins[p.chemin];
-    final len = ch.geom.length;
-    final s = p.t.clamp(0, len).toDouble();
-    final w = ch.geom.poseAt(s).toWorld(r.pose);
-    final zde = altitudeConnecteur(l, r, ch.de);
-    final zvers = ch.vers >= 0 ? altitudeConnecteur(l, r, ch.vers) : zde;
-    final z = (profil?.z(r, p.chemin, s) ?? zde + (zvers - zde) * (len <= 0 ? 0 : s / len)) * exag;
-    m.boite(w.x, w.y, z + 2, p.sens >= 0 ? w.cap : w.cap + 180, tr.longueurMm.clamp(40, 400).toDouble(),
-        tr.estHoe ? 16 : 24, tr.estHoe ? 22 : 30, tr.couleur, b0: _bTrain);
+    if (tr.position == null || voie == null || etat == null) continue;
+    final pts = pointsRame(l, rails, def, voie, etat, tr, exag, profil);
+    if (pts.length < 2) continue;
+    _rame(m, pts, tr);
   }
   return m;
+}
+
+/// Points [x, altitude, y] de la voie occupée, de l'avant vers l'arrière.
+List<List<double>> pointsRame(Layout l, Map<String, RailInstance> rails, DefResolver def, PlanVoie voie,
+    EtatDe etat, TrainSimple tr, double exag, ProfilZ? profil) {
+  final res = <List<double>>[];
+  final nez = SuiviTrains.nez(tr);
+  if (nez == null) return res;
+  var reste = tr.longueurMm.clamp(40, 2000).toDouble();
+  for (final x in voie.troncons(nez.demiTour, etat)) {
+    final r = rails[x.rail];
+    if (r == null) break;
+    final ch = def(r.defId).chemins[x.chemin];
+    final len = ch.geom.length;
+    final lg = math.min(x.longueur, reste);
+    final n = math.max(1, (lg / 10).ceil());
+    for (var i = res.isEmpty ? 0 : 1; i <= n; i++) {
+      final s = (x.de + x.sens * lg * i / n).clamp(0, len).toDouble();
+      final w = ch.geom.poseAt(s).toWorld(r.pose);
+      final zde = altitudeConnecteur(l, r, ch.de);
+      final zvers = ch.vers >= 0 ? altitudeConnecteur(l, r, ch.vers) : zde;
+      final z = (profil?.z(r, x.chemin, s) ?? zde + (zvers - zde) * (len <= 0 ? 0 : s / len)) * exag;
+      res.add([w.x, z, w.y]);
+    }
+    reste -= lg;
+    if (reste <= 0.01) break;
+  }
+  return res;
+}
+/// Découpe la rame en véhicules d'environ 110 mm, séparés par un attelage.
+void _rame(Maillage m, List<List<double>> pts, TrainSimple tr) {
+  final cumul = <double>[0];
+  for (var i = 1; i < pts.length; i++) {
+    final dx = pts[i][0] - pts[i - 1][0], dy = pts[i][2] - pts[i - 1][2];
+    cumul.add(cumul.last + math.sqrt(dx * dx + dy * dy));
+  }
+  final total = cumul.last;
+  if (total < 1) return;
+  List<double> en(double d) {
+    var i = 1;
+    while (i < cumul.length - 1 && cumul[i] < d) {
+      i++;
+    }
+    final l = cumul[i] - cumul[i - 1];
+    final k = l <= 0 ? 0.0 : ((d - cumul[i - 1]) / l).clamp(0.0, 1.0).toDouble();
+    return [for (var j = 0; j < 3; j++) pts[i - 1][j] + (pts[i][j] - pts[i - 1][j]) * k];
+  }
+
+  const jeu = 5.0;
+  final nb = math.max(1, (total / 110).round());
+  final long = (total - jeu * (nb - 1)) / nb;
+  final demi = tr.estHoe ? 8.0 : 12.0, haut = tr.estHoe ? 22.0 : 30.0;
+  for (var v = 0; v < nb; v++) {
+    final debut = v * (long + jeu);
+    final n = math.max(1, (long / 12).ceil());
+    final axe = [for (var i = 0; i <= n; i++) en(debut + long * i / n)];
+    _volume(m, axe, demi, 6, haut, v == 0 ? tr.couleur : ombrer(tr.couleur, 0.82));
+    // Phare blanc à l'avant de la locomotive.
+    if (v == 0) _volume(m, [en(0), en(math.min(6, long))], demi * 0.45, haut, haut + 3, 0xFFF5F5F5);
+  }
+}
+
+/// Prisme le long de [axe], de la hauteur [bas] à [haut] au-dessus de la voie.
+void _volume(Maillage m, List<List<double>> axe, double demi, double bas, double haut, int col) {
+  List<double> cote(int i, double signe, double h) {
+    final a = axe[math.max(0, i - 1)], b = axe[math.min(axe.length - 1, i + 1)];
+    final dx = b[0] - a[0], dy = b[2] - a[2];
+    final n = math.sqrt(dx * dx + dy * dy);
+    final k = n == 0 ? 0.0 : signe * demi / n;
+    return [axe[i][0] - dy * k, axe[i][1] + h, axe[i][2] + dx * k];
+  }
+
+  for (var i = 0; i + 1 < axe.length; i++) {
+    m.quad(cote(i, 1, haut), cote(i + 1, 1, haut), cote(i, -1, haut), cote(i + 1, -1, haut), col, b0: _bTrain);
+    for (final s in const [1.0, -1.0]) {
+      m.quad(cote(i, s, bas), cote(i + 1, s, bas), cote(i, s, haut), cote(i + 1, s, haut), ombrer(col, 0.72),
+          b0: _bTrain + kBiaisFlanc);
+    }
+  }
+  for (final i in [0, axe.length - 1]) {
+    m.quad(cote(i, 1, bas), cote(i, -1, bas), cote(i, 1, haut), cote(i, -1, haut), ombrer(col, 0.6),
+        b0: _bTrain + kBiaisFlanc);
+  }
+}
+
+/// Feux à trois lampes (rouge en haut) sur mât, à côté de la voie.
+void _feux3d(Maillage m, Layout l, DefResolver def, double exag, ProfilZ? profil, Map<String, CouleurFeu> couleurs) {
+  const teintes = [0xFFE53935, 0xFFFFA000, 0xFF43A047];
+  for (final f in l.automatismes.feux) {
+    final r = l.rails.where((r) => r.id == f.pos.rail).firstOrNull;
+    if (r == null) continue;
+    final d = def(r.defId);
+    final i = f.pos.chemin ?? 0;
+    if (i < 0 || i >= d.chemins.length) continue;
+    final ch = d.chemins[i];
+    final s = (f.pos.t ?? (f.pos.connecteur == ch.de ? 0.0 : ch.geom.length)).clamp(0, ch.geom.length).toDouble();
+    final w = ch.geom.poseAt(s).toWorld(r.pose);
+    final z = (profil?.z(r, i, s) ?? altitudeConnecteur(l, r, ch.de)) * exag;
+    final ecart = f.aGauche ? 34.0 : -34.0;
+    final x = w.x + w.normaleGauche.dx * ecart, y = w.y + w.normaleGauche.dy * ecart;
+    m.boite(x, y, z, w.cap, 3, 3, 44, 0xFF5F6368, b0: _bTrain);
+    m.boite(x, y, z + 44, w.cap, 8, 8, 30, 0xFF1F2428, b0: _bTrain);
+    final actif = couleurs[f.id]?.index;
+    for (var k = 0; k < 3; k++) {
+      final col = actif == k ? teintes[k] : ombrer(teintes[k], 0.3);
+      m.boite(x, y, z + 66 - k * 9.5, w.cap, 10, 10, 6, col, b0: _bTrain - 2);
+    }
+  }
 }
 
 /// V5.4 : barrières des passages à niveau (levées ou baissées).

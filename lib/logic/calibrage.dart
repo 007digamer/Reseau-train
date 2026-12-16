@@ -62,3 +62,18 @@ void apprendre(TrainSimple t, String troncon, double pct, double vitesse) {
   final m = t.mesures.putIfAbsent(troncon, () => {});
   m[p] = m[p] == null ? v : (m[p]! + v) / 2;
 }
+
+/// Échelle HO : mm/s du modèle -> km/h à l'échelle 1:87.
+double kmhEchelle(double mmS) => mmS * 87 * 3.6 / 1000;
+
+/// V5.5 : vitesse moyenne apprise par palier de puissance (moyenne des
+/// tronçons mesurés), triée par puissance croissante.
+List<(int, double)> vitessesMoyennes(TrainSimple t) {
+  final somme = <int, List<double>>{};
+  for (final m in t.mesures.values) {
+    for (final e in m.entries) {
+      somme.putIfAbsent(e.key, () => []).add(e.value);
+    }
+  }
+  return [for (final k in (somme.keys.toList()..sort())) (k, _moyenne(somme[k]!))];
+}

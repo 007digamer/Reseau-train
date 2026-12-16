@@ -122,13 +122,15 @@ void main() {
         StatefulBuilder(
             builder: (context, maj) => SimulationView(
                 c: c, plein: plein, onPlein: (v) => maj(() => plein = v), onQuitter: () {})));
-    const cles = ['flottant-pilotage', 'flottant-vue', 'flottant-quitter'];
-    for (final k in cles) {
-      expect(find.byKey(ValueKey(k)), findsOneWidget);
+    expect(find.byKey(const ValueKey('flottant-menu')), findsOneWidget);
+    for (final k in ['flottant-pilotage', 'flottant-vue', 'flottant-quitter', 'flottant-auto', 'flottant-debug']) {
+      expect(find.byKey(ValueKey(k)), findsNothing);
     }
     expect(find.byType(IconButton), findsNothing);
 
-    await t.tap(find.byKey(const ValueKey('flottant-vue')));
+    await t.tap(find.byKey(const ValueKey('flottant-menu')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('menu-vue')));
     await t.pumpAndSettle();
     expect(find.byType(Vue3D), findsOneWidget);
     expect(find.byTooltip('Recentrer'), findsNothing);
@@ -136,16 +138,20 @@ void main() {
     await t.dragFrom(const Offset(600, 400), const Offset(150, 0));
     await t.pumpAndSettle();
 
-    await t.tap(find.byKey(const ValueKey('flottant-pilotage')));
+    await t.tap(find.byKey(const ValueKey('flottant-menu')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('menu-pilotage')));
     await t.pumpAndSettle();
     expect(find.text('TOUT ARRÊTER'), findsOneWidget);
     await t.tap(find.byTooltip('Replier'));
     await t.pumpAndSettle();
     expect(find.text('TOUT ARRÊTER'), findsNothing);
 
-    await t.tap(find.byKey(const ValueKey('flottant-quitter')));
+    await t.tap(find.byKey(const ValueKey('flottant-menu')));
     await t.pumpAndSettle();
-    expect(find.byKey(const ValueKey('flottant-quitter')), findsNothing);
+    await t.tap(find.byKey(const ValueKey('menu-quitter')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('flottant-menu')), findsNothing);
     expect(find.byTooltip('Plein écran'), findsOneWidget);
     expect(find.byType(Vue3D), findsOneWidget);
     expect(t.takeException(), isNull);
@@ -201,15 +207,18 @@ void main() {
     expect(c.rail('R1')!.etat, 0);
 
     // Le panneau de pilotage n'a plus de sélecteur d'aiguillage.
-    await t.tap(find.byKey(const ValueKey('flottant-pilotage')));
+    await t.tap(find.byKey(const ValueKey('flottant-menu')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('menu-pilotage')));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('aide-aiguillages')), findsOneWidget);
     expect(find.byType(ChoiceChip), findsNothing);
     await t.tap(find.byTooltip('Replier'));
     await t.pumpAndSettle();
 
-    final inter = find.descendant(
-        of: find.byKey(const ValueKey('interrupteur-lumieres')), matching: find.byType(Switch));
+    await t.tap(find.byKey(const ValueKey('flottant-menu')));
+    await t.pumpAndSettle();
+    final inter = find.descendant(of: find.byKey(const ValueKey('menu-lumieres')), matching: find.byType(Switch));
     expect(tester(t, inter).value, isFalse);
     await t.tap(inter);
     await t.pumpAndSettle();

@@ -173,6 +173,15 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     utilise(e.value.led1, 'LED du passage ${e.key}');
     utilise(e.value.led2, 'LED du passage ${e.key}');
   }
+  final df = m.dfTx != null && m.dfRx != null;
+  if (df) {
+    utilise(m.dfTx, 'lecteur MP3');
+    utilise(m.dfRx, 'lecteur MP3', sortie: false);
+    if (type == 'arduino_mega' && !{10, 11, 12, 13, 14, 15, 50, 51, 52, 53, 62, 63, 64, 65, 66, 67, 68, 69}.contains(m.dfRx!.numero)) {
+      incompat.add('Lecteur MP3 : sur un Mega, la broche ${m.dfRx!.broche} ne peut pas recevoir (SoftwareSerial) : '
+          'utiliser 10 à 15, 50 à 53 ou A8 à A15.');
+    }
+  }
   if (pontSerie1) {
     for (final n in [18, 19]) {
       if (utilisees.containsKey(n)) incompat.add('Broche $n (${utilisees[n]}) prise par le pont ESP32 (Serial1 du Mega).');
@@ -230,6 +239,7 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     w('#endif');
   }
   if (esp && detecteurs.isNotEmpty) w('#include <Ticker.h>');
+  if (df && !esp) w('#include <SoftwareSerial.h>');
   if (nfc) {
     w('#include <Wire.h>');
     w('#include <Adafruit_PN532.h>');
@@ -683,6 +693,29 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     w('  }');
     w('}');
   }
+  if (df) {
+    w('');
+    w('// --- Sons : lecteur MP3 DFPlayer Mini (fichiers MP3/0001.mp3, 0002.mp3…) ---');
+    if (esp) {
+      w('#define DFP Serial2');
+    } else {
+      w('SoftwareSerial DFP(${nomBrocheArduino(m.dfRx!)}, ${nomBrocheArduino(m.dfTx!)});   // RX, TX');
+    }
+    w('void dfEnvoyer(byte cmd, int param) {');
+    w('  byte t[10] = {0x7E, 0xFF, 0x06, cmd, 0x00, (byte)(param >> 8), (byte)param, 0, 0, 0xEF};');
+    w('  int somme = 0;');
+    w('  for (int i = 1; i < 7; i++) somme += t[i];');
+    w('  somme = -somme;');
+    w('  t[7] = somme >> 8;');
+    w('  t[8] = somme;');
+    w('  for (int i = 0; i < 10; i++) DFP.write(t[i]);');
+    w('}');
+    w('void son(int piste, int volume) {');
+    w('  dfEnvoyer(0x06, constrain(volume, 0, 30));');
+    w('  delay(30);');
+    w('  dfEnvoyer(0x12, piste);   // piste du dossier MP3');
+    w('}');
+  }
   if (nfc) {
     w('');
     w('// --- Lecteur NFC PN532 (I2C) ---');
@@ -758,6 +791,10 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   if (pns.isNotEmpty) {
     w('  } else if (!strcmp(cmd, "PN") && (i = chercher(ID_PN, NB_PN, a)) >= 0) {');
     w('    passage(i, atoi(b) != 0);');
+  }
+  if (df) {
+    w('  } else if (!strcmp(cmd, "SON")) {');
+    w('    son(atoi(a), atoi(b));');
   }
   w('  } else if (!strcmp(cmd, "PLQ") && (i = chercher(ID_PLQ, NB_PLQ, a)) >= 0) {');
   w('    tournerPlaque(i, atoi(b));');
@@ -835,12 +872,19 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     sortie(reg.clk, 'LOW');
     sortie(reg.latch, 'LOW');
   }
+  if (df) sortie(m.dfTx, 'HIGH');
   for (final s in m.passages.values) {
     sortie(s.servo, 'LOW');
     sortie(s.led1, 'LOW');
     sortie(s.led2, 'LOW');
   }
   init.forEach(w);
+  if (df) {
+    w(esp
+        ? '  DFP.begin(9600, SERIAL_8N1, ${nomBrocheArduino(m.dfRx!)}, ${nomBrocheArduino(m.dfTx!)});'
+        : '  DFP.begin(9600);');
+    w('  delay(1200);   // le lecteur MP3 met environ une seconde à démarrer');
+  }
   if (pns.isNotEmpty) w('  for (int i = 0; i < NB_PN; i++) { pnUs[i] = PN_OUVERT[i]; pnRepos[i] = 50; }');
   w('  demarrerDetecteurs();');
   w('  for (int i = 0; i < NB_FEU; i++) feu(i, \'R\');');

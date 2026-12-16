@@ -134,7 +134,9 @@ void main() {
         home: Scaffold(body: SimulationView(c: c, plein: true, onPlein: (_) {}, onQuitter: () {}))));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('debug-liaison')), findsNothing);
-    await t.tap(find.byKey(const ValueKey('flottant-debug')));
+    await t.tap(find.byKey(const ValueKey('flottant-menu')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('menu-debug')));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('debug-liaison')), findsOneWidget);
     // Elle reste là quand on change d'écran, se réduit et se rouvre.

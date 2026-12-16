@@ -135,7 +135,7 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
     ]);
   }
 
-  List<Widget> _commandes(Pal p) {
+  (List<Widget>, List<Widget>) _commandes(Pal p) {
     final c = s.c;
     final m = materielDe(c);
     final reservees = brochesReservees(m);
@@ -164,7 +164,41 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
     final progs = c.layout.programmes;
     final prog = progs.any((x) => x.id == _prog) ? _prog : (progs.isEmpty ? null : progs.first.id);
 
-    return [
+    final conduire = <Widget>[
+      if (sections.isNotEmpty) _titre(p, 'Traction'),
+      for (final x in sections) _traction(p, x.id, x.nom, m.sections[x.id]),
+      if (plaques.isNotEmpty) _titre(p, 'Plaques tournantes'),
+      for (final r in plaques) ...[
+        _nom(p, r.id, m.plaques.containsKey(r.id)),
+        _choix([for (var e = 0; e < c.def(r.defId).etats.length; e++) 'Voie ${e + 1}'], s.etatRail(r.id),
+            (e) => s.commanderPlaque(r.id, e)),
+      ],
+      if (progs.isNotEmpty) ...[
+        _titre(p, 'Programmes'),
+        Row(children: [
+          Expanded(
+            child: DropdownButton<String>(
+              isExpanded: true,
+              value: prog,
+              items: [for (final x in progs) DropdownMenuItem(value: x.id, child: Text(x.nom))],
+              onChanged: s.actif ? null : (v) => setState(() => _prog = v),
+            ),
+          ),
+          const SizedBox(width: 8),
+          s.actif
+              ? FilledButton(onPressed: s.arreter, child: const Text('Arrêter'))
+              : FilledButton(
+                  onPressed: () => s.demarrer(progs.firstWhere((x) => x.id == prog)),
+                  child: const Text('Lancer')),
+        ]),
+      ],
+      if (sections.isEmpty && plaques.isEmpty && progs.isEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 14),
+          child: Text('Rien à conduire : aucune section alimentée.', style: TextStyle(color: p.texteFaible)),
+        ),
+    ];
+    final reseau = <Widget>[
       if (aigs.isNotEmpty) ...[
         _titre(p, 'Aiguillages'),
         Text(
@@ -182,14 +216,7 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
             ]),
           ),
       ],
-      if (sections.isNotEmpty) _titre(p, 'Traction'),
-      for (final x in sections) _traction(p, x.id, x.nom, m.sections[x.id]),
-      if (plaques.isNotEmpty) _titre(p, 'Plaques tournantes'),
-      for (final r in plaques) ...[
-        _nom(p, r.id, m.plaques.containsKey(r.id)),
-        _choix([for (var e = 0; e < c.def(r.defId).etats.length; e++) 'Voie ${e + 1}'], s.etatRail(r.id),
-            (e) => s.commanderPlaque(r.id, e)),
-      ],
+      ...sectionsAutomatismes(context, s),
       if (boitiers.isNotEmpty) _titre(p, 'Boîtiers Jouef'),
       for (final k in boitiers) ...[
         Text(k.nom, style: TextStyle(fontSize: 12, color: p.texteDoux)),
@@ -236,31 +263,13 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
           value: s.relais(k.id, n),
           onChanged: (v) => s.commanderRelais(k.id, n, v),
         ),
-      if (progs.isNotEmpty) ...[
-        _titre(p, 'Programmes'),
-        Row(children: [
-          Expanded(
-            child: DropdownButton<String>(
-              isExpanded: true,
-              value: prog,
-              items: [for (final x in progs) DropdownMenuItem(value: x.id, child: Text(x.nom))],
-              onChanged: s.actif ? null : (v) => setState(() => _prog = v),
-            ),
-          ),
-          const SizedBox(width: 8),
-          s.actif
-              ? FilledButton(onPressed: s.arreter, child: const Text('Arrêter'))
-              : FilledButton(
-                  onPressed: () => s.demarrer(progs.firstWhere((x) => x.id == prog)),
-                  child: const Text('Lancer')),
-        ]),
-      ],
-      if (aigs.isEmpty && sections.isEmpty && plaques.isEmpty && lampes.isEmpty && voies.isEmpty && boitiers.isEmpty)
+      if (aigs.isEmpty && lampes.isEmpty && voies.isEmpty && boitiers.isEmpty)
         Padding(
           padding: const EdgeInsets.only(top: 14),
           child: Text('Aucun appareil à commander sur ce réseau.', style: TextStyle(color: p.texteFaible)),
         ),
     ];
+    return (conduire, reseau);
   }
 
   String _nomEtat(RailInstance r) {
@@ -310,6 +319,25 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
     return Opacity(opacity: isolee == null || isolee == id ? 1 : 0.4, child: bloc);
   }
 
+  int _onglet = 0;
+
+  Widget _carte(Pal p) => ListView(padding: const EdgeInsets.fromLTRB(14, 0, 14, 24), children: [
+        _titre(p, 'Carte'),
+        _connexion(p),
+        const SizedBox(height: 14),
+        TextButton.icon(
+          key: const ValueKey('test-materiel'),
+          onPressed: () => dialogueTestMateriel(context, s),
+          icon: const IconeFine(Ic.coche),
+          label: const Text('Test du matériel…'),
+        ),
+        TextButton.icon(
+          onPressed: () => dialogueFirmware(context, s.c),
+          icon: const IconeFine(Ic.puce),
+          label: const Text('Croquis à téléverser sur la carte…'),
+        ),
+      ]);
+
   @override
   Widget build(BuildContext context) {
     final p = Pal.of(context);
@@ -320,41 +348,58 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
         width: kLargeurPanneau,
         child: ListenableBuilder(
           listenable: Listenable.merge([s, liaison, s.c]),
-          builder: (context, _) => ListView(padding: const EdgeInsets.fromLTRB(14, 10, 14, 24), children: [
-            Row(children: [
-              Expanded(
-                  child: Text('Pilotage',
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(fontFamily: kPoliceTitres))),
-              IconButton(tooltip: 'Replier', onPressed: widget.onFermer, icon: const IconeFine(Ic.chevronG)),
-            ]),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(
-                    backgroundColor: p.danger, padding: const EdgeInsets.symmetric(vertical: 14)),
-                onPressed: s.toutArreter,
-                icon: const IconeFine(Ic.arret, couleur: Colors.white),
-                label: const Text('TOUT ARRÊTER', style: TextStyle(color: Colors.white)),
+          builder: (context, _) {
+            final (conduire, reseau) = _commandes(p);
+            final pages = <Widget>[
+              ListView(padding: const EdgeInsets.fromLTRB(14, 0, 14, 24), children: conduire),
+              ListView(padding: const EdgeInsets.fromLTRB(14, 0, 14, 24), children: sectionTrains(context, s)),
+              ListView(padding: const EdgeInsets.fromLTRB(14, 0, 14, 24), children: reseau),
+              _carte(p),
+            ];
+            return Column(children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+                child: Row(children: [
+                  Expanded(
+                      child: Text('Pilotage',
+                          style: Theme.of(context).textTheme.titleMedium?.copyWith(fontFamily: kPoliceTitres))),
+                  IconButton(tooltip: 'Replier', onPressed: widget.onFermer, icon: const IconeFine(Ic.chevronG)),
+                ]),
               ),
-            ),
-            _titre(p, 'Carte'),
-            _connexion(p),
-            ...sectionTrains(context, s),
-            ..._commandes(p),
-            ...sectionsAutomatismes(context, s),
-            const SizedBox(height: 14),
-            TextButton.icon(
-              key: const ValueKey('test-materiel'),
-              onPressed: () => dialogueTestMateriel(context, s),
-              icon: const IconeFine(Ic.coche),
-              label: const Text('Test du matériel…'),
-            ),
-            TextButton.icon(
-              onPressed: () => dialogueFirmware(context, s.c),
-              icon: const IconeFine(Ic.puce),
-              label: const Text('Croquis à téléverser sur la carte…'),
-            ),
-          ]),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                        backgroundColor: p.danger, padding: const EdgeInsets.symmetric(vertical: 14)),
+                    onPressed: s.toutArreter,
+                    icon: const IconeFine(Ic.arret, couleur: Colors.white),
+                    label: const Text('TOUT ARRÊTER', style: TextStyle(color: Colors.white)),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+                child: SegmentedButton<int>(
+                  key: const ValueKey('onglets-pilotage'),
+                  showSelectedIcon: false,
+                  style: const ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                      padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 2))),
+                  segments: const [
+                    ButtonSegment(value: 0, label: Text('Conduire', style: TextStyle(fontSize: 12))),
+                    ButtonSegment(value: 1, label: Text('Trains', style: TextStyle(fontSize: 12))),
+                    ButtonSegment(value: 2, label: Text('Réseau', style: TextStyle(fontSize: 12))),
+                    ButtonSegment(value: 3, label: Text('Carte', style: TextStyle(fontSize: 12))),
+                  ],
+                  selected: {_onglet},
+                  onSelectionChanged: (v) => setState(() => _onglet = v.first),
+                ),
+              ),
+              Expanded(child: IndexedStack(index: _onglet, children: pages)),
+            ]);
+          },
         ),
       ),
     );

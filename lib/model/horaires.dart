@@ -1,5 +1,5 @@
 // V5.2 : réglages du mode automatique (arrêts en gare, horaires) et des sons
-// (klaxons, annonces). Enregistrés dans le plan.
+// (annonces). Enregistrés dans le plan.
 
 Map<String, dynamic> _m(dynamic v) => v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
 List _l(dynamic v) => v is List ? v : const [];
@@ -107,11 +107,6 @@ class RegleTrain {
   /// Nom lu dans les annonces (vide : nom du train).
   String nomAnnonce = '';
 
-  /// Klaxon : voir kKlaxons ; « fichier » utilise [fichierKlaxon].
-  String klaxon = 'diesel';
-  double hauteur = 1.0, duree = 1.0;
-  String? fichierKlaxon;
-
   RegleTrain();
   Map<String, dynamic> toJson() => {
         'auto': auto,
@@ -121,10 +116,6 @@ class RegleTrain {
         'frein': frein,
         'sauter': sauter.toList(),
         'nom_annonce': nomAnnonce,
-        'klaxon': klaxon,
-        'hauteur': hauteur,
-        'duree': duree,
-        'fichier_klaxon': fichierKlaxon,
       };
   factory RegleTrain.fromJson(Map<String, dynamic> j) => RegleTrain()
     ..auto = j['auto'] != false
@@ -133,11 +124,7 @@ class RegleTrain {
     ..accel = _dn(j['accel'])
     ..frein = _dn(j['frein'])
     ..sauter.addAll(_set(j['sauter']))
-    ..nomAnnonce = _s(j['nom_annonce'])
-    ..klaxon = _s(j['klaxon'], 'diesel')
-    ..hauteur = _d(j['hauteur'], 1)
-    ..duree = _d(j['duree'], 1)
-    ..fichierKlaxon = j['fichier_klaxon'] as String?;
+    ..nomAnnonce = _s(j['nom_annonce']);
 }
 
 class ReglagesAuto {
@@ -186,14 +173,6 @@ class ReglagesAuto {
   }
 }
 
-const Map<String, String> kKlaxons = {
-  'diesel': 'Diesel (deux tons)',
-  'electrique': 'Électrique (aigu)',
-  'vapeur': 'Sifflet à vapeur',
-  'bip': 'Deux bips',
-  'fichier': 'Mon fichier audio',
-};
-
 /// Annonce libre, lancée à la main.
 class AnnonceLibre {
   String nom, texte;
@@ -207,12 +186,15 @@ class ReglagesSons {
   double volume = 1.0, debit = 0.5, ton = 1.0;
   bool carillon = true;
   bool annonceArrivee = true, annonceDepart = true;
-  bool klaxonDepart = true, klaxonArrivee = false;
+
+  /// V5.5 : où sortent les sons : « appareil » (tablette/PC), « carte »
+  /// (lecteur MP3 DFPlayer branché sur la carte) ou « les deux ».
+  String sortie = 'appareil';
+
+  /// Volume du lecteur MP3 de la carte (0 à 30).
+  int volumeCarte = 20;
   String modeleArrivee = '{train} entre en gare de {gare}.';
   String modeleDepart = 'Attention au départ du {train}, gare de {gare}.';
-
-  /// Détecteurs au passage desquels le train klaxonne (passage à niveau).
-  final Set<String> klaxonDetecteurs = {};
   final List<AnnonceLibre> libres = [];
 
   ReglagesSons();
@@ -224,11 +206,10 @@ class ReglagesSons {
         'carillon': carillon,
         'annonce_arrivee': annonceArrivee,
         'annonce_depart': annonceDepart,
-        'klaxon_depart': klaxonDepart,
-        'klaxon_arrivee': klaxonArrivee,
+        'sortie': sortie,
+        'volume_carte': volumeCarte,
         'modele_arrivee': modeleArrivee,
         'modele_depart': modeleDepart,
-        'klaxon_detecteurs': klaxonDetecteurs.toList(),
         'libres': [for (final a in libres) a.toJson()],
       };
   factory ReglagesSons.fromJson(dynamic v) {
@@ -241,11 +222,10 @@ class ReglagesSons {
       ..carillon = j['carillon'] != false
       ..annonceArrivee = j['annonce_arrivee'] != false
       ..annonceDepart = j['annonce_depart'] != false
-      ..klaxonDepart = j['klaxon_depart'] != false
-      ..klaxonArrivee = j['klaxon_arrivee'] == true
+      ..sortie = const {'appareil', 'carte', 'les_deux'}.contains(j['sortie']) ? '${j['sortie']}' : 'appareil'
+      ..volumeCarte = _d(j['volume_carte'], 20).round().clamp(0, 30).toInt()
       ..modeleArrivee = _s(j['modele_arrivee'], r.modeleArrivee)
       ..modeleDepart = _s(j['modele_depart'], r.modeleDepart)
-      ..klaxonDetecteurs.addAll(_set(j['klaxon_detecteurs']))
       ..libres.addAll([for (final e in _l(j['libres'])) AnnonceLibre.fromJson(_m(e))]);
   }
 }

@@ -125,6 +125,8 @@ class SortiePassage {
 }
 
 class Materiel {
+  /// V5.5 : lecteur MP3 : broche de la carte vers RX du lecteur, et depuis son TX.
+  PinCarte? dfTx, dfRx;
   final Map<String, SortiePassage> passages = {};
   /// V4.6 : feu (id du plan) -> sorties rouge, orange, vert.
   final Map<String, List<SortieSignal?>> feux = {};
@@ -490,6 +492,15 @@ class _Ctx {
       if (id is! String || l.automatismes.passage(id) == null) continue;
       final s = SortiePassage(gpioDeBroche(c.id, 'S'), gpioDeBroche(c.id, 'L1'), gpioDeBroche(c.id, 'L2'));
       if (s.servo != null || s.led1 != null || s.led2 != null) m.passages[id] = s;
+    }
+    // Lecteur MP3.
+    for (final c in l.cablage.composants) {
+      if (c.type != 'dfplayer') continue;
+      final tx = gpioDeBroche(c.id, 'TX'), rx = gpioDeBroche(c.id, 'RX');
+      if (tx != null && rx != null) {
+        m.dfTx = tx;
+        m.dfRx = rx;
+      }
     }
     // Relais et lumières.
     for (final c in l.cablage.composants) {

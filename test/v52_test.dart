@@ -109,8 +109,8 @@ void main() {
     expect(remplirAnnonce('{train} à {gare}', train: 'A', gare: 'B'), 'A à B');
   });
 
-  test('klaxons synthétisés : fichiers WAV', () {
-    for (final k in ['diesel', 'electrique', 'vapeur', 'bip', 'carillon']) {
+  test('carillon synthétisé : fichier WAV', () {
+    for (final k in ['carillon']) {
       final w = synthetiser(k);
       expect(String.fromCharCodes(w.sublist(0, 4)), 'RIFF');
       expect(w.length, greaterThan(4000));
@@ -164,14 +164,14 @@ void main() {
     expect(p.z(r3, 0, 111), closeTo(10, 0.001));
   });
 
-  testWidgets('écran Mode auto et sons : les quatre onglets', (t) async {
+  testWidgets('écran Mode auto : les trois onglets', (t) async {
     t.view.physicalSize = const Size(1600, 1000);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
     final c = ligne();
     final s = SimSession(c, liaison: Liaison(periode: const Duration(hours: 1)), sonneur: FauxSonneur());
     await t.pumpWidget(MaterialApp(theme: construireTheme(Brightness.light), home: EcranAuto(session: s)));
-    for (final onglet in ['Gares', 'Trains', 'Sons']) {
+    for (final onglet in ['Gares', 'Trains']) {
       await t.tap(find.text(onglet));
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
