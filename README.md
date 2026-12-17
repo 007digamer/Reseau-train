@@ -71,7 +71,7 @@ Repère local : x vers la droite, y vers le bas, cap en degrés (horaire). Les e
 - **Programmes** : liste continue de blocs, une couleur par catégorie ; « Code Arduino » exporte un `.ino` non bloquant (boutons physiques compris).
 
 ## Nouveautés V5.7
-- **Tutoriels** (écran d'accueil, ou menu ⋮ d'un réseau) : **Prise en main** (pas à pas pour conduire le circuit) et **Guide complet** (fenêtre flottante à arborescence : démarrer, conception, simulation, câblage, blocs, trains / NFC, matériel, gestes).
+- **Tutoriels interactifs** (écran d'accueil) : **Prise en main** = visite guidée *sur l'écran réel* (cadre lumineux sur le bouton à toucher, la visite avance quand tu fais le geste, et te montre le chemin si tu es au mauvais endroit) ; **Guide complet** = fenêtre flottante à arborescence (démarrer, conception, simulation, câblage, blocs, trains / NFC, matériel, gestes), avec un bouton « Me montrer à l'écran » par chapitre.
 
 ## Nouveautés V4.6
 - **Montage** (Câblage → icône livre) : fils à cocher un à un ; **liste de matériel** avec alimentations et longueurs de fil estimées.

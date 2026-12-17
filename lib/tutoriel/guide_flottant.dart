@@ -9,6 +9,8 @@ import '../theme/icones.dart';
 import '../theme/theme.dart';
 import 'contenu_tutoriel.dart';
 import 'tutoriel_widgets.dart';
+import 'visite.dart';
+import 'visites_contenu.dart';
 
 /// Fenêtre du guide affichée.
 final ValueNotifier<bool> guideVisible = ValueNotifier(false);
@@ -27,7 +29,14 @@ void ouvrirGuide([String? chapitre]) {
 /// Couche à ajouter dans `MaterialApp.builder` (voir `coucheDebug`).
 Widget coucheGuide() => ValueListenableBuilder<bool>(
       valueListenable: guideVisible,
-      builder: (context, visible, _) => visible ? const GuideFlottant() : const SizedBox.shrink(),
+      // Pendant une visite guidée, la fenêtre est masquée (état conservé) : elle
+      // ne doit pas cacher l'élément éclairé ; elle revient à la fin.
+      builder: (context, visible, _) => !visible
+          ? const SizedBox.shrink()
+          : ValueListenableBuilder<Visite?>(
+              valueListenable: visiteActive,
+              builder: (context, v, _) => Offstage(offstage: v != null, child: const GuideFlottant()),
+            ),
     );
 
 class GuideFlottant extends StatefulWidget {
@@ -357,6 +366,19 @@ class _GuideCorpsState extends State<GuideCorps> {
                       key: const ValueKey('guide-titre'),
                       style: TextStyle(fontFamily: kPoliceTitres, fontSize: 21, height: 1.2, color: p.texte)),
                   const SizedBox(height: 12),
+                  if (kVisitesChapitre.containsKey(c.id))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: FilledButton.tonalIcon(
+                          key: const ValueKey('guide-montrer'),
+                          onPressed: () => lancerVisite(kVisitesChapitre[c.id]!()),
+                          icon: const Icon(Icons.ads_click, size: 18),
+                          label: const Text('Me montrer à l\'écran'),
+                        ),
+                      ),
+                    ),
                   for (final b in c.blocs) construireBloc(context, b),
                   if (!c.estFeuille) ...[
                     Text('DANS CE CHAPITRE',

@@ -9,8 +9,10 @@ import '../model/layout.dart';
 import '../services/storage.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
+import '../tutoriel/ancres.dart';
 import '../tutoriel/guide_flottant.dart';
-import '../tutoriel/tutoriel_base.dart';
+import '../tutoriel/visite.dart';
+import '../tutoriel/visites_contenu.dart';
 import '../version.dart';
 import 'catalogue_editor_screen.dart';
 import 'projet_screen.dart';
@@ -147,12 +149,15 @@ class _ProjetsScreenState extends State<ProjetsScreen> {
                     child: Text(kVersionApp, style: TextStyle(fontSize: 12, color: p.texteFaible)),
                   ),
                   const Spacer(),
-                  ValueListenableBuilder<ThemeMode>(
-                    valueListenable: modeTheme,
-                    builder: (context, m, _) => IconButton(
-                      tooltip: libelleModeTheme(m),
-                      onPressed: basculerModeTheme,
-                      icon: const IconeFine(Ic.contraste),
+                  AncreTuto(
+                    'accueil-theme',
+                    child: ValueListenableBuilder<ThemeMode>(
+                      valueListenable: modeTheme,
+                      builder: (context, m, _) => IconButton(
+                        tooltip: libelleModeTheme(m),
+                        onPressed: basculerModeTheme,
+                        icon: const IconeFine(Ic.contraste),
+                      ),
                     ),
                   ),
                 ]),
@@ -160,32 +165,47 @@ class _ProjetsScreenState extends State<ProjetsScreen> {
                 Text('Plans de réseaux Jouef HO', style: TextStyle(color: p.texteDoux)),
                 const SizedBox(height: 24),
                 Wrap(spacing: 4, runSpacing: 4, children: [
-                  FilledButton.icon(
-                      onPressed: pret ? _nouveau : null,
-                      icon: const IconeFine(Ic.plus, taille: 16),
-                      label: const Text('Nouveau réseau')),
-                  TextButton.icon(
-                      onPressed: pret ? _importer : null,
-                      icon: const IconeFine(Ic.importer, taille: 16),
-                      label: const Text('Importer')),
-                  TextButton.icon(
-                      onPressed: pret ? _editeurCatalogue : null,
-                      icon: const IconeFine(Ic.livre, taille: 16),
-                      label: const Text('Catalogue')),
+                  AncreTuto(
+                    'accueil-nouveau',
+                    child: FilledButton.icon(
+                        onPressed: pret ? _nouveau : null,
+                        icon: const IconeFine(Ic.plus, taille: 16),
+                        label: const Text('Nouveau réseau')),
+                  ),
+                  AncreTuto(
+                    'accueil-importer',
+                    child: TextButton.icon(
+                        onPressed: pret ? _importer : null,
+                        icon: const IconeFine(Ic.importer, taille: 16),
+                        label: const Text('Importer')),
+                  ),
+                  AncreTuto(
+                    'accueil-catalogue',
+                    child: TextButton.icon(
+                        onPressed: pret ? _editeurCatalogue : null,
+                        icon: const IconeFine(Ic.livre, taille: 16),
+                        label: const Text('Catalogue')),
+                  ),
                 ]),
                 const SizedBox(height: 10),
                 // V5.7 : tutoriels.
                 Wrap(spacing: 8, runSpacing: 8, children: [
-                  OutlinedButton.icon(
-                      key: const ValueKey('btn-tuto-base'),
-                      onPressed: () => ouvrirTutorielBase(context),
-                      icon: const IconeFine(Ic.lecture, taille: 16),
-                      label: const Text('Tutoriel : prise en main')),
-                  OutlinedButton.icon(
-                      key: const ValueKey('btn-tuto-guide'),
-                      onPressed: ouvrirGuide,
-                      icon: const IconeFine(Ic.info, taille: 16),
-                      label: const Text('Tutoriel : guide complet')),
+                  AncreTuto(
+                    'accueil-tuto-base',
+                    child: OutlinedButton.icon(
+                        key: const ValueKey('btn-tuto-base'),
+                        onPressed: () => lancerVisite(visiteBase()),
+                        icon: const IconeFine(Ic.lecture, taille: 16),
+                        label: const Text('Tutoriel : prise en main')),
+                  ),
+                  AncreTuto(
+                    'accueil-tuto-guide',
+                    child: OutlinedButton.icon(
+                        key: const ValueKey('btn-tuto-guide'),
+                        onPressed: ouvrirGuide,
+                        icon: const IconeFine(Ic.info, taille: 16),
+                        label: const Text('Tutoriel : guide complet')),
+                  ),
                 ]),
                 const SizedBox(height: 20),
                 Divider(height: 1, color: p.bordure),
@@ -222,7 +242,7 @@ class _ProjetsScreenState extends State<ProjetsScreen> {
       itemBuilder: (context, i) {
         final pr = _projets[i];
         final ancien = comparerVersions(pr.versionFormat, kVersionFormat) < 0;
-        return InkWell(
+        final ligne = InkWell(
           onTap: () => _ouvrirId(pr.id),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
@@ -268,6 +288,7 @@ class _ProjetsScreenState extends State<ProjetsScreen> {
             ]),
           ),
         );
+        return i == 0 ? AncreTuto('accueil-reseau-0', child: ligne) : ligne;
       },
     );
   }

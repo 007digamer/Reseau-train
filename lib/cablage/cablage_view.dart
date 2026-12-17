@@ -33,6 +33,7 @@ import '../model/geometry.dart';
 import '../model/layout.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
+import '../tutoriel/ancres.dart';
 import '../widgets/num_field.dart';
 import 'assistant_perso.dart';
 import 'autocablage_ui.dart';
@@ -925,25 +926,31 @@ class _CablageViewState extends State<CablageView> {
               ),
               padding: const EdgeInsets.all(4),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                _outil(p, Ic.plus, 'Ajouter un composant', _paletteComposants),
-                Tooltip(
-                  message: 'Câblage automatique',
-                  child: TextButton.icon(
-                    key: const ValueKey('cablage-auto'),
-                    onPressed: _cablageAuto,
-                    icon: IconeFine(Ic.baguette, taille: 20, couleur: p.accent),
-                    label: const Text('Auto'),
+                AncreTuto('cablage-ajouter', child: _outil(p, Ic.plus, 'Ajouter un composant', _paletteComposants)),
+                AncreTuto(
+                  'cablage-auto',
+                  child: Tooltip(
+                    message: 'Câblage automatique',
+                    child: TextButton.icon(
+                      key: const ValueKey('cablage-auto'),
+                      onPressed: _cablageAuto,
+                      icon: IconeFine(Ic.baguette, taille: 20, couleur: p.accent),
+                      label: const Text('Auto'),
+                    ),
                   ),
                 ),
-                PopupMenuButton<int>(
-                  key: const ValueKey('cablage-montage'),
-                  tooltip: 'Montage et matériel',
-                  icon: const IconeFine(Ic.livre, taille: 20),
-                  onSelected: (v) => v == 0 ? dialogueMontage(context, c) : dialogueListeMateriel(context, c),
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 0, child: Text('Assistant de montage')),
-                    PopupMenuItem(value: 1, child: Text('Liste de matériel')),
-                  ],
+                AncreTuto(
+                  'cablage-montage',
+                  child: PopupMenuButton<int>(
+                    key: const ValueKey('cablage-montage'),
+                    tooltip: 'Montage et matériel',
+                    icon: const IconeFine(Ic.livre, taille: 20),
+                    onSelected: (v) => v == 0 ? dialogueMontage(context, c) : dialogueListeMateriel(context, c),
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 0, child: Text('Assistant de montage')),
+                      PopupMenuItem(value: 1, child: Text('Liste de matériel')),
+                    ],
+                  ),
                 ),
                 _outil(p, Ic.annuler, 'Annuler', c.peutAnnuler ? c.annuler : () {},
                     couleur: c.peutAnnuler ? null : p.texteFaible),

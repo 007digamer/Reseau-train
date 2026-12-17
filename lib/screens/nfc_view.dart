@@ -14,6 +14,7 @@ import '../services/fiches.dart';
 import '../services/liaison.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
+import '../tutoriel/ancres.dart';
 import 'carnet_ui.dart';
 import 'fiche_page.dart';
 import 'nfc_avance.dart';
@@ -321,9 +322,9 @@ class _NfcViewState extends State<NfcView> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 860),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            _reglages(p),
+            AncreTuto('trains-reglages', child: _reglages(p)),
             const SizedBox(height: 16),
-            _lecteur(p),
+            AncreTuto('trains-lecteur', child: _lecteur(p)),
             const SizedBox(height: 20),
             if (widget.c.layout.trains.isNotEmpty) ...[
               Text('Carnet d\'entretien', style: Theme.of(context).textTheme.titleMedium),

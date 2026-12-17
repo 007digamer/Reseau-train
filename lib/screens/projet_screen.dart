@@ -13,8 +13,10 @@ import '../services/reglages.dart';
 import '../services/storage.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
+import '../tutoriel/ancres.dart';
 import '../tutoriel/guide_flottant.dart';
-import '../tutoriel/tutoriel_base.dart';
+import '../tutoriel/visite.dart';
+import '../tutoriel/visites_contenu.dart';
 import 'catalogue_editor_screen.dart';
 import 'conception_view.dart';
 import 'nfc_view.dart';
@@ -53,6 +55,7 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
     super.initState();
     c = EditorController(catalogue: widget.catalogue, layout: widget.layout);
     _onglet = widget.ongletInitial.clamp(0, 2);
+    _publierContexte();
     if (_immersif) WidgetsBinding.instance.addPostFrameCallback((_) => reglerPleinEcran(true));
     c.onModifie = () {
       _minuterie?.cancel();
@@ -87,6 +90,7 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
   @override
   void dispose() {
     c.placement.removeListener(_allerPlacer);
+    tutoOnglet.value = null;
     if (_minuterie != null) _sauver();
     WidgetsBinding.instance.removeObserver(this);
     SystemChrome.setSystemUIChangeCallback(null);
@@ -105,12 +109,19 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
   }
 
+  /// Position de l'utilisateur, lue par les visites guidées.
+  void _publierContexte() {
+    tutoOnglet.value = _onglet;
+    tutoPlein.value = _plein;
+  }
+
   void _changerOnglet(int i) {
     if (i == _onglet) return;
     setState(() {
       _onglet = i;
       if (i == 1) _plein = true;
     });
+    _publierContexte();
     reglerPleinEcran(_immersif);
   }
 
@@ -120,11 +131,13 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
       _onglet = a.surCablage ? 1 : 0;
       if (a.surCablage) _plein = false;
     });
+    _publierContexte();
     reglerPleinEcran(_immersif);
   }
 
   void _changerPlein(bool plein) {
     setState(() => _plein = plein);
+    _publierContexte();
     reglerPleinEcran(_immersif);
   }
 
@@ -205,7 +218,7 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
           ouvrirGuide();
         }
       case 'prise_en_main':
-        await ouvrirTutorielBase(context);
+        lancerVisite(visiteBase());
     }
   }
 
@@ -287,7 +300,7 @@ class _BarreHaut extends StatelessWidget {
     final p = Pal.of(context);
     Widget ongletBouton(int i, String t) {
       final actif = i == onglet;
-      return InkWell(
+      return AncreTuto('onglet-$i', child: InkWell(
         onTap: () => onOnglet(i),
         child: Container(
           height: 44,
@@ -303,16 +316,19 @@ class _BarreHaut extends StatelessWidget {
                   color: actif ? p.texte : p.texteDoux,
                   fontWeight: actif ? FontWeight.w600 : FontWeight.w400)),
         ),
-      );
+      ));
     }
 
     return SizedBox(
       height: 44,
       child: Row(children: [
-        IconButton(
-            tooltip: 'Retour aux réseaux',
-            onPressed: onRetour,
-            icon: const IconeFine(Ic.retour)),
+        AncreTuto(
+          'barre-retour',
+          child: IconButton(
+              tooltip: 'Retour aux réseaux',
+              onPressed: onRetour,
+              icon: const IconeFine(Ic.retour)),
+        ),
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 260),
           child: ListenableBuilder(
@@ -331,7 +347,7 @@ class _BarreHaut extends StatelessWidget {
         ongletBouton(2, 'Trains'),
         const Spacer(),
         if (onglet == 0)
-          ListenableBuilder(
+          AncreTuto('barre-annuler', child: ListenableBuilder(
             listenable: c,
             builder: (context, _) => Row(children: [
               IconButton(
@@ -345,10 +361,10 @@ class _BarreHaut extends StatelessWidget {
                   icon: IconeFine(Ic.retablir,
                       couleur: c.peutRetablir ? p.texteDoux : p.texteFaible.withAlpha(0x70))),
             ]),
-          ),
+          )),
         ValueListenableBuilder<ThemeMode>(
           valueListenable: modeTheme,
-          builder: (context, mode, _) => PopupMenuButton<String>(
+          builder: (context, mode, _) => AncreTuto('barre-menu', child: PopupMenuButton<String>(
             tooltip: 'Menu',
             icon: const IconeFine(Ic.options),
             onSelected: onMenu,
@@ -368,7 +384,7 @@ class _BarreHaut extends StatelessWidget {
               const PopupMenuItem(value: 'prise_en_main', child: Text('Prise en main')),
               PopupMenuItem(value: 'theme', child: Text(libelleModeTheme(mode))),
             ],
-          ),
+          )),
         ),
         const SizedBox(width: 4),
       ]),

@@ -10,6 +10,7 @@ import '../logic/sim_session.dart';
 import '../services/liaison.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
+import '../tutoriel/ancres.dart';
 import 'automatismes_ui.dart';
 import 'dialogue_firmware.dart';
 import 'test_materiel.dart';
@@ -38,6 +39,7 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
     if (liaison.etat == EtatLiaison.coupee && liaison.mode == ModeLiaison.usb) {
       liaison.actualiserPorts();
     }
+    tutoPilotage.value = 0;
   }
 
   @override
@@ -166,7 +168,11 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
 
     final conduire = <Widget>[
       if (sections.isNotEmpty) _titre(p, 'Traction'),
-      for (final x in sections) _traction(p, x.id, x.nom, m.sections[x.id]),
+      for (var k = 0; k < sections.length; k++)
+        k == 0
+            ? AncreTuto('pilotage-premiere-section',
+                child: _traction(p, sections[k].id, sections[k].nom, m.sections[sections[k].id]))
+            : _traction(p, sections[k].id, sections[k].nom, m.sections[sections[k].id]),
       if (plaques.isNotEmpty) _titre(p, 'Plaques tournantes'),
       for (final r in plaques) ...[
         _nom(p, r.id, m.plaques.containsKey(r.id)),
@@ -323,18 +329,24 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
 
   Widget _carte(Pal p) => ListView(padding: const EdgeInsets.fromLTRB(14, 0, 14, 24), children: [
         _titre(p, 'Carte'),
-        _connexion(p),
+        AncreTuto('pilotage-connexion', child: _connexion(p)),
         const SizedBox(height: 14),
-        TextButton.icon(
-          key: const ValueKey('test-materiel'),
-          onPressed: () => dialogueTestMateriel(context, s),
-          icon: const IconeFine(Ic.coche),
-          label: const Text('Test du matériel…'),
+        AncreTuto(
+          'pilotage-test',
+          child: TextButton.icon(
+            key: const ValueKey('test-materiel'),
+            onPressed: () => dialogueTestMateriel(context, s),
+            icon: const IconeFine(Ic.coche),
+            label: const Text('Test du matériel…'),
+          ),
         ),
-        TextButton.icon(
-          onPressed: () => dialogueFirmware(context, s.c),
-          icon: const IconeFine(Ic.puce),
-          label: const Text('Croquis à téléverser sur la carte…'),
+        AncreTuto(
+          'pilotage-croquis',
+          child: TextButton.icon(
+            onPressed: () => dialogueFirmware(context, s.c),
+            icon: const IconeFine(Ic.puce),
+            label: const Text('Croquis à téléverser sur la carte…'),
+          ),
         ),
       ]);
 
@@ -363,25 +375,31 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
                   Expanded(
                       child: Text('Pilotage',
                           style: Theme.of(context).textTheme.titleMedium?.copyWith(fontFamily: kPoliceTitres))),
-                  IconButton(tooltip: 'Replier', onPressed: widget.onFermer, icon: const IconeFine(Ic.chevronG)),
+                  AncreTuto(
+                    'pilotage-fermer',
+                    child: IconButton(tooltip: 'Replier', onPressed: widget.onFermer, icon: const IconeFine(Ic.chevronG)),
+                  ),
                 ]),
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                        backgroundColor: p.danger, padding: const EdgeInsets.symmetric(vertical: 14)),
-                    onPressed: s.toutArreter,
-                    icon: const IconeFine(Ic.arret, couleur: Colors.white),
-                    label: const Text('TOUT ARRÊTER', style: TextStyle(color: Colors.white)),
+                child: AncreTuto(
+                  'pilotage-tout-arreter',
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                          backgroundColor: p.danger, padding: const EdgeInsets.symmetric(vertical: 14)),
+                      onPressed: s.toutArreter,
+                      icon: const IconeFine(Ic.arret, couleur: Colors.white),
+                      label: const Text('TOUT ARRÊTER', style: TextStyle(color: Colors.white)),
+                    ),
                   ),
                 ),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
-                child: SegmentedButton<int>(
+                child: AncreTuto('onglets-pilotage', child: SegmentedButton<int>(
                   key: const ValueKey('onglets-pilotage'),
                   showSelectedIcon: false,
                   style: const ButtonStyle(
@@ -394,8 +412,11 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
                     ButtonSegment(value: 3, label: Text('Carte', style: TextStyle(fontSize: 12))),
                   ],
                   selected: {_onglet},
-                  onSelectionChanged: (v) => setState(() => _onglet = v.first),
-                ),
+                  onSelectionChanged: (v) => setState(() {
+                    _onglet = v.first;
+                    tutoPilotage.value = _onglet;
+                  }),
+                )),
               ),
               Expanded(child: IndexedStack(index: _onglet, children: pages)),
             ]);

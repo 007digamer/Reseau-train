@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -14,6 +16,7 @@ import '../view3d/vue3d.dart';
 import 'auto_ui.dart';
 import 'automatismes_ui.dart';
 import 'barre_lignes.dart';
+import '../tutoriel/ancres.dart';
 import 'panneau_pilotage.dart';
 import 'trains_ui.dart';
 
@@ -40,6 +43,29 @@ class _SimulationViewState extends State<SimulationView> {
   late final SimSession _session = SimSession(widget.c);
   ModeSimulation _mode = ModeSimulation.plan;
   bool _panneau = false;
+  final GlobalKey _cleZone = GlobalKey(debugLabel: 'zone-simulation');
+
+  /// V5.7 : rectangle écran du premier aiguillage (visites guidées).
+  Rect? _rectAiguillage() {
+    if (_mode != ModeSimulation.plan) return null;
+    final c = widget.c;
+    RailInstance? r;
+    for (final x in c.layout.rails) {
+      if (c.estActif(x) && c.def(x.defId).estAiguillage) {
+        r = x;
+        break;
+      }
+    }
+    if (r == null) return null;
+    final b = c.bornesRails([r.id]);
+    final zone = _cleZone.currentContext?.findRenderObject();
+    if (b == null || zone is! RenderBox || !zone.attached || !zone.hasSize) return null;
+    final o = zone.localToGlobal(Offset.zero);
+    final res = Rect.fromPoints(o + c.versEcran(b.topLeft), o + c.versEcran(b.bottomRight));
+    // Un petit aiguillage reste visible et touchable.
+    final centre = res.center;
+    return Rect.fromCenter(centre: centre, width: math.max(res.width, 56), height: math.max(res.height, 56));
+  }
 
   @override
   void initState() {
@@ -53,6 +79,7 @@ class _SimulationViewState extends State<SimulationView> {
     });
     widget.c.placement.addListener(_surPlacement);
     if (widget.c.placement.value != null) _mode = ModeSimulation.plan;
+    enregistrerAncreDyn('plan-aiguillage', _rectAiguillage);
     _cadrerPlan();
   }
 
@@ -125,14 +152,15 @@ class _SimulationViewState extends State<SimulationView> {
 
   @override
   void dispose() {
+    retirerAncreDyn('plan-aiguillage');
     widget.c.placement.removeListener(_surPlacement);
     _session.dispose();
     _focus.dispose();
     super.dispose();
   }
 
-  Widget _bouton(Pal p, Ic i, String aide, VoidCallback onTap, {bool actif = false, Color? couleur}) {
-    return Tooltip(
+  Widget _bouton(Pal p, Ic i, String aide, VoidCallback onTap, {bool actif = false, Color? couleur, String? ancre}) {
+    final bouton = Tooltip(
       message: aide,
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
@@ -151,6 +179,7 @@ class _SimulationViewState extends State<SimulationView> {
         ),
       ),
     );
+    return ancre == null ? bouton : AncreTuto(ancre, child: bouton);
   }
 
   Widget _flottant(Pal p, Key cle, Ic i, String aide, VoidCallback onTap, {bool actif = false}) => Tooltip(
@@ -320,7 +349,7 @@ class _SimulationViewState extends State<SimulationView> {
       );
 
   Widget _zone() => Stack(children: [
-        Positioned.fill(child: ClipRect(child: _contenu())),
+        Positioned.fill(key: _cleZone, child: AncreTuto('sim-plan', child: ClipRect(child: _contenu()))),
         if (_mode == ModeSimulation.plan || _mode == ModeSimulation.vue3d)
           Positioned(top: 12, left: 70, right: 70, child: Center(child: _bandeau(Pal.of(context)))),
         if (_panneau)
@@ -328,9 +357,12 @@ class _SimulationViewState extends State<SimulationView> {
             left: 0,
             top: 0,
             bottom: 0,
-            child: PanneauPilotage(
-                session: _session,
-                onFermer: () => setState(() => _panneau = false)),
+            child: AncreTuto(
+              'pilotage-panneau',
+              child: PanneauPilotage(
+                  session: _session,
+                  onFermer: () => setState(() => _panneau = false)),
+            ),
           ),
         if (_mode == ModeSimulation.plan || _mode == ModeSimulation.vue3d) ...[
           Positioned(
@@ -338,7 +370,7 @@ class _SimulationViewState extends State<SimulationView> {
             right: 170, // place de l'interrupteur des lumières
             // Hors plein écran, la 3D affiche son aide tout en bas.
             bottom: _mode == ModeSimulation.vue3d && !widget.plein ? 32 : 12,
-            child: Align(alignment: Alignment.bottomLeft, child: BarreLignes(c: widget.c)),
+            child: Align(alignment: Alignment.bottomLeft, child: AncreTuto('sim-lignes', child: BarreLignes(c: widget.c))),
           ),
           if (!widget.plein) Positioned(right: 12, bottom: 12, child: _interrupteurLumieres(Pal.of(context))),
         ],
@@ -354,14 +386,17 @@ class _SimulationViewState extends State<SimulationView> {
       f();
     }
 
-    Widget ligne(Key cle, Ic i, String texte, VoidCallback onTap, {bool actif = false, Widget? fin}) => ListTile(
-          key: cle,
-          dense: true,
-          visualDensity: VisualDensity.compact,
-          leading: IconeFine(i, taille: 20, couleur: actif ? p.accent : p.texte),
-          title: Text(texte, style: TextStyle(fontSize: 14, color: actif ? p.accent : p.texte)),
-          trailing: fin,
-          onTap: onTap,
+    Widget ligne(Key cle, Ic i, String texte, VoidCallback onTap, {bool actif = false, Widget? fin}) => AncreTuto(
+          cle is ValueKey<String> ? cle.value : texte,
+          child: ListTile(
+            key: cle,
+            dense: true,
+            visualDensity: VisualDensity.compact,
+            leading: IconeFine(i, taille: 20, couleur: actif ? p.accent : p.texte),
+            title: Text(texte, style: TextStyle(fontSize: 14, color: actif ? p.accent : p.texte)),
+            trailing: fin,
+            onTap: onTap,
+          ),
         );
 
     return Stack(children: [
@@ -371,12 +406,16 @@ class _SimulationViewState extends State<SimulationView> {
         right: 12,
         top: 12,
         child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          _flottant(p, const ValueKey('flottant-menu'), _menu ? Ic.fermer : Ic.menu, 'Menu', () => setState(() => _menu = !_menu),
-              actif: _menu),
+          AncreTuto(
+            'flottant-menu',
+            child: _flottant(p, const ValueKey('flottant-menu'), _menu ? Ic.fermer : Ic.menu, 'Menu',
+                () => setState(() => _menu = !_menu),
+                actif: _menu),
+          ),
           if (_menu)
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Material(
+              child: AncreTuto('menu-simulation', child: Material(
                 key: const ValueKey('menu-simulation'),
                 color: p.surface,
                 elevation: 6,
@@ -416,7 +455,7 @@ class _SimulationViewState extends State<SimulationView> {
                     },
                   ),
                 ),
-              ),
+              )),
             ),
         ]),
       ),
@@ -430,29 +469,30 @@ class _SimulationViewState extends State<SimulationView> {
           padding: const EdgeInsets.only(top: 10),
           child: SingleChildScrollView(
             child: Column(children: [
-              _bouton(p, Ic.ajuster, 'Plein écran', () => widget.onPlein(true)),
+              _bouton(p, Ic.ajuster, 'Plein écran', () => widget.onPlein(true), ancre: 'sim-col-plein'),
               const SizedBox(height: 8),
               _bouton(p, Ic.plan2d, 'Plan (vue de dessus)', () => _choisir(ModeSimulation.plan),
-                  actif: _mode == ModeSimulation.plan),
+                  actif: _mode == ModeSimulation.plan, ancre: 'sim-col-plan'),
               _bouton(p, Ic.cube, 'Vue 3D (altitudes, ponts, tunnels)', () => _choisir(ModeSimulation.vue3d),
-                  actif: _mode == ModeSimulation.vue3d),
+                  actif: _mode == ModeSimulation.vue3d, ancre: 'sim-col-3d'),
               _bouton(p, Ic.fil, 'Câblage (vue de dessus)', () => _choisir(ModeSimulation.cablage),
-                  actif: _mode == ModeSimulation.cablage),
+                  actif: _mode == ModeSimulation.cablage, ancre: 'sim-col-cablage'),
               _bouton(p, Ic.blocs, 'Programmes par blocs', () => _choisir(ModeSimulation.blocs),
-                  actif: _mode == ModeSimulation.blocs),
+                  actif: _mode == ModeSimulation.blocs, ancre: 'sim-col-blocs'),
               const SizedBox(height: 8),
               _bouton(p, Ic.options, 'Pilotage des appareils', () => setState(() => _panneau = !_panneau),
-                  actif: _panneau),
+                  actif: _panneau, ancre: 'sim-col-pilotage'),
               ListenableBuilder(
                 listenable: _session,
                 builder: (context, _) => _bouton(
                     p, Ic.lecture, 'Mode auto', () => ouvrirAuto(context, _session),
-                    actif: _session.modeAuto),
+                    actif: _session.modeAuto, ancre: 'sim-col-auto'),
               ),
               ValueListenableBuilder<bool>(
                 valueListenable: debugVisible,
                 builder: (context, v, _) =>
-                    _bouton(p, Ic.debug, 'Débogage : échanges avec la carte', _basculerDebug, actif: v),
+                    _bouton(p, Ic.debug, 'Débogage : échanges avec la carte', _basculerDebug,
+                        actif: v, ancre: 'sim-col-debug'),
               ),
               ListenableBuilder(
                 listenable: _session,

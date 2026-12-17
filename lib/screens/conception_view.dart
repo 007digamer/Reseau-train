@@ -10,6 +10,7 @@ import '../editor/properties_panel.dart';
 import '../logic/alertes_collecte.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
+import '../tutoriel/ancres.dart';
 import 'alertes_ui.dart';
 
 class ConceptionView extends StatefulWidget {
@@ -38,7 +39,7 @@ class _ConceptionViewState extends State<ConceptionView> {
       VerticalDivider(width: 1, color: p.bordure),
       Expanded(
         child: Stack(children: [
-          Positioned.fill(child: EditorCanvas(c: c)),
+          Positioned.fill(child: AncreTuto('conception-plan', child: EditorCanvas(c: c))),
           Positioned.fill(
               child: SurbrillanceAlerte(
                   c: c,
@@ -49,14 +50,14 @@ class _ConceptionViewState extends State<ConceptionView> {
                     c.cadrerZone(z);
                   },
                   versEcran: c.versEcran)),
-          Positioned(left: 12, top: 12, child: PanneauProprietes(c: c)),
+          Positioned(left: 12, top: 12, child: AncreTuto('conception-proprietes', child: PanneauProprietes(c: c))),
           AnimatedPositioned(
             duration: const Duration(milliseconds: 180),
             curve: Curves.easeOut,
             left: 0,
             right: _catalogueOuvert ? _largeurPanneau : 0,
             bottom: 0,
-            child: _BarreEtat(c: c),
+            child: AncreTuto('conception-etat', child: _BarreEtat(c: c)),
           ),
           AnimatedPositioned(
             duration: const Duration(milliseconds: 180),
@@ -65,11 +66,14 @@ class _ConceptionViewState extends State<ConceptionView> {
             bottom: 0,
             width: _largeurPanneau,
             right: _catalogueOuvert ? 0 : -_largeurPanneau - 1,
-            child: CataloguePanel(
-              key: ValueKey(c.versionCatalogue),
-              c: c,
-              onEditeur: widget.onEditeurCatalogue,
-              onFermer: () => setState(() => _catalogueOuvert = false),
+            child: AncreTuto(
+              'conception-catalogue',
+              child: CataloguePanel(
+                key: ValueKey(c.versionCatalogue),
+                c: c,
+                onEditeur: widget.onEditeurCatalogue,
+                onFermer: () => setState(() => _catalogueOuvert = false),
+              ),
             ),
           ),
         ]),
@@ -92,7 +96,7 @@ class _BarreOutils extends StatelessWidget {
       listenable: c,
       builder: (context, _) {
         Widget outil(Ic i, String aide, VoidCallback? f, {bool actif = false, Widget? enfant}) =>
-            Padding(
+            AncreTuto('outil-${i.name}', child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 2),
               child: Tooltip(
                 message: aide,
@@ -118,7 +122,7 @@ class _BarreOutils extends StatelessWidget {
                   ),
                 ),
               ),
-            );
+            ));
         Widget mode(ModeEdition m, Ic i, String t) =>
             outil(i, t, () => c.changerMode(m), actif: c.mode == m);
         Widget separateur() => Padding(
@@ -171,7 +175,7 @@ class _BarreOutils extends StatelessWidget {
               separateur(),
               outil(Ic.ajuster, 'Ajuster la vue', c.ajusterVue),
               outil(Ic.cible, 'Aller à…', () => dialogueAllerA(context, c)),
-              PopupMenuButton<int>(
+              AncreTuto('outil-calques', child: PopupMenuButton<int>(
                 tooltip: 'Niveau affiché : $nivLabel',
                 padding: EdgeInsets.zero,
                 onSelected: (v) {
@@ -208,7 +212,7 @@ class _BarreOutils extends StatelessWidget {
                     const SizedBox(height: 4),
                   ]),
                 ),
-              ),
+              )),
               outil(Ic.nuancier, 'Sections', () => dialogueSections(context, c)),
               outil(
                 Ic.polarite,

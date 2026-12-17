@@ -8,6 +8,7 @@ import '../services/liaison.dart';
 import '../services/reglages.dart';
 import '../theme/theme.dart';
 import '../tutoriel/guide_flottant.dart';
+import '../tutoriel/visite.dart';
 import 'debug_liaison.dart';
 
 /// À passer à `MaterialApp.builder`.
@@ -21,6 +22,8 @@ Widget coucheDebug(BuildContext context, Widget? enfant) => Stack(children: [
           builder: (context, visible, _) => visible ? const _Flottante() : const SizedBox.shrink(),
         ),
       ),
+      // V5.7 : visites guidées, tout au-dessus.
+      Positioned.fill(child: coucheVisite()),
     ]);
 
 class _Flottante extends StatefulWidget {
