@@ -242,6 +242,8 @@ void main() {
       await t.tap(find.byKey(const ValueKey('guide-arbre')));
       await t.pumpAndSettle();
       expect(find.byKey(const ValueKey('guide-arbre-liste')), findsOneWidget);
+      await t.ensureVisible(find.byKey(const ValueKey('guide-noeud-trains')));
+      await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('guide-noeud-trains')));
       await t.pumpAndSettle();
       // Le choix d'un chapitre ramène sur sa page.

@@ -143,6 +143,9 @@ class _GuideCorpsState extends State<GuideCorps> {
   /// Volet de l'arborescence affiché (fenêtre étroite seulement).
   bool _arbre = false;
 
+  /// Nœud du chapitre affiché : l'arborescence défile jusqu'à lui.
+  final GlobalKey _cleActif = GlobalKey();
+
   Chapitre get _racine => widget.racine ?? kGuide;
   bool get _etroit => widget.largeur < GuideCorps.kLargeurDeuxVolets;
 
@@ -151,6 +154,7 @@ class _GuideCorpsState extends State<GuideCorps> {
     super.initState();
     guideChapitre.addListener(_surChapitre);
     _deplierJusqua(guideChapitre.value);
+    _montrerActif();
   }
 
   @override
@@ -162,6 +166,16 @@ class _GuideCorpsState extends State<GuideCorps> {
   void _surChapitre() {
     _deplierJusqua(guideChapitre.value);
     if (mounted) setState(() {});
+    _montrerActif();
+  }
+
+  /// Fait défiler l'arborescence pour que le chapitre affiché soit visible.
+  void _montrerActif() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _cleActif.currentContext;
+      if (!mounted || ctx == null) return;
+      Scrollable.ensureVisible(ctx, alignment: 0.35, duration: const Duration(milliseconds: 180));
+    });
   }
 
   void _deplierJusqua(String id) {
@@ -228,7 +242,10 @@ class _GuideCorpsState extends State<GuideCorps> {
               IconButton(
                 key: const ValueKey('guide-arbre'),
                 tooltip: _arbre ? 'Retour au chapitre' : 'Arborescence des chapitres',
-                onPressed: () => setState(() => _arbre = !_arbre),
+                onPressed: () {
+                  setState(() => _arbre = !_arbre);
+                  _montrerActif();
+                },
                 icon: IconeFine(_arbre ? Ic.retour : Ic.menu, couleur: _arbre ? p.accent : null),
               ),
             if (widget.onReduire != null)
@@ -251,10 +268,15 @@ class _GuideCorpsState extends State<GuideCorps> {
 
   Widget _voletArbre(Pal p) => ValueListenableBuilder<String>(
         valueListenable: guideChapitre,
-        builder: (context, courant, _) => ListView(
+        // Pas de ListView paresseux : tous les nœuds existent, pour que
+        // `Scrollable.ensureVisible` retrouve le chapitre actif.
+        builder: (context, courant, _) => SingleChildScrollView(
           key: const ValueKey('guide-arbre-liste'),
           padding: const EdgeInsets.symmetric(vertical: 6),
-          children: [for (final c in _racine.enfants) ..._noeud(p, c, 0, courant)],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [for (final c in _racine.enfants) ..._noeud(p, c, 0, courant)],
+          ),
         ),
       );
 
@@ -263,6 +285,7 @@ class _GuideCorpsState extends State<GuideCorps> {
     final ouvert = _ouverts.contains(c.id);
     return [
       Material(
+        key: actif ? _cleActif : null,
         color: actif ? p.accentDoux : Colors.transparent,
         child: InkWell(
           key: ValueKey('guide-noeud-${c.id}'),
