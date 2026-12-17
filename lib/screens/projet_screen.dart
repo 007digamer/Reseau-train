@@ -13,6 +13,8 @@ import '../services/reglages.dart';
 import '../services/storage.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
+import '../tutoriel/guide_flottant.dart';
+import '../tutoriel/tutoriel_base.dart';
 import 'catalogue_editor_screen.dart';
 import 'conception_view.dart';
 import 'nfc_view.dart';
@@ -196,6 +198,14 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
         await basculerModeTheme();
       case 'debug':
         debugVisible.value = !debugVisible.value;
+      case 'guide':
+        if (guideVisible.value) {
+          guideVisible.value = false;
+        } else {
+          ouvrirGuide();
+        }
+      case 'prise_en_main':
+        await ouvrirTutorielBase(context);
     }
   }
 
@@ -354,6 +364,8 @@ class _BarreHaut extends StatelessWidget {
               const PopupMenuDivider(),
               const PopupMenuItem(value: 'catalogue', child: Text('Éditeur du catalogue…')),
               const PopupMenuItem(value: 'debug', child: Text('Fenêtre de débogage')),
+              const PopupMenuItem(value: 'guide', child: Text('Guide complet')),
+              const PopupMenuItem(value: 'prise_en_main', child: Text('Prise en main')),
               PopupMenuItem(value: 'theme', child: Text(libelleModeTheme(mode))),
             ],
           ),

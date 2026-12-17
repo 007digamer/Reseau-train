@@ -9,6 +9,8 @@ import '../model/layout.dart';
 import '../services/storage.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
+import '../tutoriel/guide_flottant.dart';
+import '../tutoriel/tutoriel_base.dart';
 import '../version.dart';
 import 'catalogue_editor_screen.dart';
 import 'projet_screen.dart';
@@ -170,6 +172,20 @@ class _ProjetsScreenState extends State<ProjetsScreen> {
                       onPressed: pret ? _editeurCatalogue : null,
                       icon: const IconeFine(Ic.livre, taille: 16),
                       label: const Text('Catalogue')),
+                ]),
+                const SizedBox(height: 10),
+                // V5.7 : tutoriels.
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  OutlinedButton.icon(
+                      key: const ValueKey('btn-tuto-base'),
+                      onPressed: () => ouvrirTutorielBase(context),
+                      icon: const IconeFine(Ic.lecture, taille: 16),
+                      label: const Text('Tutoriel : prise en main')),
+                  OutlinedButton.icon(
+                      key: const ValueKey('btn-tuto-guide'),
+                      onPressed: ouvrirGuide,
+                      icon: const IconeFine(Ic.info, taille: 16),
+                      label: const Text('Tutoriel : guide complet')),
                 ]),
                 const SizedBox(height: 20),
                 Divider(height: 1, color: p.bordure),

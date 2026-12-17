@@ -137,3 +137,10 @@ Passage à niveau posé dans Conception, avec des détecteurs de chaque côté :
 - Mode « box » : la carte rejoint le Wi-Fi (IP fixe facultative) ; sans réponse en 15 s, point d'accès de secours « Reseaux ».
 - Modèle : `lib/model/options_croquis.dart` (JSON `electrique.croquis`, seules les valeurs modifiées sont écrites). Génération : `genererFirmware(..., opt:)` et `croquisPontEsp32(opt:, nfc:)`. Aide, câblage déduit, guide et dépannage : `lib/logic/aide_croquis.dart`.
 - Non testé sur matériel : seuls la génération, les tests et la compilation CI (arduino-cli) sont vérifiés.
+
+## V5.7 — tutoriels en français (format 5.7, aucun champ nouveau)
+- Écran d'accueil : deux boutons, **Tutoriel : prise en main** et **Tutoriel : guide complet** (aussi dans le menu ⋮ d'un réseau).
+- **Prise en main** (`lib/tutoriel/tutoriel_base.dart`) : 12 étapes en boîte de dialogue, pour conduire le circuit (ouvrir, brancher la carte, conduire, tout arrêter, aiguillages, lignes, lumières / feux / passage à niveau, mode auto, 3D, dépannage). Repères à gauche (icône, « à repérer »), instructions numérotées à droite, barre de progression, flèches du clavier.
+- **Guide complet** (`lib/tutoriel/guide_flottant.dart`) : fenêtre flottante comme le débogage (déplaçable, redimensionnable, réductible en pastille, au-dessus de tous les écrans, dessous le débogage). Arborescence à gauche (flèche = déplier, titre = ouvrir), chapitre à droite avec fil d'Ariane, Précédent / Suivant dans l'ordre de lecture. Fenêtre étroite : un seul volet, bouton d'arborescence dans l'en-tête. `ouvrirGuide('chapitre.sous')` ouvre sur un chapitre.
+- Contenu : `lib/tutoriel/contenu_tutoriel.dart` (blocs : paragraphe, puces, étapes, astuce, attention, chemin ; **gras** géré). Pour ajouter un chapitre : un `Chapitre('id', 'Titre', blocs: [...])` dans `kGuide`.
+- Tests : `test/v57_test.dart` (intégrité du contenu, parcours des deux tutoriels, écran étroit, tous les chapitres). Non compilé ni exécuté localement : vérification par la CI.

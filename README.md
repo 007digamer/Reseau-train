@@ -70,6 +70,9 @@ Repère local : x vers la droite, y vers le bas, cap en degrés (horaire). Les e
 - **Catalogue > Électrique > Points de connexion** : positions (mm, repère de la pièce), rôle, « approx. ».
 - **Programmes** : liste continue de blocs, une couleur par catégorie ; « Code Arduino » exporte un `.ino` non bloquant (boutons physiques compris).
 
+## Nouveautés V5.7
+- **Tutoriels** (écran d'accueil, ou menu ⋮ d'un réseau) : **Prise en main** (pas à pas pour conduire le circuit) et **Guide complet** (fenêtre flottante à arborescence : démarrer, conception, simulation, câblage, blocs, trains / NFC, matériel, gestes).
+
 ## Nouveautés V4.6
 - **Montage** (Câblage → icône livre) : fils à cocher un à un ; **liste de matériel** avec alimentations et longueurs de fil estimées.
 - **Pilotage** : itinéraires, feux 3 couleurs (posés sur le plan, toucher = rouge forcé, appui long = réglage), détecteurs simulables, anti-collision par cantons, **test du matériel**.

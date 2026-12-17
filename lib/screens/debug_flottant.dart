@@ -7,11 +7,14 @@ import 'package:flutter/material.dart';
 import '../services/liaison.dart';
 import '../services/reglages.dart';
 import '../theme/theme.dart';
+import '../tutoriel/guide_flottant.dart';
 import 'debug_liaison.dart';
 
 /// À passer à `MaterialApp.builder`.
 Widget coucheDebug(BuildContext context, Widget? enfant) => Stack(children: [
       Positioned.fill(child: enfant ?? const SizedBox.shrink()),
+      // V5.7 : guide complet, sous la fenêtre de débogage.
+      Positioned.fill(child: coucheGuide()),
       Positioned.fill(
         child: ValueListenableBuilder<bool>(
           valueListenable: debugVisible,
