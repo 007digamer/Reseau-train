@@ -76,6 +76,10 @@ jobs:
       - name: Vérifier le titre de la fenêtre
         shell: bash
         run: grep -q 'L"Réseaux"' windows/runner/main.cpp
+      # V5.8 : outil de déblocage dans le dossier livré (zip).
+      - name: Joindre Debloquer.cmd
+        shell: bash
+        run: cp tool/windows/Debloquer.cmd build/windows/x64/runner/Release/
       - uses: actions/upload-artifact@v4
         id: artefact
         continue-on-error: true
@@ -90,6 +94,63 @@ jobs:
         run: |
           7z a reseaux-windows.zip ./build/windows/x64/runner/Release/*
           gh release create "test-${GITHUB_REF_NAME}-windows-${GITHUB_RUN_NUMBER}" reseaux-windows.zip --draft --prerelease --target "$GITHUB_SHA" --title "Test ${GITHUB_REF_NAME} (windows)" --notes "Compilation de test"
+
+  # V5.8 : paquet MSIX signé avec ton certificat personnel (voir README, « Windows »).
+  # Sans les secrets WINDOWS_PFX_B64 / WINDOWS_PFX_PASSWORD, cette tâche ne fait rien.
+  windows-msix:
+    runs-on: windows-latest
+    needs: windows
+    steps:
+      - uses: actions/checkout@v4
+      - name: Certificat configuré ?
+        id: cert
+        shell: pwsh
+        env:
+          PFX_B64: ${{ secrets.WINDOWS_PFX_B64 }}
+        run: |
+          if ($env:PFX_B64) { "present=true" >> $env:GITHUB_OUTPUT } else { "present=false" >> $env:GITHUB_OUTPUT; Write-Host "Pas de certificat : paquet MSIX ignoré." }
+      - run: choco install unzip -y --no-progress
+        if: steps.cert.outputs.present == 'true'
+      - uses: subosito/flutter-action@v2
+        if: steps.cert.outputs.present == 'true'
+        with:
+          channel: stable
+          cache: true
+      - name: Compiler et empaqueter
+        if: steps.cert.outputs.present == 'true'
+        shell: pwsh
+        env:
+          PFX_B64: ${{ secrets.WINDOWS_PFX_B64 }}
+          PFX_MDP: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+        run: |
+          flutter create --platforms=android,windows --org fr.antoine --project-name reseaux .
+          flutter pub get
+          dart run tool/nommer_app.dart
+          flutter pub add --dev msix
+          flutter build windows --release
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $pfx = Join-Path $PWD 'reseaux-certificat.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_B64))
+          dart run msix:create --build-windows false --display-name "Réseaux" --publisher-display-name "Antoine" --identity-name "fr.antoine.reseaux" --publisher "CN=Reseaux Antoine" --msix-version 5.8.0.0 --capabilities "internetClient,privateNetworkClientServer" --certificate-path $pfx --certificate-password $env:PFX_MDP --install-certificate false --output-path "$PWD/dist" --output-name Reseaux
+          $c = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($pfx, $env:PFX_MDP)
+          Export-Certificate -Cert $c -FilePath "$PWD/dist/reseaux-certificat.cer" | Out-Null
+          Copy-Item tool/windows/Installer-Reseaux.ps1 dist/
+          Remove-Item $pfx
+      - uses: actions/upload-artifact@v4
+        if: steps.cert.outputs.present == 'true'
+        id: artefact
+        continue-on-error: true
+        with:
+          name: reseaux-windows-msix
+          path: dist
+      - name: Repli en brouillon de publication
+        if: steps.cert.outputs.present == 'true' && steps.artefact.outcome == 'failure'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          7z a reseaux-windows-msix.zip ./dist/*
+          gh release create "test-${GITHUB_REF_NAME}-windows-msix-${GITHUB_RUN_NUMBER}" reseaux-windows-msix.zip --draft --prerelease --target "$GITHUB_SHA" --title "Test ${GITHUB_REF_NAME} (windows msix)" --notes "Paquet MSIX signé"
 
   croquis:
     runs-on: ubuntu-latest

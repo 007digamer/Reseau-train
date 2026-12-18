@@ -10,6 +10,7 @@ import '../model/catalogue.dart';
 import '../model/layout.dart';
 import '../services/plein_ecran.dart';
 import '../services/reglages.dart';
+import '../services/sauvegardes.dart';
 import '../services/storage.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
@@ -21,6 +22,7 @@ import 'catalogue_editor_screen.dart';
 import 'conception_view.dart';
 import 'invite_view.dart';
 import 'nfc_view.dart';
+import 'sauvegardes_ui.dart';
 import 'simulation_view.dart';
 import 'table_screen.dart';
 
@@ -78,6 +80,8 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
   void initState() {
     super.initState();
     c = EditorController(catalogue: widget.catalogue, layout: widget.layout);
+    // V5.8 : instantané du réseau tel qu'il était à l'ouverture.
+    Sauvegardes.auto(widget.layout.id, c.documentComplet(), force: true, motif: 'ouverture');
     _onglet = widget.ongletInitial.clamp(0, 2);
     _publierContexte();
     if (_immersif) WidgetsBinding.instance.addPostFrameCallback((_) => reglerPleinEcran(true));
@@ -105,7 +109,9 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
     _minuterie?.cancel();
     _minuterie = null;
     try {
-      await Storage.sauverProjet(c.layout.id, c.documentComplet());
+      final doc = c.documentComplet();
+      await Storage.sauverProjet(c.layout.id, doc);
+      Sauvegardes.auto(c.layout.id, doc); // V5.8 : au plus toutes les 15 minutes
     } catch (e) {
       _message('Échec de la sauvegarde : $e');
     }
@@ -210,11 +216,24 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
         if (!await confirmer(context, 'Remplacer le plan courant par ce fichier ? (annulable)')) {
           return;
         }
+        await Sauvegardes.sauvegarder(c.layout.id, c.documentComplet(), motif: 'avant-import');
         try {
           c.importerDocument(contenu);
           _message('Plan importé');
         } catch (e) {
           _message('Fichier invalide : $e');
+        }
+      case 'sauvegardes':
+        final i = await choisirSauvegarde(context, idProjet: c.layout.id);
+        if (i == null || !mounted) return;
+        final s = await Sauvegardes.lire(i);
+        if (s == null) return _message('Sauvegarde illisible');
+        await Sauvegardes.sauvegarder(c.layout.id, c.documentComplet(), motif: 'avant-restauration');
+        try {
+          c.importerDocument(s);
+          _message('Version restaurée (annulable)');
+        } catch (e) {
+          _message('Sauvegarde invalide : $e');
         }
       case 'renommer':
         final n = await demanderTexte(context, 'Nom du réseau', c.layout.nom);
@@ -414,6 +433,7 @@ class _BarreHaut extends StatelessWidget {
             itemBuilder: (_) => [
               const PopupMenuItem(value: 'exporter', child: Text('Exporter le plan (JSON)…')),
               const PopupMenuItem(value: 'importer', child: Text('Importer un plan (JSON)…')),
+              const PopupMenuItem(value: 'sauvegardes', child: Text('Sauvegardes de ce réseau…')),
               const PopupMenuItem(value: 'renommer', child: Text('Renommer le réseau')),
               const PopupMenuDivider(),
               const PopupMenuItem(value: 'support', child: Text('Table du réseau…')),

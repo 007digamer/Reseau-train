@@ -6,6 +6,7 @@ import '../editor/dialogs.dart';
 import '../model/catalogue.dart';
 import '../logic/table.dart';
 import '../model/layout.dart';
+import '../services/sauvegardes.dart';
 import '../services/storage.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
@@ -16,6 +17,8 @@ import '../tutoriel/visites_contenu.dart';
 import '../version.dart';
 import 'catalogue_editor_screen.dart';
 import 'projet_screen.dart';
+import 'sauvegardes_ui.dart';
+import 'synchro_ui.dart';
 import 'table_screen.dart';
 
 /// Écran d'accueil « Réseaux » : liste des plans.
@@ -109,6 +112,29 @@ class _ProjetsScreenState extends State<ProjetsScreen> {
     }
   }
 
+  Future<void> _synchroniser() async {
+    await dialogueSynchro(context, surChange: _charger);
+    await _charger();
+  }
+
+  /// Restaure une sauvegarde (réseau supprimé compris) comme nouveau réseau.
+  Future<void> _restaurer() async {
+    final i = await choisirSauvegarde(context);
+    if (i == null || !mounted) return;
+    final s = await Sauvegardes.lire(i);
+    if (s == null) return _msg('Sauvegarde illisible');
+    try {
+      final l = Layout.fromJson(jsonDecode(s) as Map<String, dynamic>);
+      l.id = 'p${DateTime.now().millisecondsSinceEpoch}';
+      l.nom = '${l.nom} (restauré)';
+      await Storage.sauverProjet(l.id, jsonEncode(l.toJson()));
+      await _charger();
+      _msg('Restauré : ${l.nom}');
+    } catch (e) {
+      _msg('Sauvegarde invalide : $e');
+    }
+  }
+
   Future<void> _editeurCatalogue() async {
     final cat = _catalogue;
     if (cat == null) return;
@@ -179,6 +205,16 @@ class _ProjetsScreenState extends State<ProjetsScreen> {
                         icon: const IconeFine(Ic.importer, taille: 16),
                         label: const Text('Importer')),
                   ),
+                  TextButton.icon(
+                      key: const ValueKey('accueil-synchro'),
+                      onPressed: pret ? _synchroniser : null,
+                      icon: const Icon(Icons.sync, size: 16),
+                      label: const Text('Synchroniser (Wi-Fi)')),
+                  TextButton.icon(
+                      key: const ValueKey('accueil-sauvegardes'),
+                      onPressed: pret ? _restaurer : null,
+                      icon: const Icon(Icons.history, size: 16),
+                      label: const Text('Sauvegardes')),
                   AncreTuto(
                     'accueil-catalogue',
                     child: TextButton.icon(
@@ -279,7 +315,9 @@ class _ProjetsScreenState extends State<ProjetsScreen> {
                 tooltip: 'Supprimer',
                 icon: IconeFine(Ic.poubelle, taille: 17, couleur: p.texteFaible),
                 onPressed: () async {
-                  if (await confirmer(context, 'Supprimer « ${pr.nom} » ?')) {
+                  if (await confirmer(context, 'Supprimer « ${pr.nom} » ?\n(une sauvegarde est gardée : bouton « Sauvegardes »)')) {
+                    final s = await Storage.lireProjet(pr.id);
+                    if (s != null) await Sauvegardes.sauvegarder(pr.id, s, motif: 'avant-suppression');
                     await Storage.supprimerProjet(pr.id);
                     await _charger();
                   }
