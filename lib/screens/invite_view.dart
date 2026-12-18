@@ -78,6 +78,7 @@ class _InviteViewState extends State<InviteView> with SingleTickerProviderStateM
 
   Widget _cadenas(Pal p) => Listener(
         key: const ValueKey('invite-cadenas'),
+        behavior: HitTestBehavior.opaque,
         onPointerDown: (_) => _sortie.forward(from: 0),
         onPointerUp: (_) => _sortie.reset(),
         onPointerCancel: (_) => _sortie.reset(),
