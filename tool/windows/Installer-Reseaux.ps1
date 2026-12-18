@@ -1,5 +1,5 @@
-# Installe Réseaux sur CE PC : fait confiance au certificat personnel puis installe le paquet.
-# Double-clic droit > « Exécuter avec PowerShell » (une demande d'administrateur apparaît).
+# Installe Reseaux sur CE PC : fait confiance au certificat personnel puis installe le paquet.
+# Double-clic droit > Executer avec PowerShell (une demande d'administrateur apparaît).
 $ErrorActionPreference = 'Stop'
 $dossier = Split-Path -Parent $MyInvocation.MyCommand.Path
 
@@ -17,5 +17,5 @@ if (-not (Test-Path $cer) -or -not (Test-Path $msix)) { throw 'reseaux-certifica
 
 Import-Certificate -FilePath $cer -CertStoreLocation 'Cert:\LocalMachine\TrustedPeople' | Out-Null
 Add-AppxPackage -Path $msix
-Write-Host 'Reseaux est installe : cherche « Réseaux » dans le menu Démarrer.'
+Write-Host 'Reseaux est installe : cherche Reseaux dans le menu Demarrer.'
 Read-Host 'Appuie sur Entrée pour fermer'

@@ -245,7 +245,10 @@ class SimSession extends ChangeNotifier {
     final avant = _dernierTrains;
     _dernierTrains = now;
     c.suivi.reel = liaison.prete; // V5.4 : carnet d'entretien
-    if (c.suivi.actifs(c.layout).isEmpty) return;
+    if (c.suivi.actifs(c.layout).isEmpty) {
+      _surveillerTrains(); // plus de train : les incidents liés se referment
+      return;
+    }
     final dt = avant == null ? 0.0 : now.difference(avant).inMicroseconds / 1e6 * (actif ? vitesse : 1);
     if (c.suivi.avancer(c.layout, c.planVoie, dt, _etatVoie, alimSection)) {
       _trainsDeplaces = true;
@@ -267,6 +270,7 @@ class SimSession extends ChangeNotifier {
   }
 
   void _trainsModifies() {
+    _surveillerTrains();
     _majHorlogeTrains();
     c.trainsChange.value++;
     c.noter(() {}); // position et vitesses enregistrées avec le plan
@@ -1041,6 +1045,9 @@ class SimSession extends ChangeNotifier {
     _dernierRampe = horloge();
     notifyListeners();
   }
+
+  /// Un pas de rampe tout de suite (tests ; la minuterie le fait sinon).
+  void avancerRampe() => _pasRampe();
 
   void _purgerRampe() {
     _consignes.clear();
