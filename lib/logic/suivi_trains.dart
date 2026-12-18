@@ -249,7 +249,8 @@ class SuiviTrains {
     }
 
     final x = train;
-    if (x != null && rang == 3) {
+    // ILS sautés : le train roulait dans le bon sens et l'ILS touché est plus loin que le prochain.
+    if (x != null && !enArriere && etat(x).sensConnu) {
       final p = marche(x, v, alim);
       final d = p == null ? const <Rencontre>[] : v.prochains(p, etatRail, nombre: 3);
       final i = d.indexWhere((r) => r.ils == ils);

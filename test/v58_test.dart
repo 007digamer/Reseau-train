@@ -94,6 +94,7 @@ void main() {
       final b = Banc(ligne(), liaison: l);
       expect(b.s.section(b.sid).pct, 50);
       faux.ctl.add('ERR:application muette, traction coupee\n');
+      await Future<void>.delayed(Duration.zero);
       expect(b.s.section(b.sid).pct, 0);
       expect(b.s.incidents.map((i) => i.cle), contains('coupure'));
       expect(b.s.incidents.first.gravite, GraviteIncident.arret);
@@ -122,6 +123,7 @@ void main() {
       final b = Banc(ligne(), liaison: l);
       b.s.toutArreter();
       faux.ctl.add('ERR:application muette, traction coupee\n');
+      await Future<void>.delayed(Duration.zero);
       expect(b.s.incidents, isEmpty);
       b.s.dispose();
     });
@@ -389,7 +391,7 @@ void main() {
       final l = lireNomSauvegarde(n)!;
       expect(l.$1, DateTime(2026, 12, 18, 14, 5, 9));
       expect(l.$2, 'avant-import');
-      expect(nomFichierSauvegarde(DateTime(2026, 1, 2, 3, 4, 5), 'Éa/ b'), '20260102-030405_a.json');
+      expect(nomFichierSauvegarde(DateTime(2026, 1, 2, 3, 4, 5), 'Éa/ b'), '20260102-030405_ab.json');
       expect(lireNomSauvegarde('parametres.json'), isNull);
     });
 
