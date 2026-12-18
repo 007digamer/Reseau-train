@@ -131,7 +131,7 @@ void main() {
         expect(r.code, contains('const int NB_SEC = 1;'));
         expect(r.code, contains('const int NB_BTN = 3;'));
         expect(r.code, contains('demanderAiguillage(0, 1);'));
-        expect(r.code, contains('CHIEN_DE_GARDE_MS = 3000'));
+        expect(r.code, contains('CHIEN_DE_GARDE_MS = 5000'));
         expect(r.code, contains('DBG BOBINE ON'));
         expect(r.code, contains('DBG BOBINE OFF'));
         expect(r.code.contains('WiFi.softAP'), carte == 'esp32');

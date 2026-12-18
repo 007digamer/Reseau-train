@@ -41,6 +41,13 @@ class SuiviTrains {
   bool reel = true;
   int _n = 0;
 
+  /// V5.8 : ILS sautés par le train reconnu lors du dernier [passage] (capteur
+  /// qui a raté le train) ; vide sinon.
+  List<String> dernierManques = const [];
+
+  /// V5.8 : le dernier [passage] a créé un train inconnu (personne n'était attendu).
+  bool dernierInattendu = false;
+
   static bool estInconnu(TrainSimple t) => t.id.startsWith('?');
 
   /// Trains présents sur le plan.
@@ -185,6 +192,8 @@ class SuiviTrains {
   /// Retourne l'identifiant du train concerné.
   String? passage(String ils, double t, int? ms,
       {required Layout l, required PlanVoie v, required EtatDe etatRail, required AlimDe alim}) {
+    dernierManques = const [];
+    dernierInattendu = false;
     final cible = v.pointIls(ils);
     if (cible == null) return null;
     final sectionIls = v.section(cible);
@@ -240,7 +249,14 @@ class SuiviTrains {
     }
 
     final x = train;
+    if (x != null && rang == 3) {
+      final p = marche(x, v, alim);
+      final d = p == null ? const <Rencontre>[] : v.prochains(p, etatRail, nombre: 3);
+      final i = d.indexWhere((r) => r.ils == ils);
+      if (i > 0) dernierManques = [for (final r in d.take(i)) r.ils];
+    }
     if (x == null) {
+      dernierInattendu = true;
       // Personne n'était attendu : train inconnu, à calibrer depuis le début.
       final u = TrainSimple('?${++_n}', nom: 'Inconnu $_n', couleur: 0xFF757575)
         ..ecartement = v.ecartement(cible.rail);

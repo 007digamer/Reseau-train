@@ -46,7 +46,7 @@ const Map<String, AideOption> kAideOptions = {
       'Pause entre deux impulsions successives (150 ms), le temps que l\'alimentation 16 V se recharge. À augmenter si l\'alimentation faiblit '
           'quand plusieurs aiguillages se suivent.'),
   'chienMs': AideOption('Chien de garde',
-      'Sans nouvelle de l\'application pendant ce délai (3 s), la carte coupe la traction : sécurité si la tablette s\'éteint ou si le Wi-Fi tombe. '
+      'Sans nouvelle de l\'application pendant ce délai (5 s par défaut), la carte coupe la traction : sécurité si la tablette s\'éteint ou si le Wi-Fi tombe. '
           'À allonger seulement si la liaison est lente.'),
   'debit': AideOption('Débit série',
       'Vitesse de la liaison USB (et du pont ESP32 ↔ Arduino). 115200 bauds par défaut. Si vous choisissez 9600, réglez la même valeur '
@@ -201,7 +201,7 @@ const List<Depannage> kDepannage = [
     'Vérifier le 16 V alternatif et, si plusieurs aiguillages se suivent, allonger le repos.',
   ]),
   Depannage('La traction se coupe toute seule', [
-    '« application muette » : la liaison a perdu plus de 3 s. Vérifier le Wi-Fi ou le câble ; allonger le chien de garde en dernier recours.',
+    '« application muette » : la liaison a perdu plus que le délai du chien de garde (5 s par défaut). Vérifier le Wi-Fi ou le câble ; allonger le chien de garde en dernier recours.',
   ]),
   Depannage('Erreur à la compilation', [
     '« Adafruit_PN532.h introuvable » : installer « Adafruit PN532 » et « Adafruit BusIO ».',

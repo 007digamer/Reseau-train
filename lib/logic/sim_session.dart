@@ -8,12 +8,15 @@ import 'package:flutter/material.dart';
 
 import '../editor/editor_controller.dart';
 import '../model/automatismes.dart';
+import '../model/geometry.dart' show PathKind;
 import '../model/programme.dart';
 import '../model/trains.dart';
 import '../services/liaison.dart';
 import '../services/sons.dart';
 import '../view3d/projection.dart';
 import 'auto_trains.dart';
+import 'conduite.dart';
+import 'incidents.dart';
 import 'parcours.dart';
 import 'presence_tag.dart';
 import 'pistes_son.dart';
@@ -142,6 +145,8 @@ class SimSession extends ChangeNotifier {
   }
 
   void _alimenter(String sid, double pct, {bool? avant}) {
+    _consignes.remove(sid); // le mode auto reprend la main sur la rampe
+    _sensVoulu.remove(sid);
     final s = section(sid);
     if (s.pct == pct && (avant == null || s.avant == avant)) return;
     commanderSection(sid, pct: pct, avant: avant, auto: true);
@@ -246,6 +251,7 @@ class SimSession extends ChangeNotifier {
       _trainsDeplaces = true;
       c.trainsChange.value++;
     }
+    _surveillerTrains();
   }
 
   /// L'horloge ne tourne que s'il y a des trains sur le plan.
@@ -379,13 +385,16 @@ class SimSession extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _reprendreEnMain(String id) {
+    if (pilote == null) return;
+    for (final t in c.layout.trains) {
+      if (t.position != null && _sectionDe(t) == id) pilote!.reprendreEnMain(t.id);
+    }
+  }
+
   void commanderSection(String id, {double? pct, bool? avant, bool auto = false}) {
     // Commande manuelle : elle l'emporte sur le mode auto.
-    if (!auto && pilote != null) {
-      for (final t in c.layout.trains) {
-        if (t.position != null && _sectionDe(t) == id) pilote!.reprendreEnMain(t.id);
-      }
-    }
+    if (!auto) _reprendreEnMain(id);
     avancerTrains(); // jusqu'ici avec l'ancienne puissance
     final s = section(id);
     if (pct != null) s.pct = pct.clamp(0, 100).toDouble();
@@ -461,6 +470,7 @@ class SimSession extends ChangeNotifier {
       final train = c.suivi.passage(rail, horloge().microsecondsSinceEpoch / 1e6, ms,
           l: c.layout, v: c.planVoie, etatRail: _etatVoie, alim: alimSection);
       if (train != null) {
+        _noterPassage(rail, train);
         _trainsDeplaces = true;
         _majHorlogeTrains();
         c.trainsChange.value++;
@@ -715,8 +725,9 @@ class SimSession extends ChangeNotifier {
   }
 
   /// Arrêt d'urgence : programme stoppé, traction coupée partout.
-  void toutArreter() {
+  void toutArreter({bool envoyer = true}) {
     arreterAuto(couper: false);
+    _purgerRampe();
     sonneur.taire();
     avancerTrains();
     _minuterie?.cancel();
@@ -729,7 +740,7 @@ class SimSession extends ChangeNotifier {
     _retenues.clear();
     _annulerItineraire();
     avancerTrains();
-    liaison.envoyer('STOP');
+    if (envoyer) liaison.envoyer('STOP');
     notifyListeners();
   }
 
@@ -826,7 +837,13 @@ class SimSession extends ChangeNotifier {
 
   // ------------------------------------------------------------ carte
   void _surLiaison() {
+    if (!liaison.prete && _etaitPrete) {
+      _coupureTraction('Liaison avec la carte perdue',
+          'La carte coupe d\'elle-même la traction quand elle n\'a plus de nouvelles (chien de garde). '
+          'Rien ne repart tout seul à la reconnexion : relance les trains à la main.');
+    }
     if (liaison.prete && !_etaitPrete) {
+      _purgerRampe();
       arreterAuto(couper: false);
       // La liaison vient d'envoyer STOP : traction à zéro ; on rétablit les
       // lampes et relais (jamais d'impulsion d'aiguillage à la connexion).
@@ -860,12 +877,20 @@ class SimSession extends ChangeNotifier {
       case TypeMessage.detecteur:
         signalerDetecteur(m.id, m.valeur != 0, ms: m.instant);
         return;
+      case TypeMessage.erreur:
+        if (m.texte.contains('traction coupee')) {
+          _coupureTraction('La carte a coupé la traction',
+              'Plus de nouvelles de l\'application pendant plus que le chien de garde : les trains se sont arrêtés. '
+              'Rien ne repart tout seul : relance les trains à la main.');
+        }
+        return;
       case TypeMessage.uid:
         if (_presence.lire(m.id, horloge())) {
           final t = c.layout.trains.where((x) => x.tagNfc == m.id).firstOrNull;
           if (t != null) {
-            tagLu = t.id;
-            notifyListeners();
+            _tagLuPour(t);
+          } else {
+            _tagInconnu(m.id);
           }
         }
         return;
@@ -924,6 +949,375 @@ class SimSession extends ChangeNotifier {
     return base.withAlpha(255);
   }
 
+  // ------------------------------------------------------------ incidents (V5.8)
+  final JournalIncidents registre = JournalIncidents();
+  final Set<String> _ecartes = {}; // incidents durables écartés par l'utilisateur
+  List<Incident> get incidents => registre.actifs;
+
+  static bool _estCondition(String cle) => cle.startsWith('incertain:') || cle.startsWith('double:');
+
+  void signaler(Incident i) {
+    if (_ecartes.contains(i.cle)) return;
+    registre.signaler(i);
+    notifyListeners();
+  }
+
+  /// Geste de l'utilisateur sur un incident (bouton d'action).
+  void executerAction(Incident i, ActionIncident a) {
+    a.agir();
+    if (a.ferme) ecarterIncident(i.cle);
+    notifyListeners();
+  }
+
+  /// Ferme un incident ; un incident qui dure (position incertaine, deux trains
+  /// dans un canton) ne revient pas tant que la situation ne s'est pas réglée.
+  void ecarterIncident(String cle) {
+    registre.resoudre(cle);
+    if (_estCondition(cle)) _ecartes.add(cle);
+    notifyListeners();
+  }
+
+  /// Coupure de la traction (liaison perdue ou chien de garde de la carte) :
+  /// le plan est remis à l'arrêt comme les vrais trains ; aucun redémarrage seul.
+  void _coupureTraction(String titre, String detail) {
+    final roulait = (moteur?.sections ?? _sections).values.any((s) => s.pct > 0) ||
+        pilote != null ||
+        _consignes.isNotEmpty;
+    toutArreter(envoyer: liaison.prete);
+    if (roulait) {
+      signaler(Incident(
+          cle: 'coupure',
+          gravite: GraviteIncident.arret,
+          titre: titre,
+          detail: detail,
+          actions: [ActionIncident('Compris', () {})]));
+    }
+  }
+
+  // ------------------------------------------------------------ conduite douce (V5.8)
+  final Map<String, double> _consignes = {}; // section -> puissance voulue (%)
+  final Map<String, bool> _sensVoulu = {}; // section -> sens voulu (inversé à l'arrêt)
+  final Map<String, double> _rampe = {}; // puissance fractionnaire en cours de rampe
+  Timer? _horlogeRampe;
+  DateTime? _dernierRampe;
+
+  ReglagesConduite get conduite => c.layout.automatismes.conduite;
+
+  /// Puissance voulue d'une section (ce que montre le curseur).
+  double consigne(String id) => _consignes[id] ?? section(id).pct;
+
+  /// Sens voulu : celui de la section, ou celui demandé en attendant l'arrêt.
+  bool sensVoulu(String id) => _sensVoulu[id] ?? section(id).avant;
+
+  /// Train posé dans la section (le premier), pour ses préréglages.
+  TrainSimple? trainDeSection(String id) {
+    for (final t in c.layout.trains) {
+      if (t.position != null && _sectionDe(t) == id) return t;
+    }
+    return null;
+  }
+
+  /// Commande de conduite : progressive si le réglage est actif ; changer de
+  /// sens à pleine vitesse ralentit d'abord jusqu'à l'arrêt, puis inverse la polarité.
+  void piloterSection(String id, {double? pct, bool? avant}) {
+    if (!conduite.progressive) {
+      _consignes.remove(id);
+      _sensVoulu.remove(id);
+      _rampe.remove(id);
+      commanderSection(id, pct: pct, avant: avant);
+      return;
+    }
+    _reprendreEnMain(id);
+    if (pct != null) _consignes[id] = pct.clamp(0, 100).toDouble();
+    if (avant != null) {
+      if (avant == section(id).avant) {
+        _sensVoulu.remove(id);
+      } else {
+        _sensVoulu[id] = avant;
+      }
+    }
+    _consignes.putIfAbsent(id, () => section(id).pct);
+    _horlogeRampe ??= Timer.periodic(const Duration(milliseconds: 100), (_) => _pasRampe());
+    _dernierRampe = horloge();
+    notifyListeners();
+  }
+
+  void _purgerRampe() {
+    _consignes.clear();
+    _sensVoulu.clear();
+    _rampe.clear();
+    _horlogeRampe?.cancel();
+    _horlogeRampe = null;
+  }
+
+  (double, double) _progressivite(String id) {
+    final a = c.layout.automatismes.auto;
+    final t = trainDeSection(id);
+    final rt = t == null ? null : a.trains[t.id];
+    return (math.max(1.0, rt?.accel ?? a.accel), math.max(1.0, rt?.frein ?? a.frein));
+  }
+
+  bool _surCourbe(PointVoie q) {
+    final r = c.rail(q.rail);
+    if (r == null) return false;
+    final d = c.def(r.defId);
+    return q.chemin >= 0 && q.chemin < d.chemins.length && d.chemins[q.chemin].geom.kind == PathKind.courbe;
+  }
+
+  /// Puissance maximale permise dans la section : courbe (ou aiguillage dévié)
+  /// et gare devant un train de la section.
+  double _limiter(String id, double consigne) {
+    final r = conduite;
+    if (!r.ralentirCourbes && !r.ralentirGares) return consigne;
+    var courbe = false, gare = false;
+    for (final t in c.layout.trains) {
+      if (t.position == null) continue;
+      final q = c.suivi.marche(t, c.planVoie, alimSection);
+      if (q == null || c.planVoie.section(q) != id) continue;
+      if (r.ralentirCourbes &&
+          (_surCourbe(q) || _surCourbe(c.planVoie.avancer(q, r.anticipationMm, _etatVoie)))) {
+        courbe = true;
+      }
+      if (r.ralentirGares) {
+        for (final g in c.layout.automatismes.gares) {
+          final d = c.planVoie.distanceVers(q, g.pos, _etatVoie, max: r.distanceGareMm);
+          if (d != null && d <= r.distanceGareMm) gare = true;
+        }
+      }
+    }
+    return plafonner(consigne, r, courbe: courbe, gare: gare);
+  }
+
+  /// Un pas de rampe (10 fois par seconde). Seuls les changements de palier de
+  /// 5 % sont envoyés à la carte.
+  void _pasRampe() {
+    final now = horloge();
+    final dt = now.difference(_dernierRampe ?? now).inMicroseconds / 1e6;
+    _dernierRampe = now;
+    var change = false;
+    for (final id in _consignes.keys.toList()) {
+      final s = section(id);
+      final (accel, frein) = _progressivite(id);
+      final voulu = _sensVoulu[id] ?? s.avant;
+      final inverser = voulu != s.avant;
+      final cible = inverser ? 0.0 : _limiter(id, _consignes[id]!);
+      var actuel = _rampe[id] ?? s.pct;
+      if (palier(actuel) != s.pct) actuel = s.pct; // changée ailleurs (test, arrêt…)
+      actuel = pasRampe(actuel, cible, accel, frein, dt);
+      _rampe[id] = actuel;
+      if (inverser && actuel <= 0) {
+        _sensVoulu.remove(id);
+        commanderSection(id, pct: 0, avant: voulu, auto: true);
+        _rampe[id] = 0;
+        change = true;
+        continue;
+      }
+      final envoi = palier(actuel).clamp(0, 100).toDouble();
+      if (envoi != s.pct) {
+        commanderSection(id, pct: envoi, auto: true);
+        change = true;
+      }
+      if (_consignes[id] == 0 && s.pct == 0 && !inverser) {
+        _consignes.remove(id);
+        _rampe.remove(id);
+      }
+    }
+    if (_consignes.isEmpty) {
+      _horlogeRampe?.cancel();
+      _horlogeRampe = null;
+    }
+    if (change) notifyListeners();
+  }
+
+  // ------------------------------------------------------------ surveillance (V5.8)
+  final Map<String, double> _incertainDepuis = {};
+  final Set<String> _incertainArrete = {};
+  final Map<String, int> _manques = {};
+  bool _enSurveillance = false;
+
+  String _nomIls(String id) => c.layout.automatismes.point(id)?.nom ?? 'Rail $id';
+
+  /// Appelée à chaque avance des trains : position incertaine (ILS manqué) et
+  /// deux trains dans un même canton.
+  void _surveillerTrains() {
+    if (_enSurveillance) return;
+    _enSurveillance = true;
+    try {
+      final r = conduite;
+      final maintenant = _secondes;
+      final incertains = <String>{};
+      final parSection = <String, List<TrainSimple>>{};
+      for (final t in c.suivi.actifs(c.layout)) {
+        final q = c.suivi.marche(t, c.planVoie, alimSection);
+        if (q == null) continue;
+        final sid = c.planVoie.section(q);
+        if (sid != null) parSection.putIfAbsent(sid, () => []).add(t);
+        final e = c.suivi.etats[t.id];
+        if (e == null || !e.incertain) continue;
+        incertains.add(t.id);
+        final cle = 'incertain:${t.id}';
+        final depuis = _incertainDepuis.putIfAbsent(t.id, () => maintenant);
+        final arreter = r.arretSiIncertain &&
+            sid != null &&
+            maintenant - depuis >= r.delaiIncertainS &&
+            section(sid).pct > 0 &&
+            !_incertainArrete.contains(t.id);
+        if (!registre.contient(cle) && !_ecartes.contains(cle)) {
+          signaler(_incidentIncertain(t, sid, false));
+        }
+        if (arreter) {
+          _incertainArrete.add(t.id);
+          _consignes.remove(sid);
+          commanderSection(sid, pct: 0);
+          signaler(_incidentIncertain(t, sid, true));
+        }
+      }
+      for (final id in _incertainDepuis.keys.toList()) {
+        if (incertains.contains(id)) continue;
+        _incertainDepuis.remove(id);
+        _incertainArrete.remove(id);
+        _ecartes.remove('incertain:$id');
+        if (registre.resoudre('incertain:$id')) notifyListeners();
+      }
+      final doubles = <String>{};
+      for (final e in parSection.entries) {
+        if (e.value.length < 2) continue;
+        doubles.add(e.key);
+        final cle = 'double:${e.key}';
+        if (registre.contient(cle) || _ecartes.contains(cle)) continue;
+        final inconnu = e.value.any(SuiviTrains.estInconnu);
+        if ((inconnu || c.layout.automatismes.antiCollision) && section(e.key).pct > 0) {
+          _consignes.remove(e.key);
+          commanderSection(e.key, pct: 0);
+        }
+        signaler(_incidentDouble(e.key, e.value));
+      }
+      for (final k in [
+        ...registre.actifs.map((x) => x.cle).where((x) => x.startsWith('double:')),
+        ..._ecartes.where((x) => x.startsWith('double:')),
+      ].toSet()) {
+        if (doubles.contains(k.substring(7))) continue;
+        _ecartes.remove(k);
+        if (registre.resoudre(k)) notifyListeners();
+      }
+    } finally {
+      _enSurveillance = false;
+    }
+  }
+
+  Incident _incidentIncertain(TrainSimple t, String? sid, bool arrete) {
+    final e = c.suivi.etats[t.id];
+    final ils = e?.attendu == null ? 'le prochain ILS' : _nomIls(e!.attendu!);
+    return Incident(
+      cle: 'incertain:${t.id}',
+      gravite: arrete ? GraviteIncident.arret : GraviteIncident.attention,
+      titre: '« ${t.nom} » : position incertaine',
+      detail: arrete
+          ? '$ils n\'a pas répondu : la section a été arrêtée par sécurité. Vérifie où est le train, replace-le si besoin, puis relance.'
+          : '$ils n\'a pas répondu à temps. Le plan garde le train devant lui en attendant ; ${conduite.arretSiIncertain ? 'la section s\'arrêtera si ça dure' : 'rien ne s\'arrête'}.',
+      actions: [
+        ActionIncident('Le replacer', () => c.placement.value = t.id),
+        if (sid != null && section(sid).pct > 0)
+          ActionIncident('Arrêter', () {
+            _consignes.remove(sid);
+            commanderSection(sid, pct: 0);
+          }),
+        ActionIncident('Il est bien là', () {
+          final e = c.suivi.etats[t.id];
+          if (e != null) e.incertain = false;
+        }),
+      ],
+    );
+  }
+
+  Incident _incidentDouble(String sid, List<TrainSimple> trains) {
+    final noms = trains.map((t) => t.nom).join(' et ');
+    final nom = c.section(sid)?.nom ?? sid;
+    final inconnus = trains.where(SuiviTrains.estInconnu).toList();
+    final connus = c.layout.trains.where((x) => trains.every((t) => t.ecartement == x.ecartement)).toList();
+    return Incident(
+      cle: 'double:$sid',
+      gravite: GraviteIncident.arret,
+      titre: 'Deux trains dans le canton $nom',
+      detail: '$noms. Un seul train par canton : la traction du canton est coupée si un train inconnu '
+          'ou l\'anti-collision est en cause. Souvent le « train inconnu » est un train déjà connu : dis lequel.',
+      actions: [
+        for (final u in inconnus)
+          for (final k in connus.where((x) => !trains.contains(x)).take(3))
+            ActionIncident('${u.nom} = ${k.nom}', () => identifierTrain(u.id, k.id)),
+        for (final u in inconnus) ActionIncident('Ignorer ${u.nom}', () => retirerTrain(u.id)),
+        const ActionIncident('Les deux sont là', _rien),
+      ],
+    );
+  }
+
+  static void _rien() {}
+
+  /// Après chaque passage sur un ILS : ILS manqués et trains inattendus.
+  void _noterPassage(String ils, String train) {
+    for (final m in c.suivi.dernierManques) {
+      final n = _manques[m] = (_manques[m] ?? 0) + 1;
+      final nom = _nomIls(m);
+      signaler(Incident(
+        cle: 'manque:$m',
+        gravite: n >= 2 ? GraviteIncident.attention : GraviteIncident.info,
+        titre: n >= 2 ? '$nom rate souvent les trains ($n fois)' : '$nom n\'a pas vu passer un train',
+        detail: n >= 2
+            ? 'Vérifie l\'aimant (à l\'avant, bon sens), la hauteur du capteur et son fil.'
+            : 'Le train a été recalé sur l\'ILS suivant : sa position est de nouveau fiable.',
+        actions: [ActionIncident('Compris', _rien)],
+      ));
+    }
+    if (c.suivi.dernierInattendu) {
+      final u = c.suivi.inconnus.where((x) => x.id == train).firstOrNull;
+      final connus = [for (final x in c.layout.trains) if (u == null || x.ecartement == u.ecartement) x];
+      signaler(Incident(
+        cle: 'inconnu:$train',
+        gravite: GraviteIncident.attention,
+        titre: 'Train détecté à ${_nomIls(ils)} sans être attendu',
+        detail: 'Si c\'est un train connu, dis lequel pour reprendre ses vitesses apprises ; sinon il sera à calibrer.',
+        actions: [
+          for (final k in connus.take(4)) ActionIncident('C\'est ${k.nom}', () => identifierTrain(train, k.id)),
+          ActionIncident('Ignorer', () => retirerTrain(train)),
+        ],
+      ));
+    }
+  }
+
+  /// Tag lu pour un train connu : proposé au placement, sauf s'il roule déjà
+  /// ailleurs sur le plan (deux tags identiques, lecture au mauvais endroit).
+  void _tagLuPour(TrainSimple t) {
+    final sid = t.position == null ? null : _sectionDe(t);
+    if (sid != null && section(sid).pct > 0) {
+      signaler(Incident(
+        cle: 'tag-marche:${t.id}',
+        gravite: GraviteIncident.attention,
+        titre: '« ${t.nom} » lu au lecteur, mais le plan le croit ailleurs et en marche',
+        detail: 'Deux trains portent-ils le même tag ? Sinon, replace-le ici pour recaler sa position.',
+        actions: [
+          ActionIncident('Le replacer ici', () {
+            tagLu = null;
+            c.placement.value = t.id;
+          }),
+          ActionIncident('Ignorer', _rien),
+        ],
+      ));
+      return;
+    }
+    tagLu = t.id;
+    notifyListeners();
+  }
+
+  void _tagInconnu(String uid) {
+    signaler(Incident(
+      cle: 'tag-inconnu:$uid',
+      gravite: GraviteIncident.info,
+      titre: 'Tag inconnu lu : $uid',
+      detail: 'Aucun train n\'y est associé. Associe-le à un train dans l\'onglet Trains, ou ignore-le.',
+      actions: [ActionIncident('Compris', _rien)],
+    ));
+  }
+
   @override
   void dispose() {
     // En quittant la simulation, on ne laisse pas rouler sans commande.
@@ -931,6 +1325,7 @@ class SimSession extends ChangeNotifier {
     _minuterie?.cancel();
     _horlogeTrains?.cancel();
     _horlogeAuto?.cancel();
+    _horlogeRampe?.cancel();
     _horlogePassages?.cancel();
     c.passagesFermes.clear();
     sonneur.dispose();

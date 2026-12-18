@@ -30,6 +30,11 @@ class Entretien {
   const Entretien(this.date, this.note);
 }
 
+List<double> _presets(dynamic v) {
+  final l = [for (final e in _l(v)) if (e is num) e.toDouble().clamp(5, 100).toDouble()];
+  return l.length == 3 ? l : [25, 45, 75];
+}
+
 class TrainSimple {
   final String id; // T1…
   String nom;
@@ -60,6 +65,9 @@ class TrainSimple {
   int seuilM;
   final List<Entretien> journal;
 
+  /// V5.8 : puissances (%) des trois préréglages de vitesse : lent, normal, rapide.
+  List<double> presets;
+
   double get depuisEntretienMm => math.max(0, distanceMm - distanceEntretienMm);
   bool get aEntretenir => seuilM > 0 && depuisEntretienMm >= seuilM * 1000;
 
@@ -83,8 +91,10 @@ class TrainSimple {
       this.tempsS = 0,
       this.seuilM = 500,
       List<Entretien>? journal,
+      List<double>? presets,
       Map<String, Map<int, double>>? mesures})
       : mesures = mesures ?? {},
+        presets = presets ?? [25, 45, 75],
         journal = journal ?? [];
 
   Map<String, dynamic> toJson() => {
@@ -102,6 +112,7 @@ class TrainSimple {
         'distance_entretien_mm': distanceEntretienMm.roundToDouble(),
         'temps_s': tempsS.roundToDouble(),
         'seuil_m': seuilM,
+        if (presets.length != 3 || presets[0] != 25 || presets[1] != 45 || presets[2] != 75) 'presets': presets,
         'journal': [for (final e in journal) {'date': e.date.toIso8601String(), 'note': e.note}],
         'mesures': {
           for (final e in mesures.entries) e.key: {for (final m in e.value.entries) '${m.key}': m.value}
@@ -122,6 +133,7 @@ class TrainSimple {
       distanceEntretienMm: _d(j['distance_entretien_mm']),
       tempsS: _d(j['temps_s']),
       seuilM: (j['seuil_m'] as num?)?.toInt() ?? 500,
+      presets: _presets(j['presets']),
       journal: [
         for (final e in (j['journal'] is List ? j['journal'] as List : const []))
           if (e is Map)

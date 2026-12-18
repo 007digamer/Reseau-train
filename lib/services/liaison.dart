@@ -258,6 +258,7 @@ class Liaison extends ChangeNotifier {
         _ecrire('STOP');
         change = true;
       } else if (m.type == TypeMessage.erreur) {
+        if (m.texte.contains('traction coupee')) _traction.clear(); // chien de garde de la carte
         message = 'Carte : ${m.texte}';
         change = true;
       }

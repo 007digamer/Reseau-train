@@ -87,13 +87,13 @@ void main() {
       final o = OptionsCroquis()
         ..impulsionMs = 350
         ..reposMs = 400
-        ..chienMs = 5000
+        ..chienMs = 8000
         ..debit = 9600
         ..debogage = false;
       final r = genere(l, opt: o);
       expect(r.code, contains('IMPULSION_MS = 350;'));
       expect(r.code, contains('REPOS_MS = 400;'));
-      expect(r.code, contains('CHIEN_DE_GARDE_MS = 5000;'));
+      expect(r.code, contains('CHIEN_DE_GARDE_MS = 8000;'));
       expect(r.code, contains('Serial.begin(9600);'));
       expect(r.code, contains('void dbg(const String& s) { }'));
       expect(r.code, contains('DBG BOBINE ON'));
@@ -101,7 +101,7 @@ void main() {
       // Par défaut : comme avant.
       final d = genere(l).code;
       expect(d, contains('IMPULSION_MS = 200;'));
-      expect(d, contains('CHIEN_DE_GARDE_MS = 3000'));
+      expect(d, contains('CHIEN_DE_GARDE_MS = 5000'));
       expect(d, contains('Serial.begin(115200);'));
       expect(d, contains('void dbg(const String& s) { envoyer(s); }'));
     });

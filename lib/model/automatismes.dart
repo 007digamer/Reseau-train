@@ -1,8 +1,10 @@
 // V4.6 : itinéraires, feux de signalisation, cantons (anti-collision) et
 // résultats du test du matériel. Enregistrés dans le plan.
+import 'conduite.dart';
 import 'horaires.dart';
 import 'layout.dart' show Emplacement;
 
+export 'conduite.dart';
 export 'horaires.dart';
 
 Map<String, dynamic> _m(dynamic v) => v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
@@ -208,9 +210,13 @@ class Automatismes {
   final ReglagesAuto auto;
   final ReglagesSons sons;
 
+  /// V5.8 : conduite à la main (progressivité, ralentissements, incertitude).
+  final ReglagesConduite conduite;
+
   Automatismes(
       {ReglagesAuto? auto,
       ReglagesSons? sons,
+      ReglagesConduite? conduite,
       List<Itineraire>? itineraires,
       List<Feu>? feux,
       List<Canton>? cantons,
@@ -221,6 +227,7 @@ class Automatismes {
       Map<String, String>? tests})
       : auto = auto ?? ReglagesAuto(),
         sons = sons ?? ReglagesSons(),
+        conduite = conduite ?? ReglagesConduite(),
         itineraires = itineraires ?? [],
         feux = feux ?? [],
         cantons = cantons ?? [],
@@ -268,6 +275,7 @@ class Automatismes {
         'tests': tests,
         'auto': auto.toJson(),
         'sons': sons.toJson(),
+        if (!conduite.parDefaut) 'conduite': conduite.toJson(),
       };
 
   factory Automatismes.fromJson(dynamic v) {
@@ -275,6 +283,7 @@ class Automatismes {
     return Automatismes(
       auto: ReglagesAuto.fromJson(j['auto']),
       sons: ReglagesSons.fromJson(j['sons']),
+      conduite: ReglagesConduite.fromJson(j['conduite']),
       itineraires: [for (final e in _l(j['itineraires'])) Itineraire.fromJson(_m(e))],
       feux: [for (final e in _l(j['feux'])) Feu.fromJson(_m(e))],
       cantons: [for (final e in _l(j['cantons'])) Canton.fromJson(_m(e))],

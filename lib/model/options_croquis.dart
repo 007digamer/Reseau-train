@@ -32,7 +32,7 @@ class OptionsCroquis {
   // --- Sécurité et temps ---
   int impulsionMs; // durée d'une impulsion de bobine d'aiguillage
   int reposMs; // recharge entre deux aiguillages
-  int chienMs; // sans nouvelle de l'application : traction coupée
+  int chienMs; // sans nouvelle de l'application : traction coupée (5 s par défaut)
   int debit; // bauds de la liaison série (USB et pont)
 
   // --- Fonctions incluses ---
@@ -60,7 +60,7 @@ class OptionsCroquis {
     this.passerelle = '',
     this.impulsionMs = 200,
     this.reposMs = 150,
-    this.chienMs = 3000,
+    this.chienMs = 5000,
     this.debit = 115200,
     this.boutons = true,
     this.lumieres = true,
