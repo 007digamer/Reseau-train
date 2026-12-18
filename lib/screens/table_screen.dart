@@ -10,6 +10,7 @@ import '../model/layout.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
 import '../widgets/num_field.dart';
+import '../tutoriel/ancres.dart';
 
 class ResultatTable {
   final List<RectSupport> rectangles;
@@ -40,6 +41,7 @@ class TableScreen extends StatefulWidget {
   static Future<ResultatTable?> ouvrir(BuildContext context,
           {required List<RectSupport> initial, required bool aVerifier, required String titre, required String valider}) =>
       Navigator.of(context).push(MaterialPageRoute<ResultatTable>(
+          settings: const RouteSettings(name: kRouteMasquee),
           builder: (_) => TableScreen(initial: initial, aVerifier: aVerifier, titre: titre, valider: valider)));
 
   @override

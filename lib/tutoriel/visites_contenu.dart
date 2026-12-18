@@ -87,11 +87,13 @@ Visite visiteBase() => Visite([
           'La croix en haut de la bulle quitte la visite à tout moment.',
         ],
       ),
-      _info(
-        'Les réseaux',
-        'Ici, la liste de tes **réseaux** (un réseau = un circuit). Aucun n\'existe encore ? '
-            'Touche **Nouveau réseau** pour en créer un, puis relance cette visite.',
+      _geste(
+        'Crée ton premier réseau',
+        'Aucun réseau n\'existe encore (un réseau = un circuit). Crée-en un : donne-lui un nom, '
+            'valide la table, et la visite continue toute seule.',
         'accueil-nouveau',
+        'Touche « Nouveau réseau »',
+        () => tutoOnglet.value != null,
         ctx: Ctx.accueil,
         ignorer: () => tutoOnglet.value != null || rectAncre('accueil-reseau-0') != null,
       ),
@@ -102,6 +104,7 @@ Visite visiteBase() => Visite([
         'Touche le nom du réseau',
         () => tutoOnglet.value != null,
         ctx: Ctx.accueil,
+        ignorer: () => rectAncre('accueil-reseau-0') == null,
       ),
       _geste(
         'Va sur « Simulation »',
@@ -227,8 +230,7 @@ Visite visiteBase() => Visite([
       _carte(
         'C\'est tout !',
         'Tu sais ouvrir un réseau, ouvrir le pilotage, faire rouler un train, changer un aiguillage et tout arrêter.',
-        astuce: 'Pour aller plus loin : bouton « Guide complet » de l\'écran d\'accueil. '
-            'Chaque chapitre a un bouton « Me montrer à l\'écran ».',
+        astuce: 'Pour aller plus loin : bouton « Guide complet » de l\'écran d\'accueil.',
       ),
     ]);
 

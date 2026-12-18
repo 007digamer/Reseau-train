@@ -60,6 +60,44 @@ bool contexteSatisfait(Ctx requis, Ctx actuel) {
   }
 }
 
+/// Nombre d'écrans de saisie ouverts par-dessus l'appli (dialogues, menus, routes
+/// nommées [kRouteMasquee]) : la visite guidée s'efface tant qu'il y en a un.
+final ValueNotifier<int> tutoMasques = ValueNotifier<int>(0);
+
+/// Nom de route à donner à un écran plein page que la visite ne doit pas couvrir.
+const String kRouteMasquee = 'tuto-masquee';
+
+bool _routeMasquee(Route<dynamic>? r) => r is PopupRoute || r?.settings.name == kRouteMasquee;
+
+/// À passer à `MaterialApp.navigatorObservers`.
+class ObservateurTuto extends NavigatorObserver {
+  void _delta(int d) {
+    final v = tutoMasques.value + d;
+    tutoMasques.value = v < 0 ? 0 : v;
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (_routeMasquee(route)) _delta(1);
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (_routeMasquee(route)) _delta(-1);
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (_routeMasquee(route)) _delta(-1);
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    if (_routeMasquee(oldRoute)) _delta(-1);
+    if (_routeMasquee(newRoute)) _delta(1);
+  }
+}
+
 final Map<String, GlobalKey> _cles = <String, GlobalKey>{};
 final Map<String, Rect? Function()> _dynamiques = <String, Rect? Function()>{};
 

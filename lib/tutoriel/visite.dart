@@ -92,7 +92,14 @@ void arreterVisite() {
 /// Couche à ajouter dans `MaterialApp.builder` (voir `coucheDebug`).
 Widget coucheVisite() => ValueListenableBuilder<Visite?>(
       valueListenable: visiteActive,
-      builder: (context, v, _) => v == null ? const SizedBox.shrink() : VisiteGuidee(key: ObjectKey(v), visite: v),
+      builder: (context, v, _) => v == null
+          ? const SizedBox.shrink()
+          : ValueListenableBuilder<int>(
+              valueListenable: tutoMasques,
+              // Offstage : la visite garde son état (étape courante) mais le voile ne
+              // couvre plus le dialogue ou l'écran de saisie ouvert par-dessus.
+              builder: (context, n, _) => Offstage(offstage: n > 0, child: VisiteGuidee(key: ObjectKey(v), visite: v)),
+            ),
     );
 
 const List<String> _nomsOnglets = ['Conception', 'Simulation', 'Trains'];
@@ -249,7 +256,9 @@ class _VisiteGuideeState extends State<VisiteGuidee> {
 
   void _tic() {
     if (!mounted) return;
-    if (_arme && detourVers(_e, contexteActuel()) == null && _e.fait!()) {
+    // Le geste est jugé AVANT le détour : ouvrir un réseau change d'écran, ce qui
+    // ne doit pas renvoyer l'utilisateur en arrière (boucle « d'abord par ici »).
+    if (_arme && _e.fait!()) {
       _suivant();
       return;
     }
@@ -262,7 +271,7 @@ class _VisiteGuideeState extends State<VisiteGuidee> {
     final taille = MediaQuery.sizeOf(context);
     final ecran = Offset.zero & taille;
     final e = _e;
-    final detour = detourVers(e, contexteActuel());
+    final detour = (_arme && e.fait!()) ? null : detourVers(e, contexteActuel());
     final actif = detour ?? e;
     final spec = actif.ancre;
     final ancre = spec == null ? null : ancrePresente(spec);
@@ -280,7 +289,7 @@ class _VisiteGuideeState extends State<VisiteGuidee> {
       child: Stack(children: [
         // Voile avec un trou autour de l'élément éclairé.
         Positioned.fill(
-          child: IgnorePointer(child: CustomPaint(painter: _PeintreVoile(trou, Colors.black.withAlpha(0xB0)))),
+          child: IgnorePointer(child: CustomPaint(painter: _PeintreVoile(trou, Colors.black.withAlpha(0x66)))),
         ),
         // Le voile bloque les touchers, sauf dans le trou s'il est jouable.
         if (trou == null)
@@ -295,21 +304,7 @@ class _VisiteGuideeState extends State<VisiteGuidee> {
         if (trou != null)
           Positioned.fromRect(
             rect: trou,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.white, width: 3),
-                  boxShadow: [
-                    BoxShadow(
-                      color: p.accent.withAlpha(0xC0),
-                      blurRadius: 10 + 10 * pulse,
-                      spreadRadius: 1 + 3 * pulse,
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            child: IgnorePointer(child: CustomPaint(painter: _PeintreCadre(p.accent, pulse))),
           ),
         Positioned.fill(
           child: CustomSingleChildLayout(
@@ -323,7 +318,8 @@ class _VisiteGuideeState extends State<VisiteGuidee> {
 
   Widget _bulle(BuildContext context, Pal p, EtapeVisite e, EtapeVisite? detour, bool ancreOk) {
     final actif = detour ?? e;
-    final style = TextStyle(fontSize: 14, height: 1.42, color: p.texte);
+    final style = TextStyle(fontSize: 17, height: 1.42, color: p.texte);
+    const boutons = TextStyle(fontSize: 16, fontWeight: FontWeight.w600);
     final precedente = detour == null ? _precedente(_i) : -1;
     final derniere = _prochaine(_i) < 0;
     return Padding(
@@ -341,14 +337,14 @@ class _VisiteGuideeState extends State<VisiteGuidee> {
               Expanded(
                 child: Text(
                   detour != null ? 'POUR CONTINUER' : 'ÉTAPE ${_i + 1} SUR ${_etapes.length}',
-                  style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 0.8, color: p.accent),
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, letterSpacing: 0.8, color: p.accent),
                 ),
               ),
               IconButton(
                 key: const ValueKey('visite-quitter'),
                 visualDensity: VisualDensity.compact,
                 onPressed: arreterVisite,
-                icon: const IconeFine(Ic.fermer, taille: 18),
+                icon: const IconeFine(Ic.fermer, taille: 22),
               ),
             ]),
             Flexible(
@@ -358,19 +354,19 @@ class _VisiteGuideeState extends State<VisiteGuidee> {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(actif.titre,
                         key: const ValueKey('visite-titre'),
-                        style: TextStyle(fontFamily: kPoliceTitres, fontSize: 18, height: 1.2, color: p.texte)),
+                        style: TextStyle(fontFamily: kPoliceTitres, fontSize: 22, height: 1.2, color: p.texte)),
                     const SizedBox(height: 6),
                     texteRiche(actif.texte, style),
                     if (actif.puces.isNotEmpty) ...[
                       const SizedBox(height: 8),
-                      construireBloc(context, puces(actif.puces), taille: 13.5),
+                      construireBloc(context, puces(actif.puces), taille: 16),
                     ],
-                    if (actif.astuce != null) construireBloc(context, astuce(actif.astuce!), taille: 13.5),
+                    if (actif.astuce != null) construireBloc(context, astuce(actif.astuce!), taille: 16),
                     if (!ancreOk)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Text('Cet élément n\'est pas affiché pour le moment.',
-                            style: TextStyle(fontSize: 12.5, color: p.attention)),
+                            style: TextStyle(fontSize: 14.5, color: p.attention)),
                       ),
                     if (actif.consigne != null)
                       Container(
@@ -382,11 +378,11 @@ class _VisiteGuideeState extends State<VisiteGuidee> {
                           border: Border.all(color: p.accent),
                         ),
                         child: Row(children: [
-                          Icon(Icons.touch_app_outlined, size: 20, color: p.accent),
+                          Icon(Icons.touch_app_outlined, size: 24, color: p.accent),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(actif.consigne!,
-                                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: p.accent)),
+                                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.accent)),
                           ),
                         ]),
                       ),
@@ -400,13 +396,21 @@ class _VisiteGuideeState extends State<VisiteGuidee> {
                 child: Row(children: [
                   if (precedente >= 0)
                     TextButton(
-                        key: const ValueKey('visite-precedent'), onPressed: _precedent, child: const Text('Précédent')),
+                        key: const ValueKey('visite-precedent'),
+                        style: TextButton.styleFrom(textStyle: boutons),
+                        onPressed: _precedent,
+                        child: const Text('Précédent')),
                   const Spacer(),
                   if (_arme)
-                    TextButton(key: const ValueKey('visite-passer'), onPressed: _suivant, child: const Text('Passer'))
+                    TextButton(
+                        key: const ValueKey('visite-passer'),
+                        style: TextButton.styleFrom(textStyle: boutons),
+                        onPressed: _suivant,
+                        child: const Text('Passer'))
                   else
                     FilledButton(
                         key: const ValueKey('visite-suivant'),
+                        style: FilledButton.styleFrom(textStyle: boutons),
                         onPressed: _suivant,
                         child: Text(derniere ? 'Terminer' : 'Suivant')),
                   const SizedBox(width: 8),
@@ -417,6 +421,43 @@ class _VisiteGuideeState extends State<VisiteGuidee> {
       ),
     );
   }
+}
+
+/// Cadre lumineux : trait blanc fin + halo orange translucide dessiné seulement
+/// à l'extérieur, pour que le contenu éclairé reste parfaitement lisible.
+class _PeintreCadre extends CustomPainter {
+  _PeintreCadre(this.couleur, this.pulse);
+  final Color couleur;
+  final double pulse;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rr = RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(10));
+    canvas.save();
+    canvas.clipPath(Path()
+      ..addRect((Offset.zero & size).inflate(60))
+      ..addRRect(rr)
+      ..fillType = PathFillType.evenOdd);
+    canvas.drawRRect(
+      rr,
+      Paint()
+        ..color = couleur.withAlpha(0x70)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5 + 3 * pulse
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, 5 + 4 * pulse),
+    );
+    canvas.restore();
+    canvas.drawRRect(
+      rr,
+      Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_PeintreCadre old) => old.pulse != pulse || old.couleur != couleur;
 }
 
 class _PeintreVoile extends CustomPainter {
@@ -442,7 +483,7 @@ class _DelegueBulle extends SingleChildLayoutDelegate {
   _DelegueBulle(this.cible);
   final Rect? cible;
 
-  static const double _largeurMax = 400;
+  static const double _largeurMax = 460;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints c) =>

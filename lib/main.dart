@@ -8,6 +8,7 @@ import 'services/plein_ecran.dart';
 import 'services/reglages.dart';
 import 'theme/theme.dart';
 import 'version.dart';
+import 'tutoriel/ancres.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -34,6 +35,7 @@ class ReseauxApp extends StatelessWidget {
         theme: construireTheme(Brightness.light),
         darkTheme: construireTheme(Brightness.dark),
         builder: coucheDebug,
+        navigatorObservers: [ObservateurTuto()],
         home: const ProjetsScreen(),
       ),
     );
