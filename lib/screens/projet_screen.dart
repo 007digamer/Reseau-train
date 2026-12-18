@@ -63,6 +63,7 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
     }
     if (!mounted) return;
     await _sauver();
+    debugVisible.value = false; // la fenêtre de débogage est réservée au propriétaire
     setState(() => _invite = true);
     reglerPleinEcran(true);
   }
