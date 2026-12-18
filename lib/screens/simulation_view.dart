@@ -64,7 +64,7 @@ class _SimulationViewState extends State<SimulationView> {
     final res = Rect.fromPoints(o + c.versEcran(b.topLeft), o + c.versEcran(b.bottomRight));
     // Un petit aiguillage reste visible et touchable.
     final centre = res.center;
-    return Rect.fromCenter(centre: centre, width: math.max(res.width, 56), height: math.max(res.height, 56));
+    return Rect.fromCenter(center: centre, width: math.max(res.width, 56), height: math.max(res.height, 56));
   }
 
   @override
