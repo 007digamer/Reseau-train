@@ -131,7 +131,7 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           $pfx = Join-Path $PWD 'reseaux-certificat.pfx'
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_B64))
-          dart run msix:create --build-windows false --display-name "Réseaux" --publisher-display-name "Antoine" --identity-name "fr.antoine.reseaux" --publisher "CN=Reseaux Antoine" --msix-version 5.8.0.0 --capabilities "internetClient,privateNetworkClientServer" --certificate-path $pfx --certificate-password $env:PFX_MDP --install-certificate false --output-path "$PWD/dist" --output-name Reseaux
+          dart run msix:create --build-windows false --display-name "Réseaux" --publisher-display-name "Antoine" --identity-name "fr.antoine.reseaux" --publisher "CN=Reseaux Antoine" --version 5.8.0.0 --capabilities "internetClient,privateNetworkClientServer" --certificate-path $pfx --certificate-password $env:PFX_MDP --install-certificate false --output-path "$PWD/dist" --output-name Reseaux
           $c = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($pfx, $env:PFX_MDP)
           Export-Certificate -Cert $c -FilePath "$PWD/dist/reseaux-certificat.cer" | Out-Null
           Copy-Item tool/windows/Installer-Reseaux.ps1 dist/
