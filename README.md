@@ -8,7 +8,10 @@ Flutter 3 (Dart 3) · Android 11+ (Galaxy Tab S5e, paysage) et Windows.
 1. Crée un dépôt GitHub (privé possible) et envoie-y le contenu de ce dossier.
 2. Onglet **Actions** : le workflow **Build** démarre tout seul (ou « Run workflow »).
 3. À la fin (~8 min) : run > **Artifacts** > `reseaux-android-apk` → `app-release.apk`.
-   La version Windows est dans `reseaux-windows` (dossier à dézipper, lancer `reseaux.exe`).
+   La version Windows est dans `reseaux-windows` (dossier à dézipper, lancer `reseaux.exe`). Si Windows affiche « appareil non sécurisé » : double-clic sur `Debloquer.cmd` (dans le dossier) puis relancer — ou, mieux, installation signée (ci-dessous).
+   **Installation Windows signée (usage perso, recommandé)** : une seule fois, sur ton PC, `tool/windows/Creer-Certificat.ps1` crée ton certificat personnel ; colle les deux valeurs affichées dans les secrets GitHub `WINDOWS_PFX_B64` et `WINDOWS_PFX_PASSWORD`. Le CI produit alors `reseaux-windows-msix` : lance `Installer-Reseaux.ps1` (clic droit → Exécuter avec PowerShell) sur chaque PC, il fait confiance à ton certificat puis installe l'appli.
+   **Synchro tablette ↔ PC** : accueil → « Synchroniser (Wi-Fi) » (même réseau Wi-Fi, code à 6 chiffres). Des sauvegardes automatiques sont gardées (« Sauvegardes »).
+   **Mode invité** : menu ⋮ d'un réseau → « Mode invité » ; sortie par appui long de 3 s sur le cadenas.
 4. Copie l'APK sur la tablette, ouvre-le, autorise « sources inconnues ».
 5. Mise à jour sur place : Android refuse une APK signée par une autre clé. Sans réglage, chaque run CI utilise une clé neuve → **exporter ses plans** (menu ⋮) puis désinstaller avant d'installer. Pour une clé fixe : sur ton PC, `keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -validity 10000 -dname "CN=Android Debug,O=Android,C=US"`, puis `base64 -w0 debug.keystore` (ou `certutil -encode` sous Windows) et colle le texte dans le secret GitHub `DEBUG_KEYSTORE_B64`.
 
