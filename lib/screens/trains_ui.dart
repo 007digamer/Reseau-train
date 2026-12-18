@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../editor/editor_controller.dart';
+import '../logic/conduite.dart';
 import '../logic/parcours.dart';
 import '../logic/sim_session.dart';
 import '../logic/suivi_trains.dart';
@@ -163,6 +164,11 @@ Future<void> dialogueTrain(BuildContext context, SimSession s, TrainSimple t) as
   var longueur = '${t.longueurMm.round()}';
   var effacer = false;
   var ecartement = t.ecartement;
+  final presets = List<double>.of(t.presets);
+  final regle = c.layout.automatismes.auto.trains[t.id];
+  final aut = c.layout.automatismes.auto;
+  var accel = '${(regle?.accel ?? aut.accel).round()}';
+  var frein = '${(regle?.frein ?? aut.frein).round()}';
   final r = await showDialog<String>(
     context: context,
     builder: (ctx) => StatefulBuilder(
@@ -188,6 +194,43 @@ Future<void> dialogueTrain(BuildContext context, SimSession s, TrainSimple t) as
                 selected: {ecartement},
                 onSelectionChanged: (v) => maj(() => ecartement = v.first),
               ),
+              const SizedBox(height: 12),
+              const Text('Conduite', style: TextStyle(fontWeight: FontWeight.w600)),
+              Row(children: [
+                for (var i = 0; i < 3; i++)
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: TextFormField(
+                          key: ValueKey('preset-train-$i'),
+                          initialValue: '${presets[i].round()}',
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(labelText: '${kNomsPresets[i]} (%)'),
+                          onChanged: (v) => presets[i] = (double.tryParse(v) ?? presets[i]).clamp(5, 100).toDouble()),
+                    ),
+                  ),
+              ]),
+              Row(children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: TextFormField(
+                        key: const ValueKey('train-accel'),
+                        initialValue: accel,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Démarrage (% par s)'),
+                        onChanged: (v) => accel = v),
+                  ),
+                ),
+                Expanded(
+                  child: TextFormField(
+                      key: const ValueKey('train-frein'),
+                      initialValue: frein,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Freinage (% par s)'),
+                      onChanged: (v) => frein = v),
+                ),
+              ]),
               const SizedBox(height: 12),
               const Text('Vitesses apprises', style: TextStyle(fontWeight: FontWeight.w600)),
               if (t.mesures.isEmpty || effacer)
@@ -222,6 +265,15 @@ Future<void> dialogueTrain(BuildContext context, SimSession s, TrainSimple t) as
     if (nom.trim().isNotEmpty) t.nom = nom.trim();
     t.ecartement = ecartement;
     t.longueurMm = (double.tryParse(longueur) ?? t.longueurMm).clamp(40, 2000).toDouble();
+    t.presets = presets;
+    // La progressivité du train n'est enregistrée que si elle diffère de la générale.
+    final a = double.tryParse(accel), f = double.tryParse(frein);
+    final rt = c.layout.automatismes.auto.trains[t.id];
+    if (rt != null || (a != null && a.round() != aut.accel.round()) || (f != null && f.round() != aut.frein.round())) {
+      final x = c.layout.automatismes.auto.train(t.id);
+      if (a != null) x.accel = a.clamp(1, 100).toDouble();
+      if (f != null) x.frein = f.clamp(1, 100).toDouble();
+    }
   });
   if (effacer) c.noter(t.mesures.clear);
 }

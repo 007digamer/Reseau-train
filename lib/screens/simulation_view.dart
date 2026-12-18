@@ -16,6 +16,7 @@ import '../view3d/vue3d.dart';
 import 'auto_ui.dart';
 import 'automatismes_ui.dart';
 import 'barre_lignes.dart';
+import 'incidents_ui.dart';
 import '../tutoriel/ancres.dart';
 import 'panneau_pilotage.dart';
 import 'trains_ui.dart';
@@ -28,11 +29,19 @@ enum ModeSimulation { plan, vue3d, cablage, blocs }
 /// Le moteur de programmes et les commandes vivent dans [SimSession].
 class SimulationView extends StatefulWidget {
   const SimulationView(
-      {super.key, required this.c, required this.plein, required this.onPlein, required this.onQuitter});
+      {super.key,
+      required this.c,
+      required this.plein,
+      required this.onPlein,
+      required this.onQuitter,
+      this.onInvite});
   final EditorController c;
   final bool plein;
   final ValueChanged<bool> onPlein;
   final VoidCallback onQuitter;
+
+  /// V5.8 : passe en mode invité (conduite seule, réglages verrouillés).
+  final VoidCallback? onInvite;
 
   @override
   State<SimulationView> createState() => _SimulationViewState();
@@ -352,6 +361,13 @@ class _SimulationViewState extends State<SimulationView> {
         Positioned.fill(key: _cleZone, child: AncreTuto('sim-plan', child: ClipRect(child: _contenu()))),
         if (_mode == ModeSimulation.plan || _mode == ModeSimulation.vue3d)
           Positioned(top: 12, left: 70, right: 70, child: Center(child: _bandeau(Pal.of(context)))),
+        // V5.8 : incidents (liaison coupée, ILS manqué, deux trains dans un canton…).
+        Positioned(
+          top: 64,
+          left: _panneau ? kLargeurPanneau + 12 : 70,
+          right: 70,
+          child: Center(child: BandeauIncidents(session: _session)),
+        ),
         if (_panneau)
           Positioned(
             left: 0,
@@ -449,6 +465,8 @@ class _SimulationViewState extends State<SimulationView> {
                               () => puis(_basculerDebug),
                               actif: v),
                         ),
+                        if (widget.onInvite != null)
+                          ligne(const ValueKey('menu-invite'), Ic.options, 'Mode invité', () => puis(widget.onInvite!)),
                         const Divider(height: 1),
                         ligne(const ValueKey('menu-quitter'), Ic.reduire, 'Quitter le plein écran', () => puis(() => widget.onPlein(false))),
                       ]);

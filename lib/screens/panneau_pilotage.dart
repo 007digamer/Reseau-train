@@ -2,6 +2,7 @@
 // aiguillages, de la traction, des plaques, lampes, relais et programmes.
 import 'package:flutter/material.dart';
 
+import '../logic/conduite.dart';
 import '../logic/firmware.dart';
 import '../model/composants.dart';
 import '../model/layout.dart';
@@ -12,6 +13,7 @@ import '../theme/icones.dart';
 import '../theme/theme.dart';
 import '../tutoriel/ancres.dart';
 import 'automatismes_ui.dart';
+import 'conduite_ui.dart';
 import 'dialogue_firmware.dart';
 import 'test_materiel.dart';
 import 'trains_ui.dart';
@@ -305,24 +307,47 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
           Switch(value: etat.pct > 0, onChanged: (v) => s.commanderSection(id, pct: v ? 100 : 0)),
         ]
         else ...[
-          Text('${etat.pct.round()} % · ${tensionRailV(source, etat.pct, railMax: s.c.layout.tensionRailMaxV).toStringAsFixed(1).replaceAll('.', ',')} V',
+          Text(
+              '${etat.pct.round()} %${(s.consigne(id) - etat.pct).abs() >= 1 ? ' → ${s.consigne(id).round()} %' : ''} · ${tensionRailV(source, etat.pct, railMax: s.c.layout.tensionRailMaxV).toStringAsFixed(1).replaceAll('.', ',')} V',
               key: ValueKey('traction-$id'), style: TextStyle(fontSize: 12, color: p.texteDoux)),
           const SizedBox(width: 6),
           OutlinedButton(
-              onPressed: () => s.commanderSection(id, avant: !etat.avant),
-              child: Text(etat.avant ? 'Avant ▶' : '◀ Arrière')),
+              key: ValueKey('sens-$id'),
+              onPressed: () => s.piloterSection(id, avant: !s.sensVoulu(id)),
+              child: Text(s.sensVoulu(id) ? 'Avant ▶' : '◀ Arrière')),
         ],
       ]),
-      if (!toutOuRien)
+      if (!toutOuRien) ...[
         Slider(
-          value: etat.pct.clamp(0, 100).toDouble(),
+          value: s.consigne(id).clamp(0, 100).toDouble(),
           max: 100,
           divisions: 20,
-          onChanged: (v) => s.commanderSection(id, pct: v),
+          onChanged: (v) => s.piloterSection(id, pct: v),
         ),
+        _presets(p, id),
+      ],
     ]);
     // V4 : les autres lignes sont estompées mais restent commandables.
     return Opacity(opacity: isolee == null || isolee == id ? 1 : 0.4, child: bloc);
+  }
+
+  /// Préréglages de vitesse du train posé dans la section (sinon valeurs par défaut).
+  Widget _presets(Pal p, String id) {
+    final t = s.trainDeSection(id);
+    final valeurs = t?.presets ?? kPresetsDefaut;
+    return Wrap(spacing: 6, runSpacing: 4, children: [
+      ActionChip(
+          key: ValueKey('preset-stop-$id'),
+          visualDensity: VisualDensity.compact,
+          label: const Text('Stop'),
+          onPressed: () => s.piloterSection(id, pct: 0)),
+      for (var i = 0; i < 3; i++)
+        ActionChip(
+            key: ValueKey('preset-$i-$id'),
+            visualDensity: VisualDensity.compact,
+            label: Text('${kNomsPresets[i]} ${valeurs[i].round()} %'),
+            onPressed: () => s.piloterSection(id, pct: valeurs[i])),
+    ]);
   }
 
   int _onglet = 0;
@@ -339,6 +364,12 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
             icon: const IconeFine(Ic.coche),
             label: const Text('Test du matériel…'),
           ),
+        ),
+        TextButton.icon(
+          key: const ValueKey('reglages-conduite'),
+          onPressed: () => dialogueConduite(context, s),
+          icon: const IconeFine(Ic.options),
+          label: const Text('Conduite : progressivité, ralentissements…'),
         ),
         AncreTuto(
           'pilotage-croquis',

@@ -1165,7 +1165,7 @@ class SimSession extends ChangeNotifier {
         if (!registre.contient(cle) && !_ecartes.contains(cle)) {
           signaler(_incidentIncertain(t, sid, false));
         }
-        if (arreter) {
+        if (arreter && sid != null) {
           _incertainArrete.add(t.id);
           _consignes.remove(sid);
           commanderSection(sid, pct: 0);

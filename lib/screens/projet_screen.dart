@@ -19,6 +19,7 @@ import '../tutoriel/visite.dart';
 import '../tutoriel/visites_contenu.dart';
 import 'catalogue_editor_screen.dart';
 import 'conception_view.dart';
+import 'invite_view.dart';
 import 'nfc_view.dart';
 import 'simulation_view.dart';
 import 'table_screen.dart';
@@ -48,7 +49,29 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
   int _onglet = 0; // 0 Conception · 1 Simulation · 2 NFC
   bool _plein = true; // simulation en plein écran
 
-  bool get _immersif => _onglet == 1 && _plein;
+  /// V5.8 : mode invité (conduite seule). Non conservé si l'appli redémarre.
+  bool _invite = false;
+
+  bool get _immersif => _invite || (_onglet == 1 && _plein);
+
+  /// Passe en mode invité après avoir rappelé comment en sortir.
+  Future<void> _entrerInvite() async {
+    if (!await confirmer(context,
+        'Passer en mode invité ?\n\nSeule la conduite reste accessible (trains, aiguillages, lumières). '
+        'Pour en sortir : maintiens le cadenas en haut du panneau pendant 3 secondes.')) {
+      return;
+    }
+    if (!mounted) return;
+    await _sauver();
+    setState(() => _invite = true);
+    reglerPleinEcran(true);
+  }
+
+  void _sortirInvite() {
+    if (!mounted) return;
+    setState(() => _invite = false);
+    reglerPleinEcran(_immersif);
+  }
 
   @override
   void initState() {
@@ -219,6 +242,8 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
         }
       case 'prise_en_main':
         lancerVisite(visiteBase());
+      case 'invite':
+        await _entrerInvite();
     }
   }
 
@@ -227,6 +252,22 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
     final p = Pal.of(context);
     final simulation = _onglet == 1;
     final immersif = _immersif;
+    if (_invite) {
+      // Le retour du système ne quitte pas le mode invité.
+      return PopScope(
+        canPop: false,
+        child: Scaffold(
+          backgroundColor: p.fond,
+          body: SafeArea(
+            top: false,
+            bottom: false,
+            left: false,
+            right: false,
+            child: InviteView(c: c, onSortir: _sortirInvite),
+          ),
+        ),
+      );
+    }
     return PopScope(
       canPop: !simulation,
       onPopInvokedWithResult: (fait, _) {
@@ -269,7 +310,8 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
                         c: c,
                         plein: _plein,
                         onPlein: _changerPlein,
-                        onQuitter: () => _changerOnglet(0))
+                        onQuitter: () => _changerOnglet(0),
+                        onInvite: _entrerInvite)
                     : const SizedBox.shrink(),
                 NfcView(c: c, actif: _onglet == 2),
               ]),
@@ -382,6 +424,7 @@ class _BarreHaut extends StatelessWidget {
               const PopupMenuItem(value: 'debug', child: Text('Fenêtre de débogage')),
               const PopupMenuItem(value: 'guide', child: Text('Guide complet')),
               const PopupMenuItem(value: 'prise_en_main', child: Text('Prise en main')),
+              const PopupMenuItem(value: 'invite', child: Text('Mode invité (conduite seule)')),
               PopupMenuItem(value: 'theme', child: Text(libelleModeTheme(mode))),
             ],
           )),
