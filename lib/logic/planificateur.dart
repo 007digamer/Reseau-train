@@ -109,6 +109,7 @@ class Planificateur {
 
   /// Surcoût (mm) d'un demi-tour au départ.
   static const double penaliteDemiTour = 400;
+  static const double penaliteChangement = 5;
   static const int maxNoeuds = 30000;
 
   /// Cherche un chemin de [depart] à l'emplacement [cible]. [bloquees] : sections
@@ -118,6 +119,7 @@ class Planificateur {
   PlanChemin? chercher(PointVoie depart, Emplacement cible,
       {Set<String> bloquees = const {},
       Map<String, int> imposes = const {},
+      Map<String, int> actuels = const {},
       ChoixChemin choix = ChoixChemin.plusCourt,
       double maxMm = 60000}) {
     final cibles = v.ciblesDe(cible);
@@ -203,6 +205,9 @@ class Planificateur {
             nouveaux = {...n.affectes, autre.rail: etat};
             ordre = [...n.ordre, autre.rail];
             if (choix == ChoixChemin.moinsAiguillages) surcout = penaliteAiguillage;
+            // À coût égal, on préfère ne pas manœuvrer l'aiguillage.
+            final a = actuels[autre.rail];
+            if (a != null && a != etat) surcout += penaliteChangement;
           }
         }
         final geom = dB.chemins[pi].geom;
@@ -235,6 +240,7 @@ class Planificateur {
   PlanChemin? chercherVia(PointVoie depart, List<Emplacement> cibles,
       {Set<String> bloquees = const {},
       Map<String, int> imposes = const {},
+      Map<String, int> actuels = const {},
       ChoixChemin choix = ChoixChemin.plusCourt,
       bool demiTourPermis = true}) {
     if (cibles.isEmpty) return null;
@@ -247,7 +253,7 @@ class Planificateur {
       final rails = <String>[];
       PointVoie? arrivee;
       for (final c in cibles) {
-        final r = chercher(courant, c, bloquees: bloquees, imposes: affectes, choix: choix);
+        final r = chercher(courant, c, bloquees: bloquees, imposes: affectes, actuels: actuels, choix: choix);
         if (r == null) return null;
         for (final e in r.aiguillages.entries) {
           affectes[e.key] = e.value;

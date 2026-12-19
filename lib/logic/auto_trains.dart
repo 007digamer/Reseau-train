@@ -18,6 +18,9 @@ class EtatAuto {
   double delaiFrein = 0; // s avant de freiner
   double resteAttente = 0; // s
   double? departHeure; // minute du réseau du départ prévu
+
+  /// V5.9 : tirage (arrêt ou non) par gare pour la promenade au hasard.
+  final Map<String, bool> tirages = {};
 }
 
 /// Une gare devant le train : distance (mm) ou null si elle n'est pas sur la route.
@@ -35,6 +38,34 @@ class PiloteAuto {
   final math.Random _rnd;
   final Map<String, EtatAuto> etats = {};
 
+  // V5.9 : trains en mission (itinéraire de gare à gare) ----------------------
+  /// Train -> gare où il doit s'arrêter ; il ignore toutes les autres gares.
+  final Map<String, String> cibles = {};
+
+  /// Train -> vitesse de croisière (%) et attente en gare (s) imposées par la mission.
+  final Map<String, double> vitessesMission = {}, attentesMission = {};
+
+  /// Trains qui attendent que la mission ait réglé les aiguillages de leur trajet.
+  final Set<String> retenus = {};
+
+  /// Trains qui doivent s'arrêter en route : le chemin prévu est occupé.
+  final Set<String> bloques = {};
+
+  /// Seuls les trains en mission sont pilotés (mode lancé par un itinéraire).
+  bool solo = false;
+
+  bool enMission(String train) => cibles.containsKey(train) || retenus.contains(train);
+
+  /// Reprend la promenade libre pour ce train (fin de mission).
+  void liberer(String train) {
+    cibles.remove(train);
+    vitessesMission.remove(train);
+    attentesMission.remove(train);
+    retenus.remove(train);
+    bloques.remove(train);
+    etats.remove(train);
+  }
+
   /// Temps réel écoulé depuis le démarrage (s), pour l'horloge du réseau.
   double ecoule = 0;
 
@@ -48,7 +79,15 @@ class PiloteAuto {
           ..croisiere = r.train(train).vitesse ?? (a > 0 ? a : r.vitesse);
       });
 
-  bool sArrete(String train, String gare) => r.gare(gare).arret && !r.train(train).sauter.contains(gare);
+  bool sArrete(String train, String gare) {
+    // En mission : on ne s'arrête qu'à la gare visée.
+    if (cibles.containsKey(train)) return cibles[train] == gare;
+    if (!r.gare(gare).arret || r.train(train).sauter.contains(gare)) return false;
+    if (!r.hasard) return true;
+    final e = etats[train];
+    if (e == null) return true;
+    return e.tirages.putIfAbsent(gare, () => _rnd.nextDouble() * 100 < r.probArret);
+  }
 
   /// Le détecteur de [gare] vient d'être franchi par [train].
   bool arriveDetecteur(String train, String gare) {
@@ -82,8 +121,9 @@ class PiloteAuto {
 
   void _entrerEnGare(String train, EtatAuto e) {
     final g = r.gare(e.gare!), t = r.train(train);
-    final base = t.attente ?? g.attente ?? r.attente;
-    final alea = g.alea ?? r.alea;
+    final mission = attentesMission[train];
+    final base = mission ?? t.attente ?? g.attente ?? r.attente;
+    final alea = mission != null ? 0.0 : g.alea ?? r.alea;
     e
       ..phase = PhaseAuto.attente
       ..pct = 0
@@ -113,10 +153,16 @@ class PiloteAuto {
         return null;
       case PhaseAuto.roule:
         e.depuisDepart += dt;
-        e.croisiere = t.vitesse ?? e.croisiere;
+        e.croisiere = vitessesMission[train] ?? t.vitesse ?? e.croisiere;
+        if (bloques.contains(train)) {
+          // Chemin occupé : on freine et on attend qu'il se libère.
+          e.pct = math.max(0, e.pct - frein * dt);
+          return null;
+        }
         e.pct = e.pct < e.croisiere ? math.min(e.croisiere, e.pct + accel * dt) : e.croisiere;
         for (final g in gares) {
           final d = distance(g.id);
+          if (d == null) e.tirages.remove(g.id); // la gare n'est plus devant : nouveau tirage au prochain passage
           // Réarmement de la gare quittée.
           if (e.ignore == g.id) {
             final loin = g.avecDetecteur ? e.depuisDepart > 8 : (d == null || d > 400) && e.depuisDepart > 3;
@@ -145,6 +191,7 @@ class PiloteAuto {
         return 'arrivee';
       case PhaseAuto.attente:
         e.resteAttente -= dt;
+        if (retenus.contains(train)) return null; // la mission règle encore les aiguillages
         final h = e.departHeure;
         if (h != null ? minute < h : e.resteAttente > 0) return null;
         e

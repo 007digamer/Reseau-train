@@ -5,9 +5,15 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reseaux/editor/editor_controller.dart';
+import 'package:reseaux/logic/auto_trains.dart';
+import 'package:reseaux/logic/autocablage.dart';
 import 'package:reseaux/logic/parcours.dart';
 import 'package:reseaux/logic/planificateur.dart';
+import 'package:reseaux/logic/sim_session.dart';
 import 'package:reseaux/logic/topology.dart';
+import 'package:reseaux/model/automatismes.dart';
+import 'package:reseaux/services/liaison.dart';
+import 'package:reseaux/services/sons.dart';
 import 'package:reseaux/model/geometry.dart';
 import 'package:reseaux/model/track_def.dart';
 import 'package:reseaux/model/catalogue.dart';
@@ -60,6 +66,15 @@ RailInstance relier(Layout l, Catalogue cat, RailInstance a, int ca, String id, 
   return r;
 }
 
+class FauxSonneur implements Sonneur {
+  @override
+  void jouer(List<Son> sons, ReglagesSons r) {}
+  @override
+  void taire() {}
+  @override
+  void dispose() {}
+}
+
 class Gare3 {
   final EditorController c;
   final PlanVoie v;
@@ -70,7 +85,7 @@ class Gare3 {
 
 /// R1 -> aiguillage S1 (talon côté R1) -> Ra (tout droit) et Rb (dévié).
 /// [coupureB] : une coupure isole Rb.
-Gare3 gare3({bool coupureB = false}) {
+Gare3 gare3({bool coupureB = false, bool cablee = false}) {
   final cat = Catalogue.construire(File('assets/catalogue/catalogue.json').readAsStringSync(), null);
   final l = Layout.nouveau('t', 't');
   final tmp = EditorController(catalogue: cat, layout: Layout.nouveau('x', 'x'));
@@ -87,11 +102,155 @@ Gare3 gare3({bool coupureB = false}) {
     l.coupures.add(Coupure('C1', Emplacement.jonction('Rb', dr.chemins[0].de)));
     l.alimentations.add(Alimentation('A2', const Emplacement.surRail('Rb', 0, 20)));
   }
+  l.automatismes.gares
+    ..add(Gare('GR', 'Départ', const Emplacement.surRail('R1', 0, 100)))
+    ..add(Gare('GB', 'Dévié', const Emplacement.surRail('Rb', 0, 100)))
+    ..add(Gare('GA', 'Droit', const Emplacement.surRail('Ra', 0, 100)));
+  l.trains.addAll([TrainSimple('T1', nom: 'Rouge'), TrainSimple('T2', nom: 'Bleu')]);
   final c = EditorController(catalogue: cat, layout: l);
+  if (cablee) {
+    final r = autocabler(c.layout, c.def, c.topo);
+    c.appliquer(() {
+      c.layout.cablage.composants
+        ..clear()
+        ..addAll(r.cablage.composants);
+      c.layout.cablage.fils
+        ..clear()
+        ..addAll(r.cablage.fils);
+    });
+  }
   return Gare3(c, c.planVoie, c.def('jouef_aig_g'), talon, droit, devie);
 }
 
 void main() {
+
+  group('2. missions (simulation)', () {
+    SimSession session(EditorController c, DateTime Function() h) =>
+        SimSession(c, liaison: Liaison(periode: const Duration(hours: 1)), horloge: h, sonneur: FauxSonneur());
+
+    test('aiguillage réglé tout seul, arrêt à la gare visée seulement, fin de mission', () {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final g = gare3(cablee: true);
+      final c = g.c;
+      var temps = DateTime(2026);
+      final s = session(c, () => temps);
+      void attendre(double sec) {
+        for (var i = 0; i < sec * 10; i++) {
+          temps = temps.add(const Duration(milliseconds: 100));
+          s.ticAuto();
+        }
+      }
+
+      final sid = c.topo.sectionsAlimentees.single;
+      s.commanderSection(sid, pct: 0, avant: true);
+      s.placerTrain('T1', const PointVoie('R1', 0, 20));
+      final it = Itineraire('I1', 'Test', null, [EtapeItineraire('GB'), EtapeItineraire('GR')],
+          'T1', ModeItineraire.uneFois, 1)
+        ..vitesse = 50;
+      expect(s.missions.lancer(it), isNull);
+      expect(s.pilote!.solo, isTrue);
+      expect(s.modeAuto, isFalse); // simple itinéraire : pas le mode auto libre
+      attendre(8);
+      final m = s.missions.de('I1')!;
+      expect(m.etat, EtatMission.roule, reason: m.message);
+      expect(c.rail('S1')!.etat, g.aig.etats.indexWhere((e) => e.contains(1)));
+      expect(s.pilote!.cibles['T1'], 'GB');
+      expect(s.pilote!.vitessesMission['T1'], 50);
+      expect(s.section(sid).pct, greaterThan(0));
+      // Une autre gare sur la route n'arrête pas le train.
+      expect(s.pilote!.arriveDetecteur('T1', 'GA'), isFalse);
+      expect(s.pilote!.arriveDetecteur('T1', 'GB'), isTrue);
+      attendre(10);
+      expect(m.idx, 0);
+      expect(m.etat, isIn([EtatMission.enGare, EtatMission.cherche, EtatMission.aiguillages, EtatMission.roule]));
+      s.dispose();
+    });
+
+    test('chemin occupé par un autre train : attente, puis départ quand il est libre', () {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final g = gare3(coupureB: true, cablee: true);
+      final c = g.c;
+      var temps = DateTime(2026);
+      final s = session(c, () => temps);
+      void attendre(double sec) {
+        for (var i = 0; i < sec * 10; i++) {
+          temps = temps.add(const Duration(milliseconds: 100));
+          s.ticAuto();
+        }
+      }
+
+      final secs = c.topo.sectionsAlimentees;
+      final sid = c.topo.sectionParSegment[cleSegment('R1', 0, 0)]!;
+      expect(secs, contains(sid));
+      s.commanderSection(sid, pct: 0, avant: true);
+      s.placerTrain('T1', const PointVoie('R1', 0, 20));
+      s.placerTrain('T2', const PointVoie('Rb', 0, 100));
+      final it = Itineraire('I1', 'Test', null, [EtapeItineraire('GB'), EtapeItineraire('GR')], 'T1');
+      expect(s.missions.lancer(it), isNull);
+      attendre(5);
+      final m = s.missions.de('I1')!;
+      expect(m.etat, EtatMission.cherche);
+      expect(m.message, contains('Aucun chemin libre'));
+      expect(c.rail('S1')!.etat, 0); // l'aiguillage n'a pas bougé
+      c.suivi.retirer(c.layout, 'T2');
+      attendre(5);
+      expect(m.etat, isNot(EtatMission.cherche), reason: m.message);
+      s.dispose();
+    });
+
+    test('refus : itinéraire sans train, sans gare, train déjà occupé', () {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final g = gare3(cablee: true);
+      final s = session(g.c, DateTime.now);
+      expect(s.missions.lancer(Itineraire('I1', 'x', null, [EtapeItineraire('GB'), EtapeItineraire('GR')])),
+          contains('Choisis un train'));
+      expect(s.missions.lancer(Itineraire('I1', 'x', null, [EtapeItineraire('GB'), EtapeItineraire('ZZ')], 'T1')),
+          contains('introuvable'));
+      expect(s.missions.lancer(Itineraire('I1', 'x', null, [EtapeItineraire('GB'), EtapeItineraire('GR')], 'T1')),
+          contains('pas posé'));
+      s.dispose();
+    });
+
+    test('itinéraire enregistré avec le plan (étapes, mode, départ)', () {
+      final it = Itineraire('I1', 'Boucle', null, [EtapeItineraire('G1', attente: 5), EtapeItineraire('G2', arret: false, vitesse: 30)],
+          'T1', ModeItineraire.allerRetour, 10, 60, ChoixChemin.moinsAiguillages, {'S2'}, false, DepartItineraire.heure, 600);
+      final b = Itineraire.fromJson(it.toJson());
+      expect(b.gareAGare, isTrue);
+      expect(b.etapes[0].attente, 5);
+      expect(b.etapes[1].arret, isFalse);
+      expect(b.etapes[1].vitesse, 30);
+      expect(b.mode, ModeItineraire.allerRetour);
+      expect(b.chemin, ChoixChemin.moinsAiguillages);
+      expect(b.eviter, {'S2'});
+      expect(b.reroutage, isFalse);
+      expect(b.depart, DepartItineraire.heure);
+      expect(b.heure, 600);
+      // Ancien format inchangé.
+      final vieux = Itineraire.fromJson(Itineraire('I2', 'Ancien', {'R3': 1}).toJson());
+      expect(vieux.gareAGare, isFalse);
+      expect(vieux.positions, {'R3': 1});
+    });
+
+    test('promenade : le mode auto libre choisit une branche libre', () {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final g = gare3(cablee: true);
+      final c = g.c;
+      var temps = DateTime(2026);
+      final s = session(c, () => temps);
+      final sid = c.topo.sectionsAlimentees.single;
+      s.commanderSection(sid, pct: 0, avant: true);
+      s.placerTrain('T1', const PointVoie('R1', 0, 20));
+      expect(s.demarrerAuto(), isNull);
+      for (var i = 0; i < 40; i++) {
+        temps = temps.add(const Duration(milliseconds: 100));
+        s.ticAuto();
+      }
+      // L'aiguillage est dans l'une de ses deux positions (jamais bloqué hors plage).
+      expect(c.rail('S1')!.etat, inInclusiveRange(0, g.aig.etats.length - 1));
+      expect(s.modeAuto, isTrue);
+      s.dispose();
+    });
+  });
 
   group('2. planificateur d\'itinéraires', () {
     int etatDe(Gare3 g, int chemin) => g.aig.etats.indexWhere((e) => e.contains(chemin));

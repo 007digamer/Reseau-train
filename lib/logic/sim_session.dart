@@ -14,17 +14,21 @@ import '../model/trains.dart';
 import '../services/liaison.dart';
 import '../services/sons.dart';
 import '../view3d/projection.dart';
+import '../model/layout.dart' show Emplacement, RailInstance;
 import 'auto_trains.dart';
 import 'conduite.dart';
 import 'incidents.dart';
 import 'parcours.dart';
 import 'presence_tag.dart';
 import 'pistes_son.dart';
+import 'planificateur.dart';
 import 'protocole.dart';
 import 'reseau_electrique.dart';
 import 'signalisation.dart';
 import 'sim_engine.dart';
 import 'suivi_trains.dart';
+
+part 'sim_missions.dart';
 
 class SimSession extends ChangeNotifier {
   SimSession(this.c, {Liaison? liaison, DateTime Function()? horloge, Sonneur? sonneur})
@@ -54,12 +58,25 @@ class SimSession extends ChangeNotifier {
   Timer? _horlogeAuto;
   DateTime? _dernierAuto;
 
-  bool get modeAuto => pilote != null;
+  bool get modeAuto => pilote != null && !pilote!.solo;
+
+  /// V5.9 : itinéraires de gare à gare en cours.
+  late final Missions missions = Missions(this);
+
+  /// Pour les parties de la session qui doivent prévenir les vues.
+  void rafraichir() => notifyListeners();
   ReglagesSons get sons => c.layout.automatismes.sons;
 
   /// Démarre le mode auto ; message si c'est impossible.
   String? demarrerAuto() {
     if (actif) return 'Arrête d\'abord le programme par blocs.';
+    final deja = pilote;
+    if (deja != null) {
+      // Des itinéraires tournent seuls : le mode auto s'y ajoute pour les autres trains.
+      deja.solo = false;
+      notifyListeners();
+      return null;
+    }
     avancerTrains();
     final trains = [for (final t in c.layout.trains) if (t.position != null) t];
     if (trains.isEmpty) return 'Aucun train placé sur le plan.';
@@ -80,6 +97,7 @@ class SimSession extends ChangeNotifier {
     _horlogeAuto?.cancel();
     _horlogeAuto = null;
     pilote = null;
+    missions.toutArreter();
     sonneur.taire();
     if (couper) {
       for (final t in c.layout.trains) {
@@ -105,13 +123,17 @@ class SimSession extends ChangeNotifier {
     p.ecoule += dt;
     p.r = c.layout.automatismes.auto;
     avancerTrains();
+    missions.tic(dt);
+    if (pilote == null) return; // la dernière mission vient de s'arrêter
     final gares = c.layout.automatismes.gares;
     final demandes = <String, double>{}; // section -> puissance (la plus basse l'emporte)
     final suivantes = <String, (double, bool)>{};
     for (final t in c.layout.trains) {
-      if (t.position == null || !p.r.train(t.id).auto) continue;
+      final mission = p.enMission(t.id);
+      if (t.position == null || (p.solo && !mission) || (!p.r.train(t.id).auto && !mission)) continue;
       final q = c.suivi.marche(t, c.planVoie, alimSection);
       if (q == null) continue;
+      if (!mission) missions.promenade(t, q, dt);
       final sid = c.planVoie.section(q);
       if (sid == null) continue;
       p.etat(t.id, puissanceActuelle: section(sid).pct);
@@ -134,6 +156,7 @@ class SimSession extends ChangeNotifier {
         }
       }
       if (ev != null) _annoncer(t.id, ev == 'arrivee' ? e.gare : e.ignore, depart: ev == 'depart');
+      if (ev == 'arrivee') missions.arrivee(t.id, e.gare);
     }
     for (final d in demandes.entries) {
       _alimenter(d.key, d.value);
