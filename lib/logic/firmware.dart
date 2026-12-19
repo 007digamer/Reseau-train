@@ -13,6 +13,7 @@ import '../model/layout.dart';
 import '../model/options_croquis.dart';
 import '../model/track_def.dart';
 import 'arduino_codegen.dart';
+import 'extensions.dart';
 import 'reseau_electrique.dart';
 import 'topology.dart';
 
@@ -109,7 +110,7 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     OptionsCroquis? opt}) {
   final op = opt ?? l.croquis;
   final wifiNom = ssid ?? op.ssid, wifiCle = motDePasse ?? op.cle;
-  ComposantInstance? k = carte == null ? null : l.cablage.composant(carte);
+  ComposantInstance? k = carte == null ? carteMaitre(l) : l.cablage.composant(carte);
   for (final c in l.cablage.composants) {
     if (k == null && (c.def?.estCarte ?? false)) k = c;
   }
@@ -157,6 +158,19 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   final pns = m.passages.keys.toList(); // V5.4
   // Pont ESP32 : un Mega le relie à Serial1 ; un Uno n'a que Serial (0 / 1).
   final pontSerie1 = pont && type == 'arduino_mega';
+  // V5.9 : rôle de la carte dans un ensemble Mega + Uno.
+  final exts = extensionsDe(l);
+  final estExt = k != null && estExtension(k);
+  final estMaitre = k != null && !estExt && exts.isNotEmpty;
+  final extI2c = estExt && liaisonDe(k) == LiaisonExt.i2c;
+  final extUart = estExt && !extI2c;
+  // Liaisons du maître : seuls un Mega a plusieurs ports série.
+  final liensUart = [
+    if (estMaitre && type == 'arduino_mega')
+      for (final e in exts)
+        if (liaisonDe(e) == LiaisonExt.uart && kSerieMega.containsKey(serieDe(e))) e
+  ];
+  final liensI2c = [if (estMaitre) for (final e in exts) if (liaisonDe(e) == LiaisonExt.i2c) e];
 
   // Contrôles de broches.
   final utilisees = <int, String>{};
@@ -250,6 +264,33 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
       if (utilisees.containsKey(n)) incompat.add('Broche $n (${utilisees[n]}) prise par le pont ESP32 (Serial1 du Mega).');
     }
   }
+  if (estMaitre) {
+    for (final e in exts) {
+      if (liaisonDe(e) == LiaisonExt.uart && type != 'arduino_mega') {
+        incompat.add('${e.nom} : liaison série impossible, ${nomCarte(type)} n\'a qu\'un port série ; utiliser I2C.');
+      }
+    }
+    for (final e in liensUart) {
+      final sp = kSerieMega[serieDe(e)]!;
+      for (final n in [sp.$1, sp.$2]) {
+        if (utilisees.containsKey(n)) {
+          incompat.add('Broche $n (${utilisees[n]}) prise par la liaison Serial${serieDe(e)} vers ${e.nom}.');
+        }
+      }
+      if (serieDe(e) == 1 && pontSerie1) incompat.add('Serial1 sert déjà au pont ESP32 : ${e.nom} doit utiliser Serial2 ou Serial3.');
+    }
+    if (liensI2c.isNotEmpty) {
+      final sda = type == 'arduino_mega' ? 20 : 18, scl = type == 'arduino_mega' ? 21 : 19;
+      for (final n in [sda, scl]) {
+        if (utilisees.containsKey(n)) incompat.add('Broche $n (${utilisees[n]}) prise par le bus I2C vers les extensions.');
+      }
+    }
+  }
+  if (extI2c) {
+    for (final n in type == 'arduino_mega' ? [20, 21] : [18, 19]) {
+      if (utilisees.containsKey(n)) incompat.add('Broche $n (${utilisees[n]}) prise par le bus I2C vers la carte principale.');
+    }
+  }
   // Liaison Wi-Fi demandée sur une carte qui n'en a pas.
   final itf = l.interfaces.where((i) => i.id == k?.params['interface']);
   if (itf.isNotEmpty && itf.first.liaison == 'wifi' && !esp && !pont) {
@@ -273,6 +314,17 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   void w(String s) => o.writeln(s);
   w('// Généré par Réseaux V3 — croquis de pilotage');
   w('// Carte visée : ${nomCarte(type)} ($type)');
+  if (estMaitre) {
+    w('// CARTE PRINCIPALE : relaie chaque commande reçue aux extensions (${exts.map((e) => '${e.nom} ${liaisonDe(e) == LiaisonExt.i2c ? 'I2C ${adresseDe(e)}' : 'Serial${serieDe(e)}'}').join(', ')}) et');
+    w('// reprend leurs lignes « ETAT » (détecteurs datés avec l\'horloge de cette carte).');
+  }
+  if (estExt) {
+    w('// EXTENSION de « ${carteMaitre(l)?.nom ?? 'la carte principale'} » : reçoit les mêmes commandes, ne répond qu\'avec des lignes « ETAT ».');
+    w(extI2c
+        ? '// Liaison I2C, adresse ${adresseDe(k)} : SDA/SCL (${type == 'arduino_mega' ? '20/21' : 'A4/A5'}) sur ceux de la carte principale, masses reliées.'
+        : '// Liaison série : TX/RX (0/1) croisés avec ${type == 'arduino_mega' ? 'Serial${serieDe(k)}' : 'le port Serial${serieDe(k)}'} de la carte principale, masses reliées.');
+    if (extUart) w('// Débrancher le fil RX (broche 0) avant de téléverser par USB.');
+  }
   for (final x in incompat) {
     w('// ✖ INADAPTÉ : $x');
   }
@@ -307,6 +359,7 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   }
   if (esp && detecteurs.isNotEmpty) w('#include <Ticker.h>');
   if (df && !esp) w('#include <SoftwareSerial.h>');
+  if (liensI2c.isNotEmpty || extI2c) w('#include <Wire.h>');
   if (nfc) {
     w('#include <Wire.h>');
     w('#include <Adafruit_PN532.h>');
@@ -323,8 +376,42 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('unsigned long dernierMessage = 0;');
   w('bool tractionActive = false;');
   w('');
+  if (extI2c) {
+    w('// --- Liaison I2C (esclave) : file d\'octets reçus et file de lignes à renvoyer ---');
+    w('const uint8_t ADRESSE_I2C = ${adresseDe(k)};');
+    w('volatile uint8_t ringEntree[128];');
+    w('volatile uint8_t teteE = 0, queueE = 0;');
+    w('volatile uint8_t ringSortie[256];   // index sur 8 bits : le tour se fait tout seul');
+    w('volatile uint8_t teteS = 0, queueS = 0;');
+    w('void surReception(int n) {   // appelée par l\'interruption I2C : on ne fait que ranger les octets');
+    w('  while (Wire.available()) {');
+    w('    uint8_t ch = Wire.read();');
+    w('    uint8_t suivant = (queueE + 1) % 128;');
+    w('    if (suivant != teteE) { ringEntree[queueE] = ch; queueE = suivant; }');
+    w('  }');
+    w('}');
+    w('void surDemande() {   // la carte principale demande jusqu\'à 32 octets');
+    w('  uint8_t tampon[32];');
+    w('  uint8_t n = 0;');
+    w('  while (n < 32 && teteS != queueS) { tampon[n++] = ringSortie[teteS]; teteS++; }');
+    w('  if (n == 0) { tampon[0] = 0; n = 1; }   // rien à dire : un octet nul (ignoré)');
+    w('  Wire.write(tampon, n);');
+    w('}');
+    w('void sortieI2c(const String& s) {');
+    w('  uint8_t libre = (uint8_t)(teteS - queueS - 1);');
+    w('  if (s.length() + 1 > libre) return;   // file pleine : la ligne est perdue (l\'état est redemandé par ETATS)');
+    w('  for (unsigned int i = 0; i < s.length(); i++) { ringSortie[queueS] = s[i]; queueS++; }');
+    w('  ringSortie[queueS] = \'\\n\'; queueS++;');
+    w('}');
+    w('');
+  }
   w('void envoyer(const String& s) {');
-  w('  Serial.println(s);');
+  if (estExt) {
+    // Une extension ne renvoie que les événements (ETAT) ; le reste est la réponse de la carte principale.
+    w(extI2c ? '  if (s.startsWith("ETAT ")) sortieI2c(s);' : '  if (s.startsWith("ETAT ")) Serial.println(s);');
+  } else {
+    w('  Serial.println(s);');
+  }
   if (pontSerie1) w('  Serial1.println(s);');
   if (esp) w('  if (client && client.connected()) client.println(s);');
   w('}');
@@ -671,7 +758,8 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     }
     w('  while (teteDet != queueDet) {');
     w('    uint8_t i = evtDet[teteDet];');
-    w('    String s = String("ETAT DET ") + ID_DET[i] + " " + evtEtat[teteDet] + " " + evtInstant[teteDet];');
+    // Une extension envoie l'ÂGE de l'événement : la carte principale le date avec sa propre horloge.
+    w('    String s = String("ETAT DET ") + ID_DET[i] + " " + evtEtat[teteDet] + " " + ${estExt ? '(millis() - evtInstant[teteDet])' : 'evtInstant[teteDet]'};');
     w('    teteDet = (teteDet + 1) % FILE_DET;');
     w('    envoyer(s);');
     w('  }');
@@ -830,6 +918,73 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
     w('}');
   }
 
+  // Carte principale : relais des commandes vers les extensions, reprise de leurs lignes.
+  if (estMaitre && (liensUart.isNotEmpty || liensI2c.isNotEmpty)) {
+    w('');
+    w('// --- Extensions (Uno reliés à cette carte) ---');
+    for (final e in liensUart) {
+      w('Tampon tamponSerie${serieDe(e)} = {{0}, 0};   // ${e.nom}');
+    }
+    for (final e in liensI2c) {
+      w('Tampon tamponI2c${adresseDe(e)} = {{0}, 0};   // ${e.nom}');
+    }
+    if (liensI2c.isNotEmpty) {
+      w('unsigned long dernierSondageI2c = 0;');
+      w('void envoyerI2c(uint8_t adresse, const char* ligne) {   // par morceaux de 30 octets, \'\\n\' final compris');
+      w('  int n = strlen(ligne), i = 0;');
+      w('  while (i <= n) {');
+      w('    Wire.beginTransmission(adresse);');
+      w('    for (int k = 0; k < 30 && i <= n; k++, i++) Wire.write((uint8_t)(i < n ? ligne[i] : \'\\n\'));');
+      w('    Wire.endTransmission();');
+      w('  }');
+      w('}');
+    }
+    w('void relayer(const char* ligne) {   // toutes les extensions reçoivent la même ligne');
+    for (final e in liensUart) {
+      w('  Serial${serieDe(e)}.println(ligne);');
+    }
+    for (final e in liensI2c) {
+      w('  envoyerI2c(${adresseDe(e)}, ligne);');
+    }
+    w('}');
+    w('void depuisExtension(char* ligne) {   // ligne reçue d\'une extension (jamais relayée : pas de boucle)');
+    w('  if (strncmp(ligne, "ETAT ", 5) != 0) return;');
+    w('  if (strncmp(ligne, "ETAT DET ", 9) == 0) {   // ETAT DET id etat age : daté avec l\'horloge d\'ici');
+    w('    int espaces = 0;');
+    w('    for (char* c = ligne; *c; c++) if (*c == \' \') espaces++;');
+    w('    char* dernier = strrchr(ligne, \' \');');
+    w('    if (espaces == 4 && dernier) {');
+    w('      unsigned long age = strtoul(dernier + 1, NULL, 10);');
+    w('      *dernier = 0;');
+    w('      envoyer(String(ligne) + " " + (millis() - age));');
+    w('      return;');
+    w('    }');
+    w('  }');
+    w('  envoyer(String(ligne));');
+    w('}');
+    w('void lireExtension(Stream& flux, Tampon& tp) {');
+    w('  while (flux.available()) {');
+    w('    char ch = flux.read();');
+    w('    if (ch == \'\\n\') { tp.t[tp.n] = 0; tp.n = 0; depuisExtension(tp.t); }');
+    w('    else if (ch != \'\\r\' && tp.n < 63) tp.t[tp.n++] = ch;');
+    w('  }');
+    w('}');
+    if (liensI2c.isNotEmpty) {
+      w('int sonderI2c(uint8_t adresse, Tampon& tp) {   // renvoie le nombre d\'octets utiles reçus');
+      w('  int utiles = 0;');
+      w('  Wire.requestFrom(adresse, (uint8_t)32);');
+      w('  while (Wire.available()) {');
+      w('    char ch = Wire.read();');
+      w('    if (ch == 0) continue;');
+      w('    utiles++;');
+      w('    if (ch == \'\\n\') { tp.t[tp.n] = 0; tp.n = 0; depuisExtension(tp.t); }');
+      w('    else if (ch != \'\\r\' && tp.n < 63) tp.t[tp.n++] = ch;');
+      w('  }');
+      w('  return utiles;');
+      w('}');
+    }
+  }
+
   // Commandes.
   w('');
   w('// --- Commandes ---');
@@ -868,18 +1023,31 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('  } else if (!strcmp(cmd, "REL") && c) {');
   w('    char cle[32];');
   w('    snprintf(cle, sizeof(cle), "%s/%s", a, b);');
-  w('    if ((i = chercher(ID_REL, NB_REL, cle)) < 0) { envoyer("ERR:relais inconnu"); return; }');
+  w('    if ((i = chercher(ID_REL, NB_REL, cle)) < 0) { envoyer(${estMaitre ? '"OK"' : '"ERR:relais inconnu"'}); return; }');
   w('    relais(i, atoi(c) != 0);');
-  w('  } else { envoyer("ERR:element inconnu"); return; }');
+  // Carte principale : un élément inconnu est peut-être celui d'une extension (déjà relayé).
+  w('  } else { envoyer(${estMaitre ? '"OK"' : '"ERR:element inconnu"'}); return; }');
   w('  envoyer("OK");');
   w('}');
   w('void lire(Stream& flux, Tampon& tp) {');
   w('  while (flux.available()) {');
   w('    char ch = flux.read();');
-  w('    if (ch == \'\\n\') { tp.t[tp.n] = 0; tp.n = 0; executer(tp.t); }');
+  final relaie = estMaitre && (liensUart.isNotEmpty || liensI2c.isNotEmpty);
+  w('    if (ch == \'\\n\') { tp.t[tp.n] = 0; tp.n = 0; ${relaie ? 'relayer(tp.t); ' : ''}executer(tp.t); }');
   w('    else if (ch != \'\\r\' && tp.n < 63) tp.t[tp.n++] = ch;');
   w('  }');
   w('}');
+  if (extI2c) {
+    w('void lireI2c(Tampon& tp) {   // lignes reçues de la carte principale, exécutées hors interruption');
+    w('  while (teteE != queueE) {');
+    w('    char ch = ringEntree[teteE];');
+    w('    teteE = (teteE + 1) % 128;');
+    w('    if (ch == \'\\n\') { tp.t[tp.n] = 0; tp.n = 0; executer(tp.t); }');
+    w('    else if (ch != \'\\r\' && tp.n < 63) tp.t[tp.n++] = ch;');
+    w('  }');
+    w('}');
+    w('Tampon tamponI2c = {{0}, 0};');
+  }
   w('Tampon tamponUsb = {{0}, 0};');
   if (esp) w('Tampon tamponWifi = {{0}, 0};');
   if (pontSerie1) w('Tampon tamponPont = {{0}, 0};');
@@ -889,6 +1057,21 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('void setup() {');
   w('  Serial.begin(${op.debit});');
   if (pontSerie1) w('  Serial1.begin(${op.debit});   // pont ESP32 : TX1 = 18, RX1 = 19');
+  for (final e in liensUart) {
+    final sp = kSerieMega[serieDe(e)]!;
+    w('  Serial${serieDe(e)}.begin(${op.debit});   // ${e.nom} : TX${serieDe(e)} = ${sp.$1}, RX${serieDe(e)} = ${sp.$2}');
+  }
+  if (liensI2c.isNotEmpty) {
+    w('  Wire.begin();   // maître I2C');
+    w('#ifdef WIRE_HAS_TIMEOUT');
+    w('  Wire.setWireTimeout(3000, true);   // un bus bloqué ne doit pas figer la carte');
+    w('#endif');
+  }
+  if (extI2c) {
+    w('  Wire.begin(ADRESSE_I2C);   // esclave I2C');
+    w('  Wire.onReceive(surReception);');
+    w('  Wire.onRequest(surDemande);');
+  }
   final init = <String>{};
   void sortie(PinCarte? p, String niveau) {
     if (p == null) return;
@@ -969,6 +1152,18 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('void loop() {');
   w('  lire(Serial, tamponUsb);');
   if (pontSerie1) w('  lire(Serial1, tamponPont);');
+  for (final e in liensUart) {
+    w('  lireExtension(Serial${serieDe(e)}, tamponSerie${serieDe(e)});');
+  }
+  if (liensI2c.isNotEmpty) {
+    w('  if (millis() - dernierSondageI2c >= 20) {   // les extensions I2C sont interrogées toutes les 20 ms');
+    w('    dernierSondageI2c = millis();');
+    for (final e in liensI2c) {
+      w('    for (int r = 0; r < 4 && sonderI2c(${adresseDe(e)}, tamponI2c${adresseDe(e)}) >= 30; r++) {}');
+    }
+    w('  }');
+  }
+  if (extI2c) w('  lireI2c(tamponI2c);');
   if (esp) {
     w('  WiFiClient nouveau = serveur.accept();');
     w('  if (nouveau) { client.stop(); client = nouveau; tamponWifi.n = 0; client.println("PRET Reseaux 3"); }');
