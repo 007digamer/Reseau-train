@@ -179,11 +179,12 @@ class PlanVoie {
     return res;
   }
 
-  /// V5.2 : distance (mm) devant [p] jusqu'à l'emplacement [e], ou null.
-  double? distanceVers(PointVoie p, Emplacement e, EtatDe etat, {double max = 20000}) {
+  /// V5.9 : points de voie (rail, chemin, t) qui représentent l'emplacement [e]
+  /// (un emplacement sur une jonction est vu depuis les deux rails).
+  List<(String, int, double)> ciblesDe(Emplacement e) {
     final cibles = <(String, int, double)>[];
     final r = _rails[e.rail];
-    if (r == null) return null;
+    if (r == null) return cibles;
     if (!e.surJonction) {
       cibles.add((e.rail, e.chemin ?? 0, e.t ?? 0));
     } else {
@@ -196,6 +197,13 @@ class PlanVoie {
         }
       }
     }
+    return cibles;
+  }
+
+  /// V5.2 : distance (mm) devant [p] jusqu'à l'emplacement [e], ou null.
+  double? distanceVers(PointVoie p, Emplacement e, EtatDe etat, {double max = 20000}) {
+    final cibles = ciblesDe(e);
+    if (cibles.isEmpty) return null;
     var cumul = 0.0;
     for (final x in troncons(p, etat)) {
       for (final c in cibles) {
@@ -206,6 +214,34 @@ class PlanVoie {
       if (cumul > max) break;
     }
     return null;
+  }
+
+  /// V5.9 : sections (cantons) touchées par le morceau de chemin entre les abscisses [a] et [b].
+  Set<String> sectionsDe(String rail, int chemin, double a, double b) {
+    final coupes = topo.coupuresParChemin[cleChemin(rail, chemin)] ?? const <double>[];
+    final lo = a < b ? a : b, hi = a < b ? b : a;
+    final res = <String>{};
+    for (var k = 0; k <= coupes.length; k++) {
+      final t0 = k == 0 ? -1e9 : coupes[k - 1];
+      final t1 = k == coupes.length ? 1e9 : coupes[k];
+      if (t1 >= lo && t0 <= hi) {
+        final s = topo.sectionParSegment[cleSegment(rail, chemin, k)];
+        if (s != null) res.add(s);
+      }
+    }
+    return res;
+  }
+
+  /// V5.9 : rails recouverts par la rame dont le nez est en [nez], sur [longueur] mm.
+  Set<String> railsOccupes(PointVoie nez, double longueur, EtatDe etat) {
+    final res = <String>{nez.rail};
+    var reste = longueur;
+    for (final x in troncons(nez.demiTour, etat)) {
+      res.add(x.rail);
+      reste -= x.longueur;
+      if (reste <= 0) break;
+    }
+    return res;
   }
 
   /// Section (canton) qui porte le point.

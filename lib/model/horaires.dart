@@ -138,6 +138,11 @@ class ReglagesAuto {
   int heureDebut = 8 * 60;
   double facteur = 10;
 
+  /// V5.9 : trains qui se promènent un peu au hasard : choix des aiguillages
+  /// au hasard (voie libre) et arrêts en gare avec la probabilité [probArret] (%).
+  bool hasard = true;
+  double probArret = 80;
+
   final Map<String, RegleGare> gares = {};
   final Map<String, RegleTrain> trains = {};
 
@@ -154,6 +159,8 @@ class ReglagesAuto {
         'horloge': horloge,
         'heure_debut': heureDebut,
         'facteur': facteur,
+        'hasard': hasard,
+        'prob_arret': probArret,
         'gares': {for (final e in gares.entries) e.key: e.value.toJson()},
         'trains': {for (final e in trains.entries) e.key: e.value.toJson()},
       };
@@ -168,6 +175,8 @@ class ReglagesAuto {
       ..horloge = j['horloge'] == true
       ..heureDebut = _d(j['heure_debut'], 480).round()
       ..facteur = _d(j['facteur'], 10)
+      ..hasard = j['hasard'] != false
+      ..probArret = _d(j['prob_arret'], 80)
       ..gares.addAll({for (final e in _m(j['gares']).entries) e.key: RegleGare.fromJson(_m(e.value))})
       ..trains.addAll({for (final e in _m(j['trains']).entries) e.key: RegleTrain.fromJson(_m(e.value))});
   }

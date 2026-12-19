@@ -5,6 +5,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reseaux/editor/editor_controller.dart';
+import 'package:reseaux/logic/parcours.dart';
+import 'package:reseaux/logic/planificateur.dart';
+import 'package:reseaux/logic/topology.dart';
+import 'package:reseaux/model/geometry.dart';
+import 'package:reseaux/model/track_def.dart';
 import 'package:reseaux/model/catalogue.dart';
 import 'package:reseaux/model/layout.dart';
 import 'package:reseaux/model/trains.dart';
@@ -42,7 +47,118 @@ Future<void> afficherSim(WidgetTester t, EditorController c, {bool invite = fals
   await t.pumpAndSettle();
 }
 
+
+/// Pose [id] (type [defId]) de sorte que son connecteur [cb] touche le connecteur [ca] de [a].
+RailInstance relier(Layout l, Catalogue cat, RailInstance a, int ca, String id, String defId, int cb) {
+  TrackDef d(String x) => EditorController(catalogue: cat, layout: Layout.nouveau('x', 'x')).def(x);
+  final pa = d(a.defId).connecteurs.firstWhere((c) => c.id == ca).pose.toWorld(a.pose);
+  final pb = d(defId).connecteurs.firstWhere((c) => c.id == cb).pose;
+  final cap = normDeg(pa.cap + 180 - pb.cap);
+  final dec = rotateOffset(Offset(pb.x, pb.y), cap);
+  final r = RailInstance(id: id, defId: defId, x: pa.x - dec.dx, y: pa.y - dec.dy, cap: cap);
+  l.rails.add(r);
+  return r;
+}
+
+class Gare3 {
+  final EditorController c;
+  final PlanVoie v;
+  final TrackDef aig;
+  final int talon, droit, devie; // connecteurs de l'aiguillage
+  Gare3(this.c, this.v, this.aig, this.talon, this.droit, this.devie);
+}
+
+/// R1 -> aiguillage S1 (talon côté R1) -> Ra (tout droit) et Rb (dévié).
+/// [coupureB] : une coupure isole Rb.
+Gare3 gare3({bool coupureB = false}) {
+  final cat = Catalogue.construire(File('assets/catalogue/catalogue.json').readAsStringSync(), null);
+  final l = Layout.nouveau('t', 't');
+  final tmp = EditorController(catalogue: cat, layout: Layout.nouveau('x', 'x'));
+  final aig = tmp.def('jouef_aig_g');
+  final talon = aig.chemins[0].de, droit = aig.chemins[0].vers, devie = aig.chemins[1].vers;
+  final dr = tmp.def('jouef_droit');
+  final r1 = RailInstance(id: 'R1', defId: 'jouef_droit', x: 100, y: 300);
+  l.rails.add(r1);
+  final s1 = relier(l, cat, r1, dr.chemins[0].vers, 'S1', 'jouef_aig_g', talon);
+  relier(l, cat, s1, droit, 'Ra', 'jouef_droit', dr.chemins[0].de);
+  relier(l, cat, s1, devie, 'Rb', 'jouef_droit', dr.chemins[0].de);
+  l.alimentations.add(Alimentation('A1', const Emplacement.surRail('R1', 0, 20)));
+  if (coupureB) {
+    l.coupures.add(Coupure('C1', Emplacement.jonction('Rb', dr.chemins[0].de)));
+    l.alimentations.add(Alimentation('A2', const Emplacement.surRail('Rb', 0, 20)));
+  }
+  final c = EditorController(catalogue: cat, layout: l);
+  return Gare3(c, c.planVoie, c.def('jouef_aig_g'), talon, droit, devie);
+}
+
 void main() {
+
+  group('2. planificateur d\'itinéraires', () {
+    int etatDe(Gare3 g, int chemin) => g.aig.etats.indexWhere((e) => e.contains(chemin));
+
+    test('tout droit puis dévié : les aiguillages sont déduits du trajet', () {
+      final g = gare3();
+      final dep = const PointVoie('R1', 0, 20, 1);
+      final pl = Planificateur(g.v);
+      final a = pl.chercher(dep, const Emplacement.surRail('Ra', 0, 100));
+      final b = pl.chercher(dep, const Emplacement.surRail('Rb', 0, 100));
+      expect(a, isNotNull);
+      expect(b, isNotNull);
+      expect(a!.aiguillages, {'S1': etatDe(g, 0)});
+      expect(b!.aiguillages, {'S1': etatDe(g, 1)});
+      expect(a.rails, containsAll(['R1', 'S1', 'Ra']));
+      expect(b.longueur, greaterThan(100));
+    });
+
+    test('une position imposée par un autre train interdit le chemin', () {
+      final g = gare3();
+      final pl = Planificateur(g.v);
+      final r = pl.chercher(const PointVoie('R1', 0, 20, 1), const Emplacement.surRail('Rb', 0, 100),
+          imposes: {'S1': etatDe(g, 0)});
+      expect(r, isNull);
+      final ok = pl.chercher(const PointVoie('R1', 0, 20, 1), const Emplacement.surRail('Rb', 0, 100),
+          imposes: {'S1': etatDe(g, 1)});
+      expect(ok, isNotNull);
+      expect(ok!.aiguillages, isEmpty); // déjà dans la bonne position : rien à commander
+    });
+
+    test('section bloquée : chemin refusé, mais l\'autre branche reste libre', () {
+      final g = gare3(coupureB: true);
+      final sb = g.c.topo.sectionParSegment[cleSegment('Rb', 0, 0)];
+      final s1 = g.c.topo.sectionParSegment[cleSegment('R1', 0, 0)];
+      expect(sb, isNotNull);
+      expect(sb, isNot(s1));
+      final pl = Planificateur(g.v);
+      const dep = PointVoie('R1', 0, 20, 1);
+      expect(pl.chercher(dep, const Emplacement.surRail('Rb', 0, 100), bloquees: {sb!}), isNull);
+      expect(pl.chercher(dep, const Emplacement.surRail('Ra', 0, 100), bloquees: {sb}), isNotNull);
+      // La section du départ ne bloque jamais.
+      expect(pl.chercher(dep, const Emplacement.surRail('Ra', 0, 100), bloquees: {s1!}), isNotNull);
+    });
+
+    test('demi-tour : un train tourné vers le bout de voie repart dans l\'autre sens', () {
+      final g = gare3();
+      final pl = Planificateur(g.v);
+      // Sur Ra, tourné vers l'extrémité libre : la cible R1 est derrière lui.
+      // Ra est reliée à l'aiguillage par son connecteur « de » : le bout libre est « vers » (sens +1).
+      const dep = PointVoie('Ra', 0, 100, 1);
+      expect(pl.chercher(dep, const Emplacement.surRail('R1', 0, 100)), isNull);
+      final via = pl.chercherVia(dep, [const Emplacement.surRail('R1', 0, 100)]);
+      expect(via, isNotNull);
+      expect(via!.demiTour, isTrue);
+      expect(pl.chercherVia(dep, [const Emplacement.surRail('R1', 0, 100)], demiTourPermis: false), isNull);
+    });
+
+    test('plusieurs gares : les étapes se suivent', () {
+      final g = gare3();
+      final pl = Planificateur(g.v);
+      final r = pl.chercherVia(const PointVoie('R1', 0, 20, 1),
+          [const Emplacement.surRail('R1', 0, 150), const Emplacement.surRail('Rb', 0, 100)],
+          demiTourPermis: false);
+      expect(r, isNotNull);
+      expect(r!.aiguillages, {'S1': etatDe(g, 1)});
+    });
+  });
   group('3. mode invité = simulation plein écran', () {
     testWidgets('menu : ni débogage, ni autre mode invité, ni sortie du plein écran', (t) async {
       await afficherSim(t, reseauTest(), invite: true);

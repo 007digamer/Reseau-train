@@ -14,16 +14,129 @@ Map<String, int> _etats(dynamic v) => {
         if (e.value is num) e.key: (e.value as num).toInt()
     };
 
+/// V5.9 : comment l'itinéraire se répète.
+enum ModeItineraire { uneFois, boucle, allerRetour }
+
+/// V5.9 : critère du chemin entre deux gares.
+enum ChoixChemin { plusCourt, moinsAiguillages }
+
+/// V5.9 : quand l'itinéraire démarre.
+enum DepartItineraire { maintenant, heure, detecteur }
+
+double? _dn(dynamic v) => v is num ? v.toDouble() : null;
+double _dd(dynamic v, double def) => v is num ? v.toDouble() : def;
+
+/// V5.9 : une étape d'un itinéraire de gare à gare.
+class EtapeItineraire {
+  String gare; // identifiant de la gare
+
+  /// Faux : simple point de passage (le train ne s'arrête pas).
+  bool arret;
+
+  /// Attente à cette gare (s) ; null : celle de l'itinéraire.
+  double? attente;
+
+  /// Vitesse (% de croisière) du tronçon qui mène à cette étape ; null : celle de l'itinéraire.
+  double? vitesse;
+  EtapeItineraire(this.gare, {this.arret = true, this.attente, this.vitesse});
+  Map<String, dynamic> toJson() => {
+        'gare': gare,
+        if (!arret) 'arret': false,
+        if (attente != null) 'attente': attente,
+        if (vitesse != null) 'vitesse': vitesse,
+      };
+  factory EtapeItineraire.fromJson(Map<String, dynamic> j) => EtapeItineraire('${j['gare']}',
+      arret: j['arret'] != false, attente: _dn(j['attente']), vitesse: _dn(j['vitesse']));
+}
+
+/// Itinéraire. Ancien format (V4.6) : [positions] d'aiguillages à commander.
+/// V5.9 : de gare à gare ([etapes], au moins deux) ; les aiguillages sont
+/// réglés automatiquement le long du chemin trouvé.
 class Itineraire {
   final String id;
   String nom;
 
-  /// Aiguillage -> position demandée, dans l'ordre de commande.
+  /// Aiguillage -> position demandée, dans l'ordre de commande (ancien format).
   final Map<String, int> positions;
-  Itineraire(this.id, this.nom, [Map<String, int>? positions]) : positions = positions ?? {};
-  Map<String, dynamic> toJson() => {'id': id, 'nom': nom, 'positions': positions};
-  factory Itineraire.fromJson(Map<String, dynamic> j) =>
-      Itineraire('${j['id']}', '${j['nom'] ?? j['id']}', _etats(j['positions']));
+
+  /// V5.9 : gares à desservir, dans l'ordre.
+  final List<EtapeItineraire> etapes;
+
+  /// V5.9 : train affecté ; null : choisi au lancement.
+  String? train;
+  ModeItineraire mode;
+
+  /// V5.9 : attente (s) et vitesse (% de croisière) par défaut ; null : réglages du mode auto.
+  double? attente, vitesse;
+  ChoixChemin chemin;
+
+  /// V5.9 : sections (cantons) à ne jamais emprunter.
+  final Set<String> eviter;
+
+  /// V5.9 : chercher un autre chemin quand le chemin prévu est occupé (sinon : attendre).
+  bool reroutage;
+  DepartItineraire depart;
+
+  /// V5.9 : minute du jour du départ (départ « heure », horloge du réseau).
+  int heure;
+
+  /// V5.9 : détecteur dont l'activation lance l'itinéraire (départ « détecteur »).
+  String? detecteur;
+
+  Itineraire(this.id, this.nom,
+      [Map<String, int>? positions,
+      List<EtapeItineraire>? etapes,
+      this.train,
+      this.mode = ModeItineraire.uneFois,
+      this.attente,
+      this.vitesse,
+      this.chemin = ChoixChemin.plusCourt,
+      Set<String>? eviter,
+      this.reroutage = true,
+      this.depart = DepartItineraire.maintenant,
+      this.heure = 480,
+      this.detecteur])
+      : positions = positions ?? {},
+        etapes = etapes ?? [],
+        eviter = eviter ?? {};
+
+  /// Itinéraire de gare à gare (V5.9) ; sinon ancien itinéraire d'aiguillages.
+  bool get gareAGare => etapes.isNotEmpty;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'nom': nom,
+        'positions': positions,
+        if (gareAGare) ...{
+          'etapes': [for (final e in etapes) e.toJson()],
+          if (train != null) 'train': train,
+          'mode': mode.name,
+          if (attente != null) 'attente': attente,
+          if (vitesse != null) 'vitesse': vitesse,
+          'chemin': chemin.name,
+          if (eviter.isNotEmpty) 'eviter': eviter.toList()..sort(),
+          'reroutage': reroutage,
+          'depart': depart.name,
+          'heure': heure,
+          if (detecteur != null) 'detecteur': detecteur,
+        },
+      };
+
+  factory Itineraire.fromJson(Map<String, dynamic> j) => Itineraire(
+      '${j['id']}',
+      '${j['nom'] ?? j['id']}',
+      _etats(j['positions']),
+      [for (final e in _l(j['etapes'])) if (e is Map) EtapeItineraire.fromJson(_m(e))],
+      j['train'] as String?,
+      ModeItineraire.values.where((x) => x.name == j['mode']).firstOrNull ?? ModeItineraire.uneFois,
+      _dn(j['attente']),
+      _dn(j['vitesse']),
+      ChoixChemin.values.where((x) => x.name == j['chemin']).firstOrNull ?? ChoixChemin.plusCourt,
+      {for (final e in _l(j['eviter'])) '$e'},
+      j['reroutage'] != false,
+      DepartItineraire.values.where((x) => x.name == j['depart']).firstOrNull ?? DepartItineraire.maintenant,
+      _dd(j['heure'], 480).round(),
+      j['detecteur'] as String?);
 }
 
 /// Feu à trois couleurs posé le long d'une voie.
