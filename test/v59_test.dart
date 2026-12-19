@@ -21,6 +21,7 @@ import 'package:reseaux/model/layout.dart';
 import 'package:reseaux/model/trains.dart';
 import 'package:reseaux/screens/automatismes_ui.dart';
 import 'package:reseaux/screens/itineraires_ui.dart';
+import 'package:reseaux/screens/panneau_pilotage.dart';
 import 'package:reseaux/screens/simulation_view.dart';
 import 'package:reseaux/services/synchro.dart';
 import 'package:reseaux/theme/theme.dart';
@@ -125,6 +126,131 @@ Gare3 gare3({bool coupureB = false, bool cablee = false}) {
 }
 
 void main() {
+
+  group('3. pilotage par train', () {
+    SimSession session(EditorController c) {
+      c.layout.automatismes.conduite.progressive = false; // consigne appliquée tout de suite
+      return SimSession(c, liaison: Liaison(periode: const Duration(hours: 1)), sonneur: FauxSonneur());
+    }
+
+    // T1 en bout de l'aiguillage dévié, juste avant la section isolée de Rb.
+    ({Gare3 g, SimSession s, String main, String sb}) scene() {
+      final g = gare3(coupureB: true, cablee: true);
+      final s = session(g.c);
+      final main = g.c.topo.sectionParSegment[cleSegment('R1', 0, 0)]!;
+      final sb = g.c.topo.sectionParSegment[cleSegment('Rb', 0, 0)]!;
+      g.c.reglerEtatRail('S1', g.aig.etats.indexWhere((e) => e.contains(1)));
+      s.commanderSection(main, pct: 0, avant: true);
+      s.commanderSection(sb, pct: 0, avant: true);
+      return (g: g, s: s, main: main, sb: sb);
+    }
+
+    test('la consigne du train commande la section où il roule', () {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final x = scene();
+      x.s.placerTrain('T1', const PointVoie('R1', 0, 20));
+      expect(x.s.pilotage.piloter('T1', pct: 40, avant: true), isNull);
+      expect(x.s.section(x.main).pct, 40);
+      expect(x.s.pilotage.puissance(x.g.c.layout.trains.first), 40);
+      expect(x.s.pilotage.piloter('T1', pct: 0), isNull);
+      expect(x.s.section(x.main).pct, 0);
+      x.s.dispose();
+    });
+
+    test('la section suivante est alimentée avant l\'arrivée, la section quittée est coupée', () {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final x = scene();
+      final longueur = x.g.aig.chemins[1].geom.length;
+      x.s.placerTrain('T1', PointVoie('S1', 1, longueur - 40));
+      x.s.pilotage.piloter('T1', pct: 60, avant: true);
+      expect(x.s.section(x.main).pct, 60);
+      expect(x.s.section(x.sb).pct, 60, reason: 'Rb est à moins de 150 mm : alimentée d\'avance');
+      x.s.dispose();
+    });
+
+    test('section devant occupée par un autre train : pas d\'alimentation, avertissement', () {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final x = scene();
+      final longueur = x.g.aig.chemins[1].geom.length;
+      x.s.placerTrain('T1', PointVoie('S1', 1, longueur - 40));
+      x.s.placerTrain('T2', const PointVoie('Rb', 0, 100));
+      x.s.pilotage.piloter('T1', pct: 60, avant: true);
+      expect(x.s.section(x.sb).pct, 0, reason: 'T2 occupe Rb : on n\'y envoie pas de courant');
+      expect(x.s.pilotage.avertissements['T1'], contains('occupée'));
+      x.s.dispose();
+    });
+
+    test('un autre train de la même section est signalé (un train par section)', () {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final x = scene();
+      x.s.placerTrain('T1', const PointVoie('R1', 0, 20));
+      x.s.placerTrain('T2', const PointVoie('Ra', 0, 100));
+      x.s.pilotage.piloter('T1', pct: 30, avant: true);
+      expect(x.s.pilotage.avertissements['T1'], contains('Même section'));
+      x.s.dispose();
+    });
+
+    test('commande directe de la section : reprend la main sur le train ; Rendre coupe', () {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final x = scene();
+      x.s.placerTrain('T1', const PointVoie('R1', 0, 20));
+      x.s.pilotage.piloter('T1', pct: 40, avant: true);
+      expect(x.s.pilotage.estPilote('T1'), isTrue);
+      x.s.commanderSection(x.main, pct: 10);
+      expect(x.s.pilotage.estPilote('T1'), isFalse);
+      expect(x.s.section(x.main).pct, 10);
+      x.s.pilotage.piloter('T1', pct: 50);
+      x.s.pilotage.liberer('T1');
+      expect(x.s.section(x.main).pct, 0);
+      x.s.dispose();
+    });
+
+    test('refus : train non posé', () {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final x = scene();
+      expect(x.s.pilotage.piloter('T1', pct: 10), contains('pas posé'));
+      expect(x.s.pilotage.piloter('ZZ', pct: 10), isNotNull);
+      x.s.dispose();
+    });
+
+    test('un train piloté à la main interrompt sa propre mission', () {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final x = scene();
+      x.s.placerTrain('T1', const PointVoie('R1', 0, 20));
+      final it = Itineraire('I1', 'Test', null, [EtapeItineraire('GB'), EtapeItineraire('GR')], 'T1');
+      expect(x.s.missions.lancer(it), isNull);
+      x.s.ticAuto();
+      expect(x.s.missions.enCours('I1'), isTrue);
+      x.s.pilotage.piloter('T1', pct: 20);
+      x.s.ticAuto();
+      expect(x.s.missions.enCours('I1'), isFalse);
+      expect(x.s.missions.de('I1')!.message, contains('repris à la main'));
+      x.s.dispose();
+    });
+
+    testWidgets('panneau Conduire : un curseur et des préréglages par train', (t) async {
+      final x = scene();
+      x.s.placerTrain('T1', const PointVoie('R1', 0, 20));
+      t.view.physicalSize = const Size(1000, 1400);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(MaterialApp(
+          theme: construireTheme(Brightness.light),
+          home: Scaffold(body: SizedBox(width: 420, child: PanneauPilotage(session: x.s, onFermer: () {})))));
+      await t.pump();
+      expect(find.byKey(const ValueKey('train-vitesse-T1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('train-vitesse-T2')), findsNothing); // pas posé
+      await t.ensureVisible(find.byKey(const ValueKey('train-preset-1-T1')));
+      await t.tap(find.byKey(const ValueKey('train-preset-1-T1')));
+      await t.pump();
+      expect(x.s.pilotage.estPilote('T1'), isTrue);
+      expect(x.s.section(x.main).pct, x.g.c.layout.trains.first.presets[1].round());
+      await t.tap(find.byKey(const ValueKey('train-stop-T1')));
+      await t.pump();
+      expect(x.s.section(x.main).pct, 0);
+      x.s.dispose();
+    });
+  });
 
   group('2. missions (simulation)', () {
     SimSession session(EditorController c, DateTime Function() h) =>

@@ -71,13 +71,12 @@ class Missions {
     if (t.position == null) return '${t.nom} n\'est pas posé sur le plan.';
     if (enCours(it.id)) return 'Cet itinéraire est déjà en cours.';
     if (pourTrain(t.id) != null) return '${t.nom} exécute déjà un itinéraire.';
+    s.pilotage.liberer(t.id, couper: false); // la mission prend le train
     liste.removeWhere((m) => m.it.id == it.id && !m.active);
-    var demarre = false;
     if (s.pilote == null) {
       final r = s.demarrerAuto();
       if (r != null) return r;
       s.pilote!.solo = true;
-      demarre = true;
     }
     final m = Mission(it, t.id);
     liste.add(m);
@@ -88,7 +87,7 @@ class Missions {
           ? 'Départ à ${ecrireHeure(it.heure.toDouble())}'
           : 'Départ quand le détecteur ${it.detecteur ?? '?'} s\'active';
     }
-    if (!demarre) s.rafraichir();
+    s.rafraichir();
     return null;
   }
 
@@ -453,7 +452,9 @@ class Missions {
       final sid = _v.section(q);
       if (sid == null) continue;
       res.add(sid);
-      final roule = s.section(sid).pct > 0 || s.pilote?.etats[u.id]?.phase == PhaseAuto.manuel;
+      final roule = s.section(sid).pct > 0 ||
+          s.pilote?.etats[u.id]?.phase == PhaseAuto.manuel ||
+          s.pilotage.estPilote(u.id);
       if (roule) {
         final devant = _v.section(_v.avancer(q, 250, s._etatVoie));
         if (devant != null) res.add(devant);
@@ -552,6 +553,12 @@ class Missions {
       if (u.id == t.id || u.position == null) continue;
       final sid = s._sectionDe(u);
       if (sid != null) occupees.add(sid);
+      if (s.pilotage.estPilote(u.id)) {
+        // Train conduit à la main : la section devant lui compte aussi.
+        final qu = s.c.suivi.marche(u, _v, s.alimSection);
+        final devant = qu == null ? null : s.pilotage.sectionDevant(qu);
+        if (devant != null) occupees.add(devant);
+      }
     }
     final libres = <int>[];
     for (var st = 0; st < d.etats.length; st++) {

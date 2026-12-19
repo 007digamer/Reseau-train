@@ -29,6 +29,7 @@ import 'sim_engine.dart';
 import 'suivi_trains.dart';
 
 part 'sim_missions.dart';
+part 'sim_pilotage.dart';
 
 class SimSession extends ChangeNotifier {
   SimSession(this.c, {Liaison? liaison, DateTime Function()? horloge, Sonneur? sonneur})
@@ -62,6 +63,9 @@ class SimSession extends ChangeNotifier {
 
   /// V5.9 : itinéraires de gare à gare en cours.
   late final Missions missions = Missions(this);
+
+  /// V5.9 : conduite à la main d'un train précis.
+  late final PilotageTrains pilotage = PilotageTrains(this);
 
   /// Pour les parties de la session qui doivent prévenir les vues.
   void rafraichir() => notifyListeners();
@@ -413,6 +417,7 @@ class SimSession extends ChangeNotifier {
   }
 
   void _reprendreEnMain(String id) {
+    pilotage.surCommandeSection(id);
     if (pilote == null) return;
     for (final t in c.layout.trains) {
       if (t.position != null && _sectionDe(t) == id) pilote!.reprendreEnMain(t.id);
@@ -753,6 +758,7 @@ class SimSession extends ChangeNotifier {
 
   /// Arrêt d'urgence : programme stoppé, traction coupée partout.
   void toutArreter({bool envoyer = true}) {
+    pilotage.toutLiberer();
     arreterAuto(couper: false);
     _purgerRampe();
     sonneur.taire();
@@ -1350,6 +1356,7 @@ class SimSession extends ChangeNotifier {
 
   @override
   void dispose() {
+    pilotage.toutLiberer();
     // En quittant la simulation, on ne laisse pas rouler sans commande.
     if (moteur != null || _sections.values.any((s) => s.pct > 0)) liaison.envoyer('STOP');
     _minuterie?.cancel();

@@ -3,9 +3,11 @@
 import 'package:flutter/material.dart';
 
 import '../logic/conduite.dart';
+import '../logic/auto_trains.dart' show PhaseAuto;
 import '../logic/firmware.dart';
 import '../model/composants.dart';
 import '../model/layout.dart';
+import '../model/trains.dart';
 import '../logic/reseau_electrique.dart';
 import '../logic/sim_session.dart';
 import '../services/liaison.dart';
@@ -173,8 +175,13 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
     final progs = c.layout.programmes;
     final prog = progs.any((x) => x.id == _prog) ? _prog : (progs.isEmpty ? null : progs.first.id);
 
+    final posés = [for (final t in c.layout.trains) if (t.position != null && c.topo.sectionsAlimentees.isNotEmpty) t];
     final conduire = <Widget>[
-      if (sections.isNotEmpty) _titre(p, 'Traction'),
+      if (posés.isNotEmpty) ...[
+        _titre(p, 'Trains'),
+        for (final t in posés) _conduiteTrain(p, t),
+      ],
+      if (sections.isNotEmpty) _titre(p, 'Traction (par section)'),
       for (var k = 0; k < sections.length; k++)
         k == 0
             ? AncreTuto('pilotage-premiere-section',
@@ -289,6 +296,73 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
     final d = s.c.def(r.defId);
     final e = s.etatRail(r.id);
     return e < d.nomsEtats.length ? d.nomsEtats[e] : 'Position ${e + 1}';
+  }
+
+  /// V5.9 : conduite d'un train précis (la section où il roule suit).
+  Widget _conduiteTrain(Pal p, TrainSimple t) {
+    final pil = s.pilotage;
+    final pct = pil.puissance(t);
+    final avert = pil.avertissements[t.id];
+    final mission = s.missions.pourTrain(t.id);
+    final auto = s.pilote?.etats[t.id]?.phase != null && s.pilote!.etats[t.id]!.phase != PhaseAuto.manuel && !pil.estPilote(t.id);
+    final valeurs = t.presets;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(Icons.circle, size: 12, color: Color(t.couleur)),
+          const SizedBox(width: 6),
+          Expanded(child: Text(t.nom, style: const TextStyle(fontWeight: FontWeight.w600))),
+          Text('${pct.round()} %', key: ValueKey('train-pct-${t.id}'), style: TextStyle(fontSize: 12, color: p.texteDoux)),
+          const SizedBox(width: 6),
+          OutlinedButton(
+              key: ValueKey('train-sens-${t.id}'),
+              onPressed: () => _piloterTrain(t.id, avant: !pil.sens(t)),
+              child: Text(pil.sens(t) ? 'Avant ▶' : '◀ Arrière')),
+        ]),
+        Slider(
+          key: ValueKey('train-vitesse-${t.id}'),
+          value: pct.clamp(0, 100).toDouble(),
+          max: 100,
+          divisions: 20,
+          onChanged: (v) => _piloterTrain(t.id, pct: v),
+        ),
+        Wrap(spacing: 6, runSpacing: 4, children: [
+          ActionChip(
+              key: ValueKey('train-stop-${t.id}'),
+              visualDensity: VisualDensity.compact,
+              label: const Text('Stop'),
+              onPressed: () => _piloterTrain(t.id, pct: 0)),
+          for (var i = 0; i < 3; i++)
+            ActionChip(
+                key: ValueKey('train-preset-$i-${t.id}'),
+                visualDensity: VisualDensity.compact,
+                label: Text('${kNomsPresets[i]} ${valeurs[i].round()} %'),
+                onPressed: () => _piloterTrain(t.id, pct: valeurs[i])),
+          if (pil.estPilote(t.id))
+            ActionChip(
+                key: ValueKey('train-liberer-${t.id}'),
+                visualDensity: VisualDensity.compact,
+                label: const Text('Rendre'),
+                onPressed: () => s.pilotage.liberer(t.id)),
+        ]),
+        if (mission != null)
+          Text('Itinéraire en cours : ${mission.it.nom}. Le piloter à la main l\'arrête.',
+              style: TextStyle(fontSize: 12, color: p.texteFaible)),
+        if (auto && mission == null) Text('Conduit par le mode auto.', style: TextStyle(fontSize: 12, color: p.texteFaible)),
+        if (avert != null)
+          Text(avert, key: ValueKey('train-avert-${t.id}'), style: TextStyle(fontSize: 12, color: p.attention)),
+      ]),
+    );
+  }
+
+  void _piloterTrain(String id, {double? pct, bool? avant}) {
+    final refus = s.pilotage.piloter(id, pct: pct, avant: avant);
+    if (refus != null) {
+      ScaffoldMessenger.maybeOf(context)
+        ?..clearSnackBars()
+        ..showSnackBar(SnackBar(content: Text(refus)));
+    }
   }
 
   Widget _traction(Pal p, String id, String nom, SourceSection? source) {
