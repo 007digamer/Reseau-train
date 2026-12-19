@@ -7,6 +7,7 @@ import '../logic/sim_session.dart';
 import '../model/automatismes.dart';
 import '../model/layout.dart';
 import '../theme/theme.dart';
+import 'itineraires_ui.dart';
 
 List<RailInstance> _aiguillages(EditorController c) =>
     [for (final r in c.layout.rails) if (c.def(r.defId).estAiguillage) r];
@@ -236,29 +237,22 @@ List<Widget> sectionsAutomatismes(BuildContext context, SimSession s, {bool invi
   const feux = {CouleurFeu.rouge: Color(0xFFE53935), CouleurFeu.orange: Color(0xFFFFA000), CouleurFeu.vert: Color(0xFF43A047)};
 
   return [
-    if (_aiguillages(c).isNotEmpty) ...[
+    if (_aiguillages(c).isNotEmpty || a.gares.isNotEmpty || a.itineraires.isNotEmpty) ...[
       titre('Itinéraires'),
-      for (final it in a.itineraires)
-        Row(children: [
-          Expanded(
-            child: FilledButton.tonal(
-              key: ValueKey('itineraire-${it.id}'),
-              onPressed: s.itineraireEnCours != null
-                  ? null
-                  : () async {
-                      final refus = await s.lancerItineraire(it);
-                      if (refus.isNotEmpty && context.mounted) _message(context, refus.join('\n'));
-                    },
-              child: Text(s.itineraireEnCours == it.id ? '${it.nom}…' : it.nom),
-            ),
-          ),
-          if (!invite) modifier(() => editerItineraire(context, c, s, it)),
-        ]),
+      ...lignesItineraires(context, s,
+          invite: invite,
+          modifier: modifier,
+          editerAncien: (it) => editerItineraire(context, c, s, it)),
       if (!invite)
         TextButton(
             key: const ValueKey('itineraire-nouveau'),
+            onPressed: () => editerItineraireGares(context, c),
+            child: const Text('Nouvel itinéraire (de gare à gare)')),
+      if (!invite && _aiguillages(c).isNotEmpty)
+        TextButton(
+            key: const ValueKey('itineraire-nouveau-ancien'),
             onPressed: () => editerItineraire(context, c, s),
-            child: const Text('Nouvel itinéraire')),
+            child: const Text('Nouvel itinéraire d\'aiguillages (manuel)')),
     ],
     if (a.feux.isNotEmpty) ...[
       titre('Feux de signalisation'),

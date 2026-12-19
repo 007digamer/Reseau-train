@@ -19,6 +19,8 @@ import 'package:reseaux/model/track_def.dart';
 import 'package:reseaux/model/catalogue.dart';
 import 'package:reseaux/model/layout.dart';
 import 'package:reseaux/model/trains.dart';
+import 'package:reseaux/screens/automatismes_ui.dart';
+import 'package:reseaux/screens/itineraires_ui.dart';
 import 'package:reseaux/screens/simulation_view.dart';
 import 'package:reseaux/services/synchro.dart';
 import 'package:reseaux/theme/theme.dart';
@@ -208,6 +210,67 @@ void main() {
           contains('introuvable'));
       expect(s.missions.lancer(Itineraire('I1', 'x', null, [EtapeItineraire('GB'), EtapeItineraire('GR')], 'T1')),
           contains('pas posé'));
+      s.dispose();
+    });
+
+
+    testWidgets('éditeur d\'itinéraire : création de gare à gare, ajout d\'une étape', (t) async {
+      final g = gare3(cablee: true);
+      final c = g.c;
+      t.view.physicalSize = const Size(1280, 1000);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(MaterialApp(
+          theme: construireTheme(Brightness.light),
+          home: Scaffold(
+              body: Builder(
+                  builder: (ctx) => TextButton(
+                      key: const ValueKey('ouvrir'), onPressed: () => editerItineraireGares(ctx, c), child: const Text('x'))))));
+      await t.tap(find.byKey(const ValueKey('ouvrir')));
+      await t.pumpAndSettle();
+      await t.enterText(find.byKey(const ValueKey('it-nom')), 'Navette');
+      await t.ensureVisible(find.byKey(const ValueKey('it-ajout-gare')));
+      await t.tap(find.byKey(const ValueKey('it-ajout-gare')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('it-gare-2')), findsOneWidget);
+      await t.ensureVisible(find.byKey(const ValueKey('it-enregistrer')));
+      await t.tap(find.byKey(const ValueKey('it-enregistrer')));
+      await t.pumpAndSettle();
+      final it = c.layout.automatismes.itineraires.single;
+      expect(it.nom, 'Navette');
+      expect(it.gareAGare, isTrue);
+      expect(it.etapes.length, 3);
+      expect(resumeItineraire(c, it), contains('→'));
+    });
+
+    testWidgets('panneau : lancer puis arrêter un itinéraire ; l\'invité peut lancer sans modifier', (t) async {
+      final g = gare3(cablee: true);
+      final c = g.c;
+      c.layout.automatismes.itineraires.add(Itineraire('I1', 'Navette', null, [EtapeItineraire('GB'), EtapeItineraire('GR')]));
+      final s = SimSession(c, liaison: Liaison(periode: const Duration(hours: 1)), sonneur: FauxSonneur());
+      s.placerTrain('T1', const PointVoie('R1', 0, 20));
+      t.view.physicalSize = const Size(900, 1200);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      Future<void> montrer(bool invite) => t.pumpWidget(MaterialApp(
+          theme: construireTheme(Brightness.light),
+          home: Scaffold(
+              body: ListenableBuilder(
+                  listenable: s,
+                  builder: (ctx, _) => ListView(children: sectionsAutomatismes(ctx, s, invite: invite))))));
+      await montrer(true);
+      expect(find.byKey(const ValueKey('itineraire-I1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('itineraire-nouveau')), findsNothing);
+      expect(find.byTooltip('Modifier'), findsNothing);
+      await montrer(false);
+      expect(find.byKey(const ValueKey('itineraire-nouveau')), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('itineraire-I1'))); // un seul train posé : pas de question
+      await t.pump();
+      expect(s.missions.enCours('I1'), isTrue);
+      expect(find.textContaining('Arrêter'), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('itineraire-I1')));
+      await t.pump();
+      expect(s.missions.enCours('I1'), isFalse);
       s.dispose();
     });
 

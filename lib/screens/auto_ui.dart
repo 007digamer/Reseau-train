@@ -106,6 +106,12 @@ class _EcranAutoState extends State<EcranAuto> with BriquesReglages<EcranAuto> {
         bAide('Une commande manuelle sur la section d\'un train reprend la main sur lui. '
             'Pour des arrêts indépendants, chaque train doit avoir sa propre section.'),
         bTitre('Réglages généraux'),
+        bBascule('Promenade au hasard', r.hasard, (v) => r.hasard = v),
+        if (r.hasard) ...[
+          bAide('Les trains choisissent leur branche au hasard aux aiguillages libres. '
+              'Les itinéraires, eux, suivent toujours leur trajet exact.'),
+          bCurseur('Probabilité de s\'arrêter en gare', r.probArret, 0, 100, (v) => r.probArret = v, pas: 5, unite: '%'),
+        ],
         bCurseur('Attente en gare', r.attente, 0, 120, (v) => r.attente = v, unite: 's'),
         bCurseur('Attente aléatoire en plus', r.alea, 0, 60, (v) => r.alea = v, unite: 's'),
         bCurseur('Vitesse par défaut', r.vitesse, 10, 100, (v) => r.vitesse = v, pas: 5, unite: '%'),
