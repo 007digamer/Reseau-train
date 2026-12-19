@@ -7,11 +7,13 @@
 // partiel est complété quand il suit le montage attendu, sinon laissé tel quel
 // et signalé ; un élément n'est jamais câblé à moitié faute de broches.
 import 'dart:math' as math;
+import 'dart:ui' show Rect;
 
 import '../model/cablage.dart';
 import '../model/composants.dart';
 import '../model/layout.dart';
 import '../model/automatismes.dart';
+import 'extensions.dart';
 import 'firmware.dart' show brochesNfc;
 import 'reseau_electrique.dart';
 import 'routage.dart' show aimanterValeur;
@@ -39,6 +41,8 @@ const List<int> _signaux = [0xFF2E86C1, 0xFF27AE60, 0xFFE67E22, 0xFF8E44AD, 0xFF
 /// [toutRecabler] : retire d'abord tous les fils (les composants restent).
 ResultatAutocablage autocabler(Layout l, DefResolver def, Topologie topo,
     {bool toutRecabler = false}) {
+  // V5.9 : avec des cartes d'extension, une passe par carte (extensions d'abord).
+  if (extensionsDe(l).isNotEmpty) return _autocablerMulti(l, def, topo, toutRecabler);
   final posee = l.cablage.composants.any((k) => k.def?.estCarte ?? false);
   final voulue = _cartes.contains(l.carteCible) ? l.carteCible : null;
   final premier = _Autocableur(l, def, topo, toutRecabler, voulue ?? 'arduino_uno').executer();
@@ -47,8 +51,52 @@ ResultatAutocablage autocabler(Layout l, DefResolver def, Topologie topo,
   return _Autocableur(l, def, topo, toutRecabler, 'arduino_mega').executer().$1;
 }
 
+/// V5.9 : une passe par carte d'extension (limitée à sa zone), puis la carte
+/// principale pour tout le reste. Chaque passe part du résultat de la précédente.
+ResultatAutocablage _autocablerMulti(Layout origine, DefResolver def, Topologie topo, bool toutRecabler) {
+  final voulue = _cartes.contains(origine.carteCible) ? origine.carteCible : null;
+  var courant = origine;
+  final ajoutesIds = <String>{};
+  final cables = <String>[], impossibles = <String>[];
+  final remarques = <String>{};
+  var fils = 0, retires = 0;
+  var premiere = true;
+  Cablage? cab;
+  for (final id in [for (final k in extensionsDe(origine)) k.id, null]) {
+    final a = _Autocableur(courant, def, topo, toutRecabler && premiere, voulue ?? 'arduino_mega',
+        forcee: id, multi: true);
+    final r = a.executer().$1;
+    if (premiere) retires = r.filsRetires;
+    premiere = false;
+    // Un élément refusé par une carte puis câblé par la suivante n'est plus à faire.
+    impossibles.removeWhere((m) {
+      final i = m.indexOf(' : plus de broche');
+      return i > 0 && r.cables.any((c) => c.startsWith('${m.substring(0, i)} :'));
+    });
+    ajoutesIds.addAll(r.ajoutes.map((k) => k.id));
+    fils += r.filsAjoutes;
+    cables.addAll(r.cables);
+    for (final m in r.impossibles) {
+      if (!impossibles.contains(m)) impossibles.add(m);
+    }
+    remarques.addAll(r.remarques);
+    courant = a.l;
+    cab = a.cab;
+  }
+  final fin = cab!;
+  return ResultatAutocablage(
+      fin,
+      [for (final k in fin.composants) if (ajoutesIds.contains(k.id)) k],
+      fils,
+      retires,
+      cables,
+      impossibles,
+      remarques.toList());
+}
+
 class _Autocableur {
-  _Autocableur(Layout origine, this.def, this.topo, this.toutRecabler, this.typeCarte)
+  _Autocableur(Layout origine, this.def, this.topo, this.toutRecabler, this.typeCarte,
+      {this.forcee, this.multi = false})
       : l = Layout.fromJson(origine.toJson()) {
     nbAvant = cab.fils.length;
     if (toutRecabler) cab.fils.clear();
@@ -59,6 +107,11 @@ class _Autocableur {
   final Topologie topo;
   final bool toutRecabler;
   final String typeCarte; // type à ajouter si aucune carte n'est posée
+
+  /// V5.9 : [forcee] = carte d'extension câblée par cette passe (null = carte
+  /// principale) ; [multi] = il existe des extensions (filtre par zone).
+  final String? forcee;
+  final bool multi;
   late final int nbAvant;
   late final bool Function(Borne) existe = existeBorne(l, def);
 
@@ -117,7 +170,8 @@ class _Autocableur {
 
   // ------------------------------------------------------------ carte
   ComposantInstance? get cartePosee {
-    final posees = [for (final k in cab.composants) if (k.def?.estCarte ?? false) k];
+    if (forcee != null) return cab.composant(forcee!);
+    final posees = [for (final k in cab.composants) if ((k.def?.estCarte ?? false) && !estExtension(k)) k];
     if (posees.isEmpty) return null;
     return posees.firstWhere((k) => k.type == l.carteCible, orElse: () => posees.first);
   }
@@ -165,6 +219,7 @@ class _Autocableur {
     final reservees = {
       0, 1, nfc.sda, nfc.scl, nfc.irq, nfc.reset,
       if (l.pontEsp32 && type == 'arduino_mega') ...[18, 19],
+      ...liaisonsReservees(type),
     };
     final d = k?.def ?? definitionComposant(type, {})!;
     final prises = <String>{};
@@ -188,6 +243,26 @@ class _Autocableur {
         reste--;
       }
       if (reste > 0) return null;
+    }
+    return res;
+  }
+
+  /// Broches prises par les liaisons avec les extensions (V5.9).
+  Set<int> liaisonsReservees(String type) {
+    final res = <int>{};
+    if (!multi) return res;
+    if (forcee == null) {
+      for (final e in extensionsDe(l)) {
+        if (liaisonDe(e) == LiaisonExt.uart) {
+          final s = kSerieMega[serieDe(e)];
+          if (s != null) res.addAll([s.$1, s.$2]);
+        } else {
+          res.addAll(type == 'arduino_mega' ? [20, 21] : [18, 19]);
+        }
+      }
+    } else {
+      final k = cab.composant(forcee!);
+      if (k != null && liaisonDe(k) == LiaisonExt.i2c) res.addAll(type == 'arduino_mega' ? [20, 21] : [18, 19]);
     }
     return res;
   }
@@ -218,6 +293,41 @@ class _Autocableur {
     if (!surLaCarte(b)) fil(b, masse, _noir);
   }
 
+  // ------------------------------------------------------------ zones (V5.9)
+  bool get _ext => multi && forcee != null;
+
+  /// Zone de la carte câblée par cette passe.
+  ZoneCablage? get _zone {
+    final k = multi ? (_carte ?? cartePosee) : null;
+    return k == null ? null : cab.zoneDe(k);
+  }
+
+  /// Zones qui ont une carte d'extension posée dedans.
+  Set<String> get _zonesAvecExtension =>
+      {for (final k in extensionsDe(l)) if (cab.zoneDe(k) != null) cab.zoneDe(k)!.id};
+
+  /// Ce composant est-il à câbler par cette passe ?
+  bool autorise(ComposantInstance k) {
+    if (!multi || ajoutes.contains(k)) return true;
+    final z = cab.zoneDe(k);
+    if (_ext) return z != null && z.id == _zone?.id;
+    return z == null || !_zonesAvecExtension.contains(z.id) || z.id == _zone?.id;
+  }
+
+  /// Cette section du plan est-elle à câbler par cette passe ?
+  bool sectionAutorisee(String? sid) {
+    if (!multi) return true;
+    final zone = _zone;
+    if (_ext) return sid != null && zone != null && zone.sections.contains(sid);
+    if (sid == null) return true;
+    final avec = _zonesAvecExtension;
+    return !cab.zones.any((z) => z.sections.contains(sid) && avec.contains(z.id) && z.id != zone?.id);
+  }
+
+  bool railAutorise(String rail) => !multi || sectionAutorisee(sectionDuRail(topo, rail));
+
+  bool empAutorise(String rail) => railAutorise(rail);
+
   // ------------------------------------------------------------ alimentations
   /// V5.3 : [hoe] = alimentation et modules propres au circuit HOe.
   ComposantInstance alimentation(String type, {bool hoe = false}) {
@@ -245,7 +355,7 @@ class _Autocableur {
     bool vide(ComposantInstance k, int c) => [_in1(c), _in2(c), _en(c), _outA(c), _outB(c)]
         .every((b) => libre(Borne.composant(k.id, b)));
     for (final k in cab.composants) {
-      if (k.type != 'l298n' || _pourHoe(k) != hoe) continue;
+      if (k.type != 'l298n' || _pourHoe(k) != hoe || !autorise(k)) continue;
       for (var c = 0; c < 2; c++) {
         if (vide(k, c)) return (k, c);
       }
@@ -342,9 +452,10 @@ class _Autocableur {
     for (final a in l.alimentations) {
       final sid = topo.sectionParAlim[a.id];
       if (sid == null) {
-        impossibles.add('Alimentation ${a.id} : hors de toute section');
+        if (!_ext) impossibles.add('Alimentation ${a.id} : hors de toute section');
         continue;
       }
+      if (!sectionAutorisee(sid)) continue;
       parSection.putIfAbsent(sid, () => []).add(a);
     }
     Borne plus(Alimentation a) => Borne.alimentation(a.id, a.polarite == 'd' ? 'd' : 'g');
@@ -374,7 +485,7 @@ class _Autocableur {
         if (relie) cables.add('Point d\'alimentation ${a.id} : en parallèle sur ${premiere.id}');
       }
     }
-    if (l.alimentations.isEmpty && l.rails.isNotEmpty) {
+    if (!_ext && l.alimentations.isEmpty && l.rails.isNotEmpty) {
       impossibles.add('Voies : aucun point d\'alimentation sur le plan (à poser dans Conception)');
     }
   }
@@ -383,7 +494,7 @@ class _Autocableur {
   (ComposantInstance, int) voieLibre() {
     for (final k in cab.composants) {
       final d = k.def;
-      if (d == null || d.categorie != 'relais') continue;
+      if (d == null || d.categorie != 'relais' || !autorise(k)) continue;
       for (var i = 1; d.broche('IN$i') != null; i++) {
         if (['IN$i', 'COM$i', 'NO$i', 'NC$i'].every((b) => libre(Borne.composant(k.id, b)))) {
           return (k, i);
@@ -453,7 +564,7 @@ class _Autocableur {
     final res = <String, Map<int, List<Borne>>>{};
     for (final r in l.rails) {
       final d = def(r.defId);
-      if (!d.estAiguillage) continue;
+      if (!d.estAiguillage || !railAutorise(r.id)) continue;
       final etats = <int, List<Borne>>{};
       for (final p in d.pointsElectriques) {
         final e = p.etat;
@@ -527,7 +638,7 @@ class _Autocableur {
   void completerModules() {
     for (final k in [...cab.composants]) {
       final d = k.def;
-      if (d == null || (d.categorie != 'relais' && k.type != 'l298n')) continue;
+      if (d == null || (d.categorie != 'relais' && k.type != 'l298n') || !autorise(k)) continue;
       final commande =
           d.broches.any((b) => b.type == 'logique' && surLaCarte(Borne.composant(k.id, b.id)));
       if (!commande) continue;
@@ -540,7 +651,7 @@ class _Autocableur {
     // Relais d'aiguillage commandés mais sans 16 V ~ sur leur commun.
     for (final r in l.rails) {
       final d = def(r.defId);
-      if (!d.estAiguillage) continue;
+      if (!d.estAiguillage || !railAutorise(r.id)) continue;
       for (final p in d.pointsElectriques) {
         if (p.role != 'moteur_pos') continue;
         final relais = surNoeud(Borne.rail(r.id, p.id),
@@ -560,7 +671,7 @@ class _Autocableur {
   void plaques() {
     for (final r in l.rails) {
       final d = def(r.defId);
-      if (!d.estPlaque) continue;
+      if (!d.estPlaque || !railAutorise(r.id)) continue;
       final mo = d.pointsElectriques.where((p) => p.role == 'plaque_moteur').toList();
       if (mo.length < 2) {
         impossibles.add('Plaque ${r.id} : bornes moteur absentes du catalogue');
@@ -582,7 +693,7 @@ class _Autocableur {
     for (final r in l.rails) {
       final d = def(r.defId);
       final signaux = d.pointsElectriques.where((p) => p.role == 'detecteur_signal');
-      if (signaux.isEmpty) continue;
+      if (signaux.isEmpty || !railAutorise(r.id)) continue;
       var commande = materiel.detecteurs.containsKey(r.id);
       if (!commande) {
         final s = Borne.rail(r.id, signaux.first.id);
@@ -610,6 +721,7 @@ class _Autocableur {
   // ------------------------------------------------------------ lampes, boutons
   void lampes() {
     for (final k in [...cab.composants]) {
+      if (!autorise(k)) continue;
       if (k.type == 'led') {
         final a = Borne.composant(k.id, 'A'), c = Borne.composant(k.id, 'K');
         if (materiel.lumieres[k.id]?.pin == null) {
@@ -640,7 +752,7 @@ class _Autocableur {
 
   void boutons() {
     for (final k in [...cab.composants]) {
-      if (k.type != 'bouton') continue;
+      if (k.type != 'bouton' || !autorise(k)) continue;
       if (k.params['cible'] == null) {
         remarques.add('Boutons : choisir leur action dans le panneau du bouton.');
       }
@@ -681,6 +793,7 @@ class _Autocableur {
   /// Détecteurs posés dans Conception : un composant chacun, câblé comme un bouton.
   void detecteursPoses() {
     for (final d in l.automatismes.points) {
+      if (!empAutorise(d.pos.rail)) continue;
       if (d.hall) {
         capteurHall(d);
         continue;
@@ -751,6 +864,7 @@ class _Autocableur {
   void feux() {
     final aCabler = <ComposantInstance>[];
     for (final f in l.automatismes.feux) {
+      if (!empAutorise(f.pos.rail)) continue;
       var k = cab.composants
           .where((x) => x.type == 'feu_tricolore' && x.params['feu'] == f.id)
           .firstOrNull;
@@ -767,7 +881,7 @@ class _Autocableur {
         for (final b in _couleursFeu)
           if (libre(Borne.composant(k.id, b))) Borne.composant(k.id, b)
     ];
-    final extension = cab.composants.any((k) => k.type == 'ext_74hc595') || broches(manque.length) == null;
+    final extension = cab.composants.any((k) => k.type == 'ext_74hc595' && autorise(k)) || broches(manque.length) == null;
     for (final k in aCabler) {
       final voulues = [for (final b in _couleursFeu) if (libre(Borne.composant(k.id, b))) b];
       if (voulues.isNotEmpty) {
@@ -794,7 +908,7 @@ class _Autocableur {
     final res = <Borne>[];
     for (var tour = 0; tour < 3; tour++) {
       res.clear();
-      for (final k in cab.composants.where((k) => k.type == 'ext_74hc595')) {
+      for (final k in cab.composants.where((k) => k.type == 'ext_74hc595' && autorise(k))) {
         for (var i = 0; i < 8 && res.length < n; i++) {
           final b = Borne.composant(k.id, 'Q$i');
           if (libre(b)) res.add(b);
@@ -807,7 +921,7 @@ class _Autocableur {
   }
 
   bool ajouterRegistre() {
-    final anciens = cab.composants.where((k) => k.type == 'ext_74hc595').toList();
+    final anciens = cab.composants.where((k) => k.type == 'ext_74hc595' && autorise(k)).toList();
     List<String>? pins;
     if (anciens.isEmpty) {
       pins = broches(3);
@@ -834,6 +948,11 @@ class _Autocableur {
   // ------------------------------------------------------------ placement
   /// Range les composants ajoutés en colonnes à droite de tout l'existant.
   void placer() {
+    final zone = _ext ? _zone : null;
+    if (zone != null) {
+      placerDansZone(zone);
+      return;
+    }
     var droite = 0.0, haut = double.infinity, bas = double.negativeInfinity;
     void inclure(double x, double y0, double y1) {
       droite = math.max(droite, x);
@@ -846,6 +965,9 @@ class _Autocableur {
     }
     for (final r in l.rails) {
       inclure(r.x + 250, r.y, r.y);
+    }
+    for (final z in cab.zones) {
+      inclure(z.x + z.largeur, z.y, z.y + z.hauteur);
     }
     for (final k in cab.composants) {
       if (!ajoutes.contains(k)) inclure(k.emprise.right, k.emprise.top, k.emprise.bottom);
@@ -879,9 +1001,57 @@ class _Autocableur {
     }
   }
 
+  /// V5.9 : range les composants ajoutés dans la zone [z], à la première place
+  /// libre en balayant de haut en bas ; la zone s'agrandit vers le bas si elle est pleine.
+  void placerDansZone(ZoneCablage z) {
+    const pas = 20.0, marge = 14.0;
+    final posees = <Rect>[];
+    for (final k in cab.composants) {
+      if (!ajoutes.contains(k)) posees.add(k.emprise.inflate(marge / 2));
+    }
+    for (final k in ajoutes) {
+      final d = k.def;
+      if (d == null) continue;
+      final w = d.largeur, h = d.hauteur;
+      bool libreEn(double x, double y) {
+        final r = Rect.fromLTWH(x, y, w, h);
+        return !posees.any((p) => p.overlaps(r));
+      }
+
+      double? px, py;
+      var y = z.y + marge;
+      while (px == null && y + h <= z.y + z.hauteur) {
+        var x = z.x + marge;
+        while (x + w <= z.x + z.largeur) {
+          if (libreEn(x, y)) {
+            px = x;
+            py = y;
+            break;
+          }
+          x += pas;
+        }
+        y += pas;
+      }
+      if (px == null || py == null) {
+        // Zone pleine : sous tout ce qui s'y trouve, et la zone grandit.
+        var bas = z.y + marge;
+        for (final p in posees) {
+          if (p.right > z.x && p.left < z.x + z.largeur && p.bottom > bas) bas = p.bottom;
+        }
+        px = z.x + marge;
+        py = bas + marge;
+        z.hauteur = math.max(z.hauteur, py + h + marge - z.y);
+      }
+      k.x = aimanterValeur(px);
+      k.y = aimanterValeur(py);
+      posees.add(k.emprise.inflate(marge / 2));
+    }
+  }
+
   // ------------------------------------------------------------ passages à niveau (V5.4)
   void passagesNiveau() {
     for (final p in l.automatismes.passages) {
+      if (!empAutorise(p.pos.rail)) continue;
       var k = cab.composants.where((x) => x.type == 'passage_niveau' && x.params['passage'] == p.id).firstOrNull;
       if (k == null) {
         k = ajouter('passage_niveau');
@@ -906,7 +1076,7 @@ class _Autocableur {
         if (libre(Borne.composant(k.id, b))) fil(Borne.composant(k.id, b), masse, _noir);
       }
     }
-    if (l.automatismes.passages.isNotEmpty) {
+    if (l.automatismes.passages.any((p) => empAutorise(p.pos.rail))) {
       remarques.add('Passage à niveau : une résistance de 220 à 330 Ω par LED ; '
           'avec deux servos, les alimenter par un 5 V séparé (masse commune).');
     }
@@ -914,7 +1084,7 @@ class _Autocableur {
 
   // ------------------------------------------------------------ lecteur MP3 (V5.5)
   void lecteurMp3() {
-    if (l.automatismes.sons.sortie == 'appareil') return;
+    if (l.automatismes.sons.sortie == 'appareil' || _ext) return;
     var k = cab.composants.where((x) => x.type == 'dfplayer').firstOrNull;
     if (k == null) {
       k = ajouter('dfplayer');
@@ -950,10 +1120,14 @@ class _Autocableur {
 
   // ------------------------------------------------------------ exécution
   (ResultatAutocablage, bool) executer() {
+    if (_ext && _zone == null) {
+      remarques.add('${cab.composant(forcee!)?.nom ?? 'Extension'} : posée hors de toute zone, elle ne reçoit aucun composant '
+          '(la placer dans une zone du câblage).');
+    }
     voies();
     final bobines = bobinesACabler();
     _relaisAttendus = bobines.values.fold(0, (n, e) => n + e.values.where((b) => b.every(libre)).length) +
-        cab.composants.where((k) => k.type == 'ampoule' && libre(Borne.composant(k.id, 'B1'))).length;
+        cab.composants.where((k) => k.type == 'ampoule' && autorise(k) && libre(Borne.composant(k.id, 'B1'))).length;
     aiguillages(bobines);
     plaques();
     detecteurs();
@@ -972,8 +1146,8 @@ class _Autocableur {
     if (filsAjoutes > 0 && k != null) {
       final n = brochesNfc(k.type);
       String nom(int x) => k.type == 'arduino_uno' && x >= 14 ? 'A${x - 14}' : '$x';
-      remarques.add('Broches du lecteur NFC laissées libres : ${[n.sda, n.scl, n.irq, n.reset].map(nom).join(', ')}.');
-      remarques.add('Téléverser à nouveau le croquis sur la carte.');
+      if (!_ext) remarques.add('Broches du lecteur NFC laissées libres : ${[n.sda, n.scl, n.irq, n.reset].map(nom).join(', ')}.');
+      remarques.add(multi ? 'Téléverser à nouveau le croquis sur ${k.nom}.' : 'Téléverser à nouveau le croquis sur la carte.');
     }
     final retires = toutRecabler ? nbAvant : 0;
     return (
