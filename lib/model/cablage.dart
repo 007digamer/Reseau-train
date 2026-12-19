@@ -199,14 +199,69 @@ class Fil {
   }
 }
 
+/// V5.9 : zone rectangulaire du câblage (« village », « montagne »…). Un
+/// composant appartient à la zone qui contient son centre ; une carte
+/// n'alimente (câblage automatique) que les composants de sa propre zone.
+class ZoneCablage {
+  final String id; // Z1, Z2…
+  String nom;
+  double x, y, largeur, hauteur; // mm, repère du plan de câblage
+  int couleur; // ARGB
+
+  /// Sections (cantons) du plan desservies par cette zone : leurs aiguillages,
+  /// détecteurs, feux et passages sont câblés sur les cartes de la zone.
+  final Set<String> sections;
+  ZoneCablage(this.id, this.nom, this.x, this.y, this.largeur, this.hauteur,
+      {this.couleur = 0xFF2E86C1, Set<String>? sections})
+      : sections = sections ?? {};
+
+  Rect get rect => Rect.fromLTWH(x, y, largeur, hauteur);
+  bool contient(Offset p) => rect.contains(p);
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'nom': nom,
+        'x': x,
+        'y': y,
+        'largeur': largeur,
+        'hauteur': hauteur,
+        'couleur': couleur,
+        if (sections.isNotEmpty) 'sections': sections.toList()..sort(),
+      };
+  factory ZoneCablage.fromJson(Map<String, dynamic> j) => ZoneCablage(
+        '${j['id']}',
+        '${j['nom'] ?? j['id']}',
+        _d(j['x']),
+        _d(j['y']),
+        _d(j['largeur'], 200),
+        _d(j['hauteur'], 150),
+        couleur: j['couleur'] is num ? (j['couleur'] as num).toInt() : 0xFF2E86C1,
+        sections: {for (final e in _l(j['sections'])) '$e'},
+      );
+}
+
 class Cablage {
   final List<ComposantInstance> composants;
   final List<Fil> fils;
-  Cablage({List<ComposantInstance>? composants, List<Fil>? fils})
+
+  /// V5.9 : zones rectangulaires.
+  final List<ZoneCablage> zones;
+  Cablage({List<ComposantInstance>? composants, List<Fil>? fils, List<ZoneCablage>? zones})
       : composants = composants ?? [],
-        fils = fils ?? [];
+        fils = fils ?? [],
+        zones = zones ?? [];
 
   bool get vide => composants.isEmpty && fils.isEmpty;
+
+  /// Zone qui contient le centre de [k] (la plus petite si elles se recouvrent).
+  ZoneCablage? zoneDe(ComposantInstance k) {
+    ZoneCablage? res;
+    for (final z in zones) {
+      if (!z.contient(k.centre)) continue;
+      if (res == null || z.largeur * z.hauteur < res.largeur * res.hauteur) res = z;
+    }
+    return res;
+  }
 
   ComposantInstance? composant(String id) {
     for (final c in composants) {
@@ -224,6 +279,7 @@ class Cablage {
   Map<String, dynamic> toJson() => {
         'composants': composants.map((c) => c.toJson()).toList(),
         'fils': fils.map((f) => f.toJson()).toList(),
+        if (zones.isNotEmpty) 'zones': zones.map((z) => z.toJson()).toList(),
       };
 
   factory Cablage.fromJson(dynamic v) {
@@ -234,6 +290,7 @@ class Cablage {
         for (final e in _l(j['fils']))
           if (Fil.fromJson(_m(e)) case final f?) f
       ],
+      zones: [for (final e in _l(j['zones'])) ZoneCablage.fromJson(_m(e))],
     );
   }
 }
