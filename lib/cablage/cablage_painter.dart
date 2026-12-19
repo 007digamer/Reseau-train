@@ -73,6 +73,9 @@ class _PeintreCablage extends CustomPainter {
         _fil(canvas, f, px);
       }
     }
+    for (final z in cab.zones) {
+      _zone(canvas, z, px);
+    }
     for (final k in cab.composants) {
       _composant(canvas, k, px);
     }
@@ -227,6 +230,27 @@ class _PeintreCablage extends CustomPainter {
       _etiquette(canvas, k, Offset(local.$1 + (b.droite ? -6 : 6), local.$2), b.droite,
           b.nom + (b.pwm ? '~' : ''), 7, p.texteDoux);
     }
+  }
+
+  /// V5.9 : zone du câblage, sous les composants.
+  void _zone(Canvas canvas, ZoneCablage z, double px) {
+    final col = Color(z.couleur);
+    final r = z.rect;
+    canvas.drawRect(r, Paint()..color = col.withAlpha(0x1C));
+    canvas.drawRect(
+        r,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = math.max(1.5, 2 * px)
+          ..color = col.withAlpha(0xC0));
+    final tp = TextPainter(
+      text: TextSpan(text: z.nom, style: TextStyle(fontSize: 14, color: col, fontWeight: FontWeight.w600)),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+      ellipsis: '…',
+    )..layout(maxWidth: math.max(20, r.width - 8));
+    tp.paint(canvas, r.topLeft + const Offset(6, 4));
+    tp.dispose();
   }
 
   /// Texte ancré en un point local d'un composant, jamais à l'envers.

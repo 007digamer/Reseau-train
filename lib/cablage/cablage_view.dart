@@ -22,6 +22,7 @@ import '../editor/layout_painter.dart' show cheminsDe;
 import '../logic/alertes.dart';
 import '../logic/alertes_collecte.dart';
 import '../logic/cablage_validation.dart';
+import '../logic/extensions.dart';
 import '../logic/sim_session.dart';
 import '../screens/alertes_ui.dart';
 import '../logic/reseau_electrique.dart';
@@ -38,6 +39,7 @@ import '../widgets/num_field.dart';
 import 'assistant_perso.dart';
 import 'autocablage_ui.dart';
 import 'montage_ui.dart';
+import 'zones_ui.dart';
 
 part 'cablage_painter.dart';
 
@@ -952,6 +954,13 @@ class _CablageViewState extends State<CablageView> {
                     ],
                   ),
                 ),
+                KeyedSubtree(
+                  key: const ValueKey('cablage-zones'),
+                  child: _outil(p, Ic.rectangle, 'Zones du câblage', () async {
+                    await dialogueZones(context, c);
+                    if (mounted) setState(() {});
+                  }, actif: cab.zones.isNotEmpty),
+                ),
                 _outil(p, Ic.annuler, 'Annuler', c.peutAnnuler ? c.annuler : () {},
                     couleur: c.peutAnnuler ? null : p.texteFaible),
                 _outil(p, Ic.retablir, 'Rétablir', c.peutRetablir ? c.retablir : () {},
@@ -1147,7 +1156,7 @@ class _CablageViewState extends State<CablageView> {
           _note(p, 'Plage conseillée pour le L298N : ${c.layout.tensionMinV.toStringAsFixed(0)} à ${c.layout.tensionMaxV.toStringAsFixed(0)} V. Tension de rail plafonnée à ${c.layout.tensionRailMaxV.toStringAsFixed(0)} V.'),
         if (k.type == 'alim_16vac')
           _note(p, '16 V alternatif : uniquement vers les contacts de relais et les moteurs d\'aiguillage.'),
-        if (k.def?.estCarte ?? false) _note(p, 'Carte cible des programmes (export Arduino).'),
+        if (k.def?.estCarte ?? false) ..._reglagesCarte(p, k),
         const SizedBox(height: 8),
         Row(children: [
           Expanded(
@@ -1179,6 +1188,89 @@ class _CablageViewState extends State<CablageView> {
               },
               child: const Text('Broches…')),
       ];
+
+  /// V5.9 : carte principale ou carte d'extension (Uno relié au Mega).
+  List<Widget> _reglagesCarte(Pal p, ComposantInstance k) {
+    final lay = c.layout;
+    final ext = estExtension(k);
+    final seule = !ext && [for (final x in cab.composants) if ((x.def?.estCarte ?? false) && !estExtension(x)) x].length < 2;
+    final maitre = carteMaitre(lay);
+    final zone = cab.zoneDe(k);
+    return [
+      if (!ext) _note(p, seule ? 'Carte principale (cible des programmes, export Arduino).' : 'Carte principale.'),
+      SwitchListTile(
+        key: ValueKey('carte-extension|${k.id}'),
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Carte d\'extension', style: TextStyle(fontSize: 13)),
+        subtitle: const Text('Reliée à la carte principale, elle ajoute des broches.', style: TextStyle(fontSize: 11)),
+        value: ext,
+        onChanged: seule
+            ? null
+            : (v) => c.appliquer(() {
+                  if (v) {
+                    k.params['extension'] = true;
+                    k.params['liaison'] = maitre?.type == 'arduino_mega' ? 'uart' : 'i2c';
+                    k.params['serie'] = prochaineSerie(lay) ?? 2;
+                    k.params['adresse'] = prochaineAdresse(lay);
+                  } else {
+                    for (final cle in const ['extension', 'liaison', 'serie', 'adresse']) {
+                      k.params.remove(cle);
+                    }
+                  }
+                }),
+      ),
+      if (ext) ...[
+        const SizedBox(height: 4),
+        SegmentedButton<LiaisonExt>(
+          key: ValueKey('carte-liaison|${k.id}'),
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: LiaisonExt.uart, label: Text('Série')),
+            ButtonSegment(value: LiaisonExt.i2c, label: Text('I2C')),
+          ],
+          selected: {liaisonDe(k)},
+          onSelectionChanged: (s) => c.appliquer(() => k.params['liaison'] = s.first == LiaisonExt.i2c ? 'i2c' : 'uart'),
+        ),
+        if (liaisonDe(k) == LiaisonExt.uart)
+          Row(children: [
+            const Text('Port du Mega : ', style: TextStyle(fontSize: 13)),
+            DropdownButton<int>(
+              key: ValueKey('carte-serie|${k.id}'),
+              value: kSerieMega.containsKey(serieDe(k)) ? serieDe(k) : 2,
+              items: [
+                for (final e in kSerieMega.entries)
+                  DropdownMenuItem(value: e.key, child: Text('Serial${e.key} (TX ${e.value.$1} / RX ${e.value.$2})')),
+              ],
+              onChanged: (v) => c.appliquer(() => k.params['serie'] = v ?? 2),
+            ),
+          ])
+        else
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: NumField(
+              key: ValueKey('carte-adresse|${k.id}'),
+              label: 'Adresse I2C',
+              entier: true,
+              immediat: true,
+              largeur: 160,
+              value: adresseDe(k).toDouble(),
+              onChanged: (v) {
+                if (v != null && v.round() != adresseDe(k)) c.appliquer(() => k.params['adresse'] = v.round());
+              },
+            ),
+          ),
+        _note(
+            p,
+            liaisonDe(k) == LiaisonExt.uart
+                ? 'Croiser TX / RX avec le port choisi du Mega et relier les masses. Débrancher RX (broche 0) pour téléverser.'
+                : 'Relier SDA / SCL aux broches 20 / 21 du Mega (A4 / A5 sur un Uno) et les masses.'),
+        _note(p, zone == null ? 'Hors de toute zone : cette carte ne recevra aucun composant en câblage automatique.' : 'Zone : ${zone.nom}.'),
+      ] else if (zone != null && cab.zones.isNotEmpty)
+        _note(p, 'Zone : ${zone.nom}.'),
+      _note(p, 'Environ ${capaciteBroches(k, lay)} entrées / sorties utilisables.'),
+    ];
+  }
 
   Widget _note(Pal p, String t) => Padding(
         padding: const EdgeInsets.only(top: 6),

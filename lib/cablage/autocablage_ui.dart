@@ -35,6 +35,10 @@ Future<bool> dialogueAutocablage(BuildContext context, EditorController c) async
     c.layout.cablage.fils
       ..clear()
       ..addAll(r.cablage.fils);
+    // Les zones peuvent avoir grandi pour accueillir les composants ajoutés.
+    c.layout.cablage.zones
+      ..clear()
+      ..addAll(r.cablage.zones);
   });
   return true;
 }
