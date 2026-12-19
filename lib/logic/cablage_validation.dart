@@ -5,6 +5,7 @@ import '../model/composants.dart';
 import '../model/electrique.dart';
 import '../model/layout.dart';
 import 'alertes.dart';
+import 'extensions.dart';
 import 'reseau_electrique.dart';
 import 'topology.dart';
 
@@ -210,6 +211,10 @@ List<Probleme> validerCablage(Layout l, DefResolver def, Topologie topo) {
         res.add(Probleme(Gravite.avertissement, '${c.nom} : la masse n\'est pas commune avec la carte de commande'));
       }
     }
+  }
+
+  for (final t in problemesExtensions(l)) {
+    res.add(Probleme(Gravite.avertissement, t));
   }
 
   // Éléments du plan sans câblage.

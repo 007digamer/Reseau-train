@@ -4,6 +4,7 @@
 // parallèle dans loop(), les détecteurs déclenchent les scripts sur front.
 import '../model/layout.dart';
 import '../model/programme.dart';
+import 'extensions.dart';
 import 'reseau_electrique.dart';
 import 'topology.dart';
 
@@ -297,11 +298,9 @@ void _emettreBoutons(StringBuffer o, _Gen g, Materiel m, List<(PinCarte, String,
 CodeArduino genererArduino(Layout l, DefResolver def, Topologie topo, Programme prog) {
   String? carteId = prog.carte;
   if (carteId == null || l.cablage.composant(carteId) == null) {
+    carteId = carteMaitre(l)?.id;
     for (final c in l.cablage.composants) {
-      if (c.def?.estCarte ?? false) {
-        carteId = c.id;
-        break;
-      }
+      if (carteId == null && (c.def?.estCarte ?? false)) carteId = c.id;
     }
   }
   final m = deduireMateriel(l, def, topo, carte: carteId);

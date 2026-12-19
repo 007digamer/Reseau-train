@@ -6,6 +6,7 @@ import '../model/cablage.dart';
 import '../model/geometry.dart';
 import '../model/layout.dart';
 import 'cablage_validation.dart' show typeBorne;
+import 'extensions.dart';
 import 'reseau_electrique.dart';
 import 'topology.dart';
 
@@ -122,12 +123,16 @@ List<BlocMateriel> listeMateriel(Layout l, DefResolver def, Topologie topo, Offs
         '${nb('passage_niveau') * 2} × micro-servo (SG90), ${nb('passage_niveau') * 2} × LED rouge + résistance 220–330 Ω',
       if (l.pontEsp32) '1 × ESP32 DevKit (pont Wi-Fi) + résistances 1 kΩ et 2 kΩ',
       if (l.avecNfc) '1 × lecteur NFC PN532 (I2C)',
+      for (final e in extensionsDe(l))
+        '${e.nom} : ${liaisonDe(e) == LiaisonExt.i2c ? 'I2C adresse ${adresseDe(e)} (SDA / SCL en parallèle sur ceux de la carte principale)' : 'liaison série Serial${serieDe(e)} (TX et RX croisés)'}, masses reliées',
     ]),
     BlocMateriel('Alimentations (estimation)', [
       if (ma5 > 0)
         '5 V : environ $ma5 mA au pire → ${ma5 > 400 ? 'alimentation 5 V ${amperes(ma5 / 1000 * 1.5)} séparée pour les relais (JD-VCC)' : 'l\'USB suffit'}',
       if (canaux > 0) '12 V continu : ${amperes(canaux * 0.5)} minimum ($canaux sortie(s) à 0,5 A)',
       if (m.aiguillages.isNotEmpty || m.boitiers.isNotEmpty) '16 V alternatif : 1 A (une bobine à la fois)',
+      if (extensionsDe(l).isNotEmpty)
+        'Extensions Uno (${extensionsDe(l).length}) : alimentation à décider (5 V de la carte principale si le courant tient, sinon alimentation propre avec masse commune)',
     ]),
     BlocMateriel('Fil (estimation, composants placés comme sur le plan)', [
       for (final e in longueurs.entries) '${e.key} : ${e.value.$1} fil(s), environ ${(e.value.$2 / 1000).toStringAsFixed(1)} m',

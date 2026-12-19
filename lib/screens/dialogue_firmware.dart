@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../editor/editor_controller.dart';
 import '../logic/aide_croquis.dart';
+import '../logic/extensions.dart';
 import '../logic/firmware.dart';
 import '../model/options_croquis.dart';
 import '../services/storage.dart';
@@ -37,6 +38,7 @@ class _DialogueCroquisState extends State<_DialogueCroquis> {
   @override
   void initState() {
     super.initState();
+    _carte = carteMaitre(c.layout)?.id;
     for (final k in c.layout.cablage.composants) {
       if ((k.def?.estCarte ?? false) && _carte == null) _carte = k.id;
     }
@@ -206,7 +208,7 @@ class _DialogueCroquisState extends State<_DialogueCroquis> {
     final codePont = pont ? croquisPontEsp32(opt: op, nfc: nfcSurEsp, typeArduino: type) : null;
     final montrerPont = pont && _codePont;
     final code = montrerPont ? codePont! : r.code;
-    final problemes = [...op.verifier(), ...problemesPont(op, nfc: nfcSurEsp)];
+    final problemes = [...op.verifier(), ...problemesPont(op, nfc: nfcSurEsp), ...problemesExtensions(lay)];
     final haut = (MediaQuery.of(context).size.height * 0.62).clamp(360.0, 580.0).toDouble();
 
     final essentiel = Wrap(spacing: 16, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -214,7 +216,7 @@ class _DialogueCroquisState extends State<_DialogueCroquis> {
         Row(mainAxisSize: MainAxisSize.min, children: [
           DropdownButton<String>(
             value: _carte,
-            items: [for (final k in cartes) DropdownMenuItem(value: k.id, child: Text(k.nom))],
+            items: [for (final k in cartes) DropdownMenuItem(value: k.id, child: Text(estExtension(k) ? '${k.nom} (extension)' : k.nom))],
             onChanged: (v) => setState(() => _carte = v),
           ),
           _info('carte'),
