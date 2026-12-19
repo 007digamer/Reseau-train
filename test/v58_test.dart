@@ -1,5 +1,5 @@
-// V5.8 : chien de garde, conduite douce, incidents, mode invité, sauvegardes,
-// synchronisation.
+// V5.8 : chien de garde, conduite douce, incidents, sauvegardes, synchronisation
+// (le mode invité est repris en V5.9 : voir v59_test.dart).
 import 'dart:async';
 import 'dart:io';
 
@@ -16,7 +16,6 @@ import 'package:reseaux/model/layout.dart';
 import 'package:reseaux/model/options_croquis.dart';
 import 'package:reseaux/model/trains.dart';
 import 'package:reseaux/screens/incidents_ui.dart';
-import 'package:reseaux/screens/invite_view.dart';
 import 'package:reseaux/services/liaison.dart';
 import 'package:reseaux/services/nfc.dart';
 import 'package:reseaux/services/sauvegardes.dart';
@@ -344,43 +343,6 @@ void main() {
       expect(fait, isTrue);
       expect(find.text('Titre test'), findsNothing);
       b.s.dispose();
-    });
-  });
-
-  group('4. mode invité', () {
-    testWidgets('contrôles réservés à la conduite, sortie seulement par appui long', (tester) async {
-      await tester.binding.setSurfaceSize(const Size(1280, 720));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      var sorti = false;
-      await tester.pumpWidget(MaterialApp(
-          theme: construireTheme(Brightness.light),
-          home: Scaffold(body: InviteView(c: ligne(), onSortir: () => sorti = true))));
-      await tester.pump();
-      expect(find.text('Mode invité'), findsOneWidget);
-      expect(find.byKey(const ValueKey('invite-arret-urgence')), findsOneWidget);
-      expect(find.byKey(const ValueKey('invite-auto')), findsOneWidget);
-      // Rien de l'édition : ni onglets, ni menu, ni croquis, ni débogage.
-      for (final interdit in ['Conception', 'Trains', 'Câblage', 'Croquis', 'Débogage', 'Catalogue']) {
-        expect(find.textContaining(interdit), findsNothing, reason: interdit);
-      }
-      // Un simple toucher sur le cadenas ne quitte pas.
-      await tester.tap(find.byKey(const ValueKey('invite-cadenas')));
-      await tester.pump(const Duration(seconds: 1));
-      expect(sorti, isFalse);
-      // Appui relâché avant 3 s : rien.
-      final court = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('invite-cadenas'))));
-      await tester.pump(const Duration(seconds: 2));
-      await court.up();
-      await tester.pump(const Duration(seconds: 2));
-      expect(sorti, isFalse);
-      // Appui de 3 s : sortie.
-      final long = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('invite-cadenas'))));
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pump(const Duration(seconds: 1));
-      expect(sorti, isFalse);
-      await tester.pump(const Duration(seconds: 3));
-      expect(sorti, isTrue);
-      await long.up();
     });
   });
 

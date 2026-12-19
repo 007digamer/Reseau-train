@@ -222,7 +222,7 @@ Future<Suite?> _nouvelleSuite(BuildContext context, EditorController c, Map<Stri
 }
 
 /// Sections « Itinéraires », « Feux », « Cantons » du panneau de pilotage.
-List<Widget> sectionsAutomatismes(BuildContext context, SimSession s) {
+List<Widget> sectionsAutomatismes(BuildContext context, SimSession s, {bool invite = false}) {
   final c = s.c;
   final p = Pal.of(context);
   final a = c.layout.automatismes;
@@ -252,12 +252,13 @@ List<Widget> sectionsAutomatismes(BuildContext context, SimSession s) {
               child: Text(s.itineraireEnCours == it.id ? '${it.nom}…' : it.nom),
             ),
           ),
-          modifier(() => editerItineraire(context, c, s, it)),
+          if (!invite) modifier(() => editerItineraire(context, c, s, it)),
         ]),
-      TextButton(
-          key: const ValueKey('itineraire-nouveau'),
-          onPressed: () => editerItineraire(context, c, s),
-          child: const Text('Nouvel itinéraire')),
+      if (!invite)
+        TextButton(
+            key: const ValueKey('itineraire-nouveau'),
+            onPressed: () => editerItineraire(context, c, s),
+            child: const Text('Nouvel itinéraire')),
     ],
     if (a.feux.isNotEmpty) ...[
       titre('Feux de signalisation'),
@@ -267,7 +268,7 @@ List<Widget> sectionsAutomatismes(BuildContext context, SimSession s) {
           const SizedBox(width: 8),
           Expanded(child: Text(f.nom, style: const TextStyle(fontSize: 14))),
           TextButton(onPressed: () => s.forcerFeu(f.id), child: Text(s.feuxForces.contains(f.id) ? 'Auto' : 'Rouge')),
-          modifier(() => editerFeu(context, c, feu: f)),
+          if (!invite) modifier(() => editerFeu(context, c, feu: f)),
         ]),
     ],
     if (a.passages.isNotEmpty) ...[
@@ -299,7 +300,7 @@ List<Widget> sectionsAutomatismes(BuildContext context, SimSession s) {
           ]);
         }),
     ],
-    if (_detecteurs(c).isNotEmpty) ...[
+    if (!invite && _detecteurs(c).isNotEmpty) ...[
       titre('Détecteurs (toucher pour simuler)'),
       Wrap(spacing: 6, children: [
         for (final r in _detecteurs(c))
@@ -310,7 +311,7 @@ List<Widget> sectionsAutomatismes(BuildContext context, SimSession s) {
               onSelected: (v) => s.signalerDetecteur(r.$1, v)),
       ]),
     ],
-    if (_sections(c).length > 1) ...[
+    if (!invite && _sections(c).length > 1) ...[
       titre('Anti-collision par cantons'),
       SwitchListTile(
           key: const ValueKey('anti-collision'),

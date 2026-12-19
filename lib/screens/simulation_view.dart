@@ -17,6 +17,7 @@ import 'auto_ui.dart';
 import 'automatismes_ui.dart';
 import 'barre_lignes.dart';
 import 'incidents_ui.dart';
+import 'invite_ui.dart';
 import '../tutoriel/ancres.dart';
 import 'panneau_pilotage.dart';
 import 'trains_ui.dart';
@@ -34,7 +35,9 @@ class SimulationView extends StatefulWidget {
       required this.plein,
       required this.onPlein,
       required this.onQuitter,
-      this.onInvite});
+      this.onInvite,
+      this.invite = false,
+      this.onSortirInvite});
   final EditorController c;
   final bool plein;
   final ValueChanged<bool> onPlein;
@@ -42,6 +45,12 @@ class SimulationView extends StatefulWidget {
 
   /// V5.8 : passe en mode invité (conduite seule, réglages verrouillés).
   final VoidCallback? onInvite;
+
+  /// V5.9 : mode invité = cette même simulation en plein écran, sans débogage,
+  /// sans gestion des trains ni édition ; la sortie se fait par le menu
+  /// (appui long de 3 s), via [onSortirInvite].
+  final bool invite;
+  final VoidCallback? onSortirInvite;
 
   @override
   State<SimulationView> createState() => _SimulationViewState();
@@ -142,6 +151,8 @@ class _SimulationViewState extends State<SimulationView> {
     }
     final f = widget.c.feuSous(monde);
     if (f == null) {
+      // Un invité ne simule pas de détecteur.
+      if (widget.invite) return false;
       final d = widget.c.detecteurSous(monde);
       if (d == null) return false;
       _session.impulsionDetecteur(d);
@@ -153,6 +164,7 @@ class _SimulationViewState extends State<SimulationView> {
   }
 
   bool _toucherLongPlan(Offset monde) {
+    if (widget.invite) return false; // l'édition d'un feu est réservée au propriétaire
     final f = widget.c.feuSous(monde);
     if (f == null) return false;
     editerFeu(context, widget.c, feu: f);
@@ -359,7 +371,7 @@ class _SimulationViewState extends State<SimulationView> {
 
   Widget _zone() => Stack(children: [
         Positioned.fill(key: _cleZone, child: AncreTuto('sim-plan', child: ClipRect(child: _contenu()))),
-        if (_mode == ModeSimulation.plan || _mode == ModeSimulation.vue3d)
+        if (!widget.invite && (_mode == ModeSimulation.plan || _mode == ModeSimulation.vue3d))
           Positioned(top: 12, left: 70, right: 70, child: Center(child: _bandeau(Pal.of(context)))),
         // V5.8 : incidents (liaison coupée, ILS manqué, deux trains dans un canton…).
         Positioned(
@@ -377,6 +389,7 @@ class _SimulationViewState extends State<SimulationView> {
               'pilotage-panneau',
               child: PanneauPilotage(
                   session: _session,
+                  invite: widget.invite,
                   onFermer: () => setState(() => _panneau = false)),
             ),
           ),
@@ -448,7 +461,11 @@ class _SimulationViewState extends State<SimulationView> {
                             actif: _panneau),
                         ligne(const ValueKey('menu-vue'), en3d ? Ic.plan2d : Ic.cube, en3d ? 'Passer en 2D' : 'Passer en 3D',
                             () => puis(() => _choisir(en3d ? ModeSimulation.plan : ModeSimulation.vue3d))),
-                        ligne(const ValueKey('menu-auto'), Ic.lecture, 'Mode auto', () => puis(() => ouvrirAuto(context, _session)),
+                        ligne(
+                            const ValueKey('menu-auto'),
+                            Ic.lecture,
+                            'Mode auto',
+                            () => puis(() => widget.invite ? dialogueAutoInvite(context, _session) : ouvrirAuto(context, _session)),
                             actif: _session.modeAuto),
                         ligne(
                           const ValueKey('menu-lumieres'),
@@ -459,16 +476,21 @@ class _SimulationViewState extends State<SimulationView> {
                               value: _session.toutesLumieresAllumees,
                               onChanged: aucune ? null : _session.commanderToutesLumieres),
                         ),
-                        ValueListenableBuilder<bool>(
-                          valueListenable: debugVisible,
-                          builder: (context, v, _) => ligne(const ValueKey('menu-debug'), Ic.debug, 'Débogage carte',
-                              () => puis(_basculerDebug),
-                              actif: v),
-                        ),
-                        if (widget.onInvite != null)
+                        // Invité : ni débogage, ni autre mode, ni sortie du plein écran.
+                        if (!widget.invite)
+                          ValueListenableBuilder<bool>(
+                            valueListenable: debugVisible,
+                            builder: (context, v, _) => ligne(const ValueKey('menu-debug'), Ic.debug, 'Débogage carte',
+                                () => puis(_basculerDebug),
+                                actif: v),
+                          ),
+                        if (!widget.invite && widget.onInvite != null)
                           ligne(const ValueKey('menu-invite'), Ic.options, 'Mode invité', () => puis(widget.onInvite!)),
                         const Divider(height: 1),
-                        ligne(const ValueKey('menu-quitter'), Ic.reduire, 'Quitter le plein écran', () => puis(() => widget.onPlein(false))),
+                        if (widget.invite)
+                          LigneSortieInvite(onSortir: widget.onSortirInvite ?? () {})
+                        else
+                          ligne(const ValueKey('menu-quitter'), Ic.reduire, 'Quitter le plein écran', () => puis(() => widget.onPlein(false))),
                       ]);
                     },
                   ),
@@ -530,8 +552,10 @@ class _SimulationViewState extends State<SimulationView> {
     final p = Pal.of(context);
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.escape): () =>
-            widget.plein ? widget.onPlein(false) : widget.onQuitter(),
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          if (widget.invite) return; // un invité ne quitte ni le plein écran ni la simulation
+          widget.plein ? widget.onPlein(false) : widget.onQuitter();
+        },
       },
       child: Focus(
           focusNode: _focus,

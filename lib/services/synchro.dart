@@ -75,6 +75,90 @@ Future<List<String>> adressesLocales() async {
   return res;
 }
 
+// ------------------------------------------------------------ découverte (V5.9)
+
+/// Port UDP de la découverte automatique : un appareil qui « attend » répond à
+/// la sonde de ceux qui cherchent, ce qui évite de saisir son adresse IP.
+const int kPortDecouverte = 8766;
+const String kSondeDecouverte = 'REAUX-SYNCHRO?';
+
+class AppareilTrouve {
+  final String hote, nom;
+  final int port;
+  const AppareilTrouve(this.hote, this.nom, this.port);
+}
+
+/// Réponse d'un appareil en attente (JSON), à envoyer à celui qui cherche.
+String reponseDecouverte(String nom, int port) => jsonEncode({'app': 'reseaux', 'nom': nom, 'port': port});
+
+/// Lit une réponse de découverte reçue de l'adresse [hote] ; null si ce n'en est pas une.
+AppareilTrouve? lireReponseDecouverte(String texte, String hote) {
+  try {
+    final j = jsonDecode(texte);
+    if (j is! Map || j['app'] != 'reseaux') return null;
+    final port = (j['port'] as num?)?.toInt() ?? kPortSynchro;
+    if (port < 1 || port > 65535) return null;
+    final nom = '${j['nom'] ?? hote}'.trim();
+    return AppareilTrouve(hote, nom.isEmpty ? hote : nom, port);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Cherche les appareils en attente sur le Wi-Fi local (diffusion UDP).
+/// [cibles] et [exclureLocaux] servent aux tests ; par défaut : diffusion
+/// générale + diffusion /24 de chaque interface, sans cet appareil.
+Future<List<AppareilTrouve>> chercherAppareils({
+  Duration duree = const Duration(milliseconds: 2400),
+  List<InternetAddress>? cibles,
+  bool exclureLocaux = true,
+  int portDecouverte = kPortDecouverte,
+}) async {
+  final trouves = <String, AppareilTrouve>{};
+  RawDatagramSocket? s;
+  StreamSubscription<RawSocketEvent>? abo;
+  try {
+    final locales = (await adressesLocales()).toSet();
+    final dest = <InternetAddress>{...?cibles};
+    if (cibles == null) {
+      dest.add(InternetAddress('255.255.255.255'));
+      for (final a in locales) {
+        final p = a.split('.');
+        if (p.length == 4) dest.add(InternetAddress('${p[0]}.${p[1]}.${p[2]}.255'));
+      }
+    }
+    final sock = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+    s = sock;
+    sock.broadcastEnabled = true;
+    abo = sock.listen((e) {
+      if (e != RawSocketEvent.read) return;
+      Datagram? d;
+      while ((d = sock.receive()) != null) {
+        final h = d!.address.address;
+        if (exclureLocaux && locales.contains(h)) continue;
+        final a = lireReponseDecouverte(utf8.decode(d.data, allowMalformed: true), h);
+        if (a != null) trouves[h] = a;
+      }
+    });
+    const essais = 3;
+    for (var i = 0; i < essais; i++) {
+      for (final c in dest) {
+        try {
+          sock.send(utf8.encode(kSondeDecouverte), c, portDecouverte);
+        } catch (_) {}
+      }
+      await Future<void>.delayed(duree ~/ essais);
+    }
+  } catch (_) {
+    // Pas de réseau ou diffusion refusée : liste vide, la saisie manuelle reste possible.
+  } finally {
+    await abo?.cancel();
+    s?.close();
+  }
+  final res = trouves.values.toList()..sort((a, b) => a.nom.compareTo(b.nom));
+  return res;
+}
+
 // ------------------------------------------------------------ serveur
 
 class ServeurSynchro {
@@ -85,24 +169,63 @@ class ServeurSynchro {
   final void Function(String texte)? surEvenement;
 
   HttpServer? _srv;
+  RawDatagramSocket? _udp;
   String code = '';
   int port = kPortSynchro;
   int _echecs = 0;
 
+  /// La découverte automatique (UDP) est-elle à l'écoute ? Sinon : adresse à saisir à la main.
+  bool get decouvrable => _udp != null;
+
   bool get actif => _srv != null;
 
-  Future<void> demarrer({int port = kPortSynchro}) async {
+  Future<void> demarrer({int port = kPortSynchro, int portDecouverte = kPortDecouverte}) async {
     await arreter();
     code = (100000 + math.Random.secure().nextInt(900000)).toString();
     _echecs = 0;
     _srv = await HttpServer.bind(InternetAddress.anyIPv4, port);
     this.port = _srv!.port;
     _srv!.listen(_traiter, onError: (Object _) {});
+    await _ecouterSondes(portDecouverte);
+  }
+
+  /// Répond aux sondes de ceux qui cherchent. Facultatif : un échec (port pris,
+  /// pare-feu) laisse la synchronisation fonctionner avec l'adresse saisie.
+  Future<void> _ecouterSondes(int portDecouverte) async {
+    try {
+      final s = await RawDatagramSocket.bind(InternetAddress.anyIPv4, portDecouverte, reuseAddress: true);
+      _udp = s;
+      s.listen((e) {
+        if (e != RawSocketEvent.read) return;
+        Datagram? d;
+        while ((d = s.receive()) != null) {
+          if (utf8.decode(d!.data, allowMalformed: true).trim() != kSondeDecouverte) continue;
+          // Pas de réponse tant que le serveur est verrouillé par trop d'essais de code.
+          if (_echecs >= 10) continue;
+          try {
+            s.send(utf8.encode(reponseDecouverte(_nomAppareil(), port)), d.address, d.port);
+          } catch (_) {}
+        }
+      }, onError: (Object _) {});
+    } catch (_) {
+      _udp = null;
+    }
+  }
+
+  static String _nomAppareil() {
+    try {
+      final n = Platform.localHostname.trim();
+      return n.isEmpty ? 'Appareil' : n;
+    } catch (_) {
+      return 'Appareil';
+    }
   }
 
   Future<void> arreter() async {
     final s = _srv;
     _srv = null;
+    _udp?.close();
+    _udp = null;
     await s?.close(force: true);
   }
 

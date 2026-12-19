@@ -534,7 +534,8 @@ class LayoutPainter extends CustomPainter {
     for (final f in c.layout.automatismes.feux) {
       final o = c.positionFeu(f);
       if (o == null) continue;
-      final r = math.max(6.0, 2 * px);
+      // V5.9 : feux 30 % plus petits (0,7 × l'ancienne taille : 6 px mini et 2 × px).
+      final r = math.max(4.2, 1.4 * px);
       if (c.marqueurSelectionne == f.id && !lectureSeule) {
         canvas.drawCircle(o, r * 4, Paint()..color = p.selection);
       }

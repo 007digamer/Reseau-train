@@ -20,7 +20,6 @@ import '../tutoriel/visite.dart';
 import '../tutoriel/visites_contenu.dart';
 import 'catalogue_editor_screen.dart';
 import 'conception_view.dart';
-import 'invite_view.dart';
 import 'nfc_view.dart';
 import 'sauvegardes_ui.dart';
 import 'simulation_view.dart';
@@ -59,8 +58,8 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
   /// Passe en mode invité après avoir rappelé comment en sortir.
   Future<void> _entrerInvite() async {
     if (!await confirmer(context,
-        'Passer en mode invité ?\n\nSeule la conduite reste accessible (trains, aiguillages, lumières). '
-        'Pour en sortir : maintiens le cadenas en haut du panneau pendant 3 secondes.')) {
+        'Passer en mode invité ?\n\nC\'est la simulation en plein écran, sans débogage ni gestion des trains. '
+        'Pour en sortir : bouton menu en haut à droite, puis maintiens « Quitter le mode invité » pendant 3 secondes.')) {
       return;
     }
     if (!mounted) return;
@@ -283,7 +282,15 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
             bottom: false,
             left: false,
             right: false,
-            child: InviteView(c: c, onSortir: _sortirInvite),
+            // V5.9 : la simulation plein écran habituelle, version invité.
+            child: SimulationView(
+              c: c,
+              plein: true,
+              invite: true,
+              onPlein: (_) {},
+              onQuitter: () {},
+              onSortirInvite: _sortirInvite,
+            ),
           ),
         ),
       );

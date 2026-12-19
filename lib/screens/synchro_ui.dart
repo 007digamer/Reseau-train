@@ -35,6 +35,29 @@ class _DialogueSynchroState extends State<_DialogueSynchro> {
   List<ActionSynchro>? _actions;
   final Set<String> _coches = {};
   String? _resultat;
+  // V5.9 : découverte automatique de l'autre appareil (plus d'adresse IP à saisir).
+  List<AppareilTrouve>? _trouves;
+  bool _recherche = false;
+  int _portDistant = kPortSynchro;
+
+  /// Cherche les appareils qui attendent sur le Wi-Fi ; s'il n'y en a qu'un, il est choisi.
+  Future<void> _chercher() async {
+    if (_recherche) return;
+    setState(() {
+      _recherche = true;
+      _trouves = null;
+    });
+    final liste = await chercherAppareils();
+    if (!mounted) return;
+    setState(() {
+      _recherche = false;
+      _trouves = liste;
+      if (liste.length == 1) {
+        _hote.text = liste.first.hote;
+        _portDistant = liste.first.port;
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -77,7 +100,7 @@ class _DialogueSynchroState extends State<_DialogueSynchro> {
       _actions = null;
     });
     try {
-      final client = ClientSynchro(_hote.text, _code.text);
+      final client = ClientSynchro(_hote.text, _code.text, port: _portDistant);
       final distants = await client.lister();
       final locaux = [for (final p in await Storage.listerProjets()) (p.id, p.nom, p.modifie)];
       final actions = planifierSynchro(locaux, distants);
@@ -101,7 +124,7 @@ class _DialogueSynchroState extends State<_DialogueSynchro> {
       _erreur = null;
     });
     try {
-      final n = await ClientSynchro(_hote.text, _code.text).appliquer(actions);
+      final n = await ClientSynchro(_hote.text, _code.text, port: _portDistant).appliquer(actions);
       _resultat = n == 0 ? 'Rien à échanger.' : '$n réseau(x) échangé(s). Les versions écrasées sont dans les sauvegardes.';
       _actions = null;
       widget.surChange();
@@ -118,14 +141,21 @@ class _DialogueSynchroState extends State<_DialogueSynchro> {
       };
 
   Widget _attente(Pal p) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Lance « Se connecter » sur l\'autre appareil (même Wi-Fi) et saisis l\'adresse et le code ci-dessous.',
+        Text('Lance « Se connecter » sur l\'autre appareil (même Wi-Fi, appli ouverte) : il te trouve tout seul, il ne reste que le code à saisir.',
             style: TextStyle(fontSize: 13, color: p.texteDoux)),
         const SizedBox(height: 12),
         if (!_serveur.actif)
           FilledButton(key: const ValueKey('synchro-attendre'), onPressed: _demarrer, child: const Text('Attendre l\'autre appareil'))
         else ...[
+          Text(
+              _serveur.decouvrable
+                  ? 'Visible sur le Wi-Fi. Adresse à saisir seulement si l\'autre appareil ne te trouve pas :'
+                  : 'Découverte automatique indisponible (port pris ou pare-feu) : saisis cette adresse sur l\'autre appareil :',
+              key: const ValueKey('synchro-visible'),
+              style: TextStyle(fontSize: 12, color: p.texteDoux)),
           for (final a in _adresses)
-            SelectableText('$a  (port ${_serveur.port})', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+            SelectableText('$a  (port ${_serveur.port})',
+                style: TextStyle(fontSize: _serveur.decouvrable ? 13 : 18, fontWeight: FontWeight.w600)),
           if (_adresses.isEmpty) const Text('Aucune adresse Wi-Fi trouvée : connecte-toi à un réseau.'),
           const SizedBox(height: 8),
           Text('Code : ${_serveur.code}',
@@ -138,11 +168,46 @@ class _DialogueSynchroState extends State<_DialogueSynchro> {
       ]);
 
   Widget _connexion(Pal p) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+              child: Text(
+                  _recherche
+                      ? 'Recherche des appareils…'
+                      : _trouves == null
+                          ? ''
+                          : _trouves!.isEmpty
+                              ? 'Aucun appareil en attente trouvé.'
+                              : 'Appareils trouvés :',
+                  key: const ValueKey('synchro-etat-recherche'),
+                  style: TextStyle(fontSize: 13, color: p.texteDoux))),
+          TextButton(key: const ValueKey('synchro-chercher'), onPressed: _recherche ? null : _chercher, child: const Text('Chercher')),
+        ]),
+        if (_recherche) const LinearProgressIndicator(),
+        if (_trouves != null && _trouves!.isNotEmpty)
+          Wrap(spacing: 8, runSpacing: 4, children: [
+            for (final a in _trouves!)
+              ChoiceChip(
+                key: ValueKey('synchro-trouve-${a.hote}'),
+                label: Text('${a.nom} · ${a.hote}'),
+                selected: _hote.text.trim() == a.hote,
+                onSelected: (_) => setState(() {
+                  _hote.text = a.hote;
+                  _portDistant = a.port;
+                }),
+              ),
+          ]),
+        if (_trouves != null && _trouves!.isEmpty)
+          Text(
+              'Sur l\'autre appareil : onglet « Attendre ». Le pare-feu Windows doit autoriser « Réseaux » (réseau privé) ; '
+              'certains Wi-Fi (invités, isolation des appareils) bloquent la découverte : saisis alors l\'adresse.',
+              style: TextStyle(fontSize: 12, color: p.texteDoux)),
+        const SizedBox(height: 8),
         TextField(
             key: const ValueKey('synchro-hote'),
             controller: _hote,
             keyboardType: TextInputType.url,
-            decoration: const InputDecoration(labelText: 'Adresse de l\'autre appareil (ex. 192.168.1.20)')),
+            onChanged: (_) => _portDistant = kPortSynchro,
+            decoration: const InputDecoration(labelText: 'Adresse (remplie automatiquement, sinon ex. 192.168.1.20)')),
         TextField(
             key: const ValueKey('synchro-code-saisie'),
             controller: _code,
@@ -189,7 +254,11 @@ class _DialogueSynchroState extends State<_DialogueSynchro> {
                 ButtonSegment(value: false, label: Text('Se connecter')),
               ],
               selected: {_attendre},
-              onSelectionChanged: (v) => setState(() => _attendre = v.first),
+              onSelectionChanged: (v) {
+                setState(() => _attendre = v.first);
+                // V5.9 : en passant sur « Se connecter », on cherche l'autre appareil tout de suite.
+                if (!v.first && _trouves == null) _chercher();
+              },
             ),
             const SizedBox(height: 14),
             if (_attendre) _attente(p) else _connexion(p),

@@ -21,9 +21,14 @@ import 'trains_ui.dart';
 const double kLargeurPanneau = 330;
 
 class PanneauPilotage extends StatefulWidget {
-  const PanneauPilotage({super.key, required this.session, required this.onFermer});
+  const PanneauPilotage({super.key, required this.session, required this.onFermer, this.invite = false});
   final SimSession session;
   final VoidCallback onFermer;
+
+  /// V5.9 : mode invité — onglets Trains et Carte retirés (pas de suppression de
+  /// trains, de croquis ni de réglage de carte), pas de relais ni de boîtiers bruts,
+  /// pas d'édition des automatismes.
+  final bool invite;
 
   @override
   State<PanneauPilotage> createState() => _PanneauPilotageState();
@@ -153,7 +158,7 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
     final voies = <(ComposantInstanceRef, int, bool)>[];
     for (final k in c.layout.cablage.composants) {
       final d = k.def;
-      if (d == null || d.categorie != 'relais') continue;
+      if (widget.invite || d == null || d.categorie != 'relais') continue;
       for (final b in d.broches) {
         if (!b.id.startsWith('IN')) continue;
         final n = int.parse(b.id.substring(2));
@@ -164,7 +169,7 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
         voies.add((ComposantInstanceRef(k.id, k.nom), n, sortie != null));
       }
     }
-    final boitiers = [for (final k in c.layout.cablage.composants) if (k.type == 'boitier_jouef') k];
+    final boitiers = [for (final k in c.layout.cablage.composants) if (!widget.invite && k.type == 'boitier_jouef') k];
     final progs = c.layout.programmes;
     final prog = progs.any((x) => x.id == _prog) ? _prog : (progs.isEmpty ? null : progs.first.id);
 
@@ -224,7 +229,7 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
             ]),
           ),
       ],
-      ...sectionsAutomatismes(context, s),
+      ...sectionsAutomatismes(context, s, invite: widget.invite),
       if (boitiers.isNotEmpty) _titre(p, 'Boîtiers Jouef'),
       for (final k in boitiers) ...[
         Text(k.nom, style: TextStyle(fontSize: 12, color: p.texteDoux)),
@@ -436,20 +441,22 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
                   style: const ButtonStyle(
                       visualDensity: VisualDensity.compact,
                       padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 2))),
-                  segments: const [
-                    ButtonSegment(value: 0, label: Text('Conduire', style: TextStyle(fontSize: 12))),
-                    ButtonSegment(value: 1, label: Text('Trains', style: TextStyle(fontSize: 12))),
-                    ButtonSegment(value: 2, label: Text('Réseau', style: TextStyle(fontSize: 12))),
-                    ButtonSegment(value: 3, label: Text('Carte', style: TextStyle(fontSize: 12))),
+                  segments: [
+                    const ButtonSegment(value: 0, label: Text('Conduire', style: TextStyle(fontSize: 12))),
+                    if (!widget.invite) const ButtonSegment(value: 1, label: Text('Trains', style: TextStyle(fontSize: 12))),
+                    const ButtonSegment(value: 2, label: Text('Réseau', style: TextStyle(fontSize: 12))),
+                    if (!widget.invite) const ButtonSegment(value: 3, label: Text('Carte', style: TextStyle(fontSize: 12))),
                   ],
-                  selected: {_onglet},
+                  selected: {widget.invite && (_onglet == 1 || _onglet == 3) ? 0 : _onglet},
                   onSelectionChanged: (v) => setState(() {
                     _onglet = v.first;
                     tutoPilotage.value = _onglet;
                   }),
                 )),
               ),
-              Expanded(child: IndexedStack(index: _onglet, children: pages)),
+              Expanded(
+                  child: IndexedStack(
+                      index: widget.invite && (_onglet == 1 || _onglet == 3) ? 0 : _onglet, children: pages)),
             ]);
           },
         ),
