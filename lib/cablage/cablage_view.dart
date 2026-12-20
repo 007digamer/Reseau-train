@@ -1198,28 +1198,32 @@ class _CablageViewState extends State<CablageView> {
     final zone = cab.zoneDe(k);
     return [
       if (!ext) _note(p, seule ? 'Carte principale (cible des programmes, export Arduino).' : 'Carte principale.'),
-      SwitchListTile(
-        key: ValueKey('carte-extension|${k.id}'),
-        dense: true,
-        contentPadding: EdgeInsets.zero,
-        title: const Text('Carte d\'extension', style: TextStyle(fontSize: 13)),
-        subtitle: const Text('Reliée à la carte principale, elle ajoute des broches.', style: TextStyle(fontSize: 11)),
-        value: ext,
-        onChanged: seule
-            ? null
-            : (v) => c.appliquer(() {
-                  if (v) {
-                    k.params['extension'] = true;
-                    k.params['liaison'] = maitre?.type == 'arduino_mega' ? 'uart' : 'i2c';
-                    k.params['serie'] = prochaineSerie(lay) ?? 2;
-                    k.params['adresse'] = prochaineAdresse(lay);
-                  } else {
-                    for (final cle in const ['extension', 'liaison', 'serie', 'adresse']) {
-                      k.params.remove(cle);
+      Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Carte d\'extension', style: TextStyle(fontSize: 13)),
+            Text('Reliée à la carte principale, elle ajoute des broches.', style: TextStyle(fontSize: 11, color: p.texteDoux)),
+          ]),
+        ),
+        Switch(
+          key: ValueKey('carte-extension|${k.id}'),
+          value: ext,
+          onChanged: seule
+              ? null
+              : (v) => c.appliquer(() {
+                    if (v) {
+                      k.params['extension'] = true;
+                      k.params['liaison'] = maitre?.type == 'arduino_mega' ? 'uart' : 'i2c';
+                      k.params['serie'] = prochaineSerie(lay) ?? 2;
+                      k.params['adresse'] = prochaineAdresse(lay);
+                    } else {
+                      for (final cle in const ['extension', 'liaison', 'serie', 'adresse']) {
+                        k.params.remove(cle);
+                      }
                     }
-                  }
-                }),
-      ),
+                  }),
+        ),
+      ]),
       if (ext) ...[
         const SizedBox(height: 4),
         SegmentedButton<LiaisonExt>(
