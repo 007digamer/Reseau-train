@@ -1,6 +1,6 @@
 # V5.9 — itinéraires gare à gare, invité sobre, pilotage par train, extensions Uno (branche `v5.9`, base V5.8)
 
-**État de vérification — à lire d'abord.** Développé **sans pouvoir compiler** (pas de Flutter/Dart dans l'environnement). Rien n'a été analysé ni exécuté localement : seule la CI GitHub (analyse + tests `v59_test.dart`, `v59_extensions_test.dart`) peut dire si ça compile et passe. Une seule vérification locale : la logique du protocole Mega ↔ Uno (relais, I2C, datation) en C++ avec une carte simulée (« ok »). **Rien n'est testé sur le circuit réel** : tout ce qui touche au matériel est marqué « à vérifier sur le circuit réel ».
+**État de vérification.** Développé sans pouvoir compiler localement (pas de Flutter dans l'environnement) : tout a été validé par la **CI GitHub — analyse + ~280 tests (dont `v59_test.dart`, `v59_extensions_test.dart`) : verte** (android, windows, croquis ; Rendu3D vert ; windows-msix en cours à la rédaction). Corrigé grâce à la CI : identifiants non ASCII (`poses`), `IntrinsicWidth` du soulignement invité, `SwitchListTile` dans le panneau câblage, 2 tests ajustés. Vérification locale en plus : logique du protocole Mega ↔ Uno (relais, I2C, datation par âge) en C++ avec une carte simulée. **Rien n'est testé sur le circuit réel ni sur la tablette** : tout ce qui touche au matériel est « à vérifier sur le circuit réel ».
 
 ## Livré
 1. **Windows** : rien à coder (Kaspersky + moniteur d'applications désactivé).
@@ -36,8 +36,8 @@
 - Extension I2C : file de sortie de 256 octets, une ligne `ETAT` est perdue si elle déborde (l'état se redemande par `ETATS`).
 - Pas de glisser de zone à la main sur le plan : position/taille numériques ou « Entourer… ».
 
-## Risques de compilation connus (non vérifiés)
-Les tests supposent des API (`autocabler(...).cablage`, `c.appliquer`, `SimSession(c, liaison:, horloge:, sonneur:)`, `PanneauPilotage(session:, onFermer:)`, `construireTheme`…) ; `cablage.dart` suppose `Rect/Offset` disponibles ; `invalid_use_of_protected_member` évité via `rafraichir()`.
+## Limites des tests
+La datation des ILS d'extension par leur âge (code du croquis) n'est couverte que par la simulation C++ locale, pas par un test Dart (aucun ILS dans le plan de test d'extension).
 
 ## Fichiers
 Nouveaux : `lib/logic/{planificateur,parcours,extensions}.dart`, `lib/logic/sim_missions.dart`, `lib/logic/sim_pilotage.dart`, `lib/screens/{itineraires_ui,invite_ui}.dart`, `lib/cablage/zones_ui.dart`, `test/v59_test.dart`, `test/v59_extensions_test.dart`. Modifiés : `model/{automatismes,horaires,cablage}.dart`, `logic/{auto_trains,sim_session,autocablage,firmware,arduino_codegen,montage,cablage_validation}.dart`, `services/synchro.dart`, `screens/{synchro_ui,automatismes_ui,auto_ui,panneau_pilotage,simulation_view,projet_screen,dialogue_firmware}.dart`, `cablage/{cablage_view,cablage_painter,autocablage_ui}.dart`, `editor/layout_painter.dart`. Supprimé : `invite_view.dart`.
