@@ -547,6 +547,7 @@ void main() {
       expect(souligne(), 0);
       // Appui relâché avant 3 s : le soulignement avance puis repart de zéro.
       final court = await t.startGesture(centre);
+      await t.pump(); // premier tick : l'animation démarre à ce moment
       await t.pump(const Duration(milliseconds: 1500));
       final moitie = souligne();
       expect(moitie, greaterThan(0));
@@ -558,6 +559,7 @@ void main() {
       expect(souligne(), 0);
       // Appui de 3 s : sortie.
       final long = await t.startGesture(centre);
+      await t.pump();
       await t.pump(const Duration(milliseconds: 2500));
       expect(sorti, isFalse);
       await t.pump(const Duration(milliseconds: 700));
