@@ -176,7 +176,8 @@ void main() {
       x.s.placerTrain('T2', const PointVoie('Rb', 0, 100));
       x.s.pilotage.piloter('T1', pct: 60, avant: true);
       expect(x.s.section(x.sb).pct, 0, reason: 'T2 occupe Rb : on n\'y envoie pas de courant');
-      expect(x.s.pilotage.avertissements['T1'], contains('occupée'));
+      // « devant occupée » ou « même section » selon la longueur du train : dans les deux cas Bleu est cité.
+      expect(x.s.pilotage.avertissements['T1'], contains('Bleu'));
       x.s.dispose();
     });
 

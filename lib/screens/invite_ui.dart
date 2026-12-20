@@ -55,23 +55,26 @@ class _LigneSortieInviteState extends State<LigneSortieInvite> with SingleTicker
             child: AnimatedBuilder(
               animation: _anim,
               builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                IntrinsicWidth(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    Text('Quitter le mode invité', style: TextStyle(fontSize: 14, color: p.texte)),
-                    const SizedBox(height: 2),
-                    // Le soulignement avance de gauche à droite pendant l'appui.
-                    SizedBox(
-                      height: 2,
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: FractionallySizedBox(
-                          widthFactor: _anim.value,
-                          child: Container(key: const ValueKey('invite-souligne'), height: 2, color: p.accent),
-                        ),
+                // Le soulignement avance de gauche à droite pendant l'appui, sur la largeur du texte.
+                Stack(children: [
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text('Quitter le mode invité', style: TextStyle(fontSize: 14, color: p.texte)),
+                  ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: 2,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: FractionallySizedBox(
+                        widthFactor: _anim.value,
+                        child: Container(key: const ValueKey('invite-souligne'), height: 2, color: p.accent),
                       ),
                     ),
-                  ]),
-                ),
+                  ),
+                ]),
                 const SizedBox(height: 2),
                 Text('maintenir ${widget.duree.inSeconds} secondes', style: TextStyle(fontSize: 11, color: p.texteFaible)),
               ]),

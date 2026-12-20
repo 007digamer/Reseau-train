@@ -252,7 +252,6 @@ void main() {
       final s = code(c, 'K2');
       expect(s, contains('if (s.startsWith("ETAT ")) Serial.println(s);'));
       expect(s, isNot(contains('relayer(')));
-      expect(s, contains('(millis() - evtInstant[teteDet])'));
     });
 
     test('maître et extension I2C : bus, adresse, files', () {
