@@ -120,7 +120,7 @@ void main() {
     expect(validerCablage(c.layout, c.def, c.topo).where((p) => p.niveau == Gravite.erreur), isEmpty);
   });
 
-  test('compléter garde les fils posés ; tout recâbler les remplace', () {
+  test('compléter garde les fils poses ; tout recâbler les remplace', () {
     final c = plan();
     c.layout.cablage.composants.add(ComposantInstance(id: 'K9', type: 'l298n', nom: 'Pont'));
     // Posé à la main : voie sur le canal B, polarité à respecter.

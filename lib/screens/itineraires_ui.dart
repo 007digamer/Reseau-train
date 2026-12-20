@@ -42,18 +42,18 @@ Future<void> lancerItineraireUi(BuildContext context, SimSession s, Itineraire i
   final c = s.c;
   String? train = it.train;
   if (train == null) {
-    final posés = [for (final t in c.layout.trains) if (t.position != null) t];
-    if (posés.isEmpty) {
+    final poses = [for (final t in c.layout.trains) if (t.position != null) t];
+    if (poses.isEmpty) {
       _message(context, 'Aucun train posé sur le plan.');
       return;
     }
-    if (posés.length == 1) {
-      train = posés.first.id;
+    if (poses.length == 1) {
+      train = poses.first.id;
     } else {
       train = await showDialog<String>(
           context: context,
           builder: (ctx) => SimpleDialog(title: const Text('Quel train ?'), children: [
-                for (final t in posés)
+                for (final t in poses)
                   SimpleDialogOption(
                       key: ValueKey('it-train-${t.id}'),
                       onPressed: () => Navigator.pop(ctx, t.id),

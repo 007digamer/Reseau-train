@@ -175,11 +175,11 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
     final progs = c.layout.programmes;
     final prog = progs.any((x) => x.id == _prog) ? _prog : (progs.isEmpty ? null : progs.first.id);
 
-    final posés = [for (final t in c.layout.trains) if (t.position != null && c.topo.sectionsAlimentees.isNotEmpty) t];
+    final poses = [for (final t in c.layout.trains) if (t.position != null && c.topo.sectionsAlimentees.isNotEmpty) t];
     final conduire = <Widget>[
-      if (posés.isNotEmpty) ...[
+      if (poses.isNotEmpty) ...[
         _titre(p, 'Trains'),
-        for (final t in posés) _conduiteTrain(p, t),
+        for (final t in poses) _conduiteTrain(p, t),
       ],
       if (sections.isNotEmpty) _titre(p, 'Traction (par section)'),
       for (var k = 0; k < sections.length; k++)

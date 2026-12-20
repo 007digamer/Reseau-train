@@ -157,7 +157,7 @@ void main() {
 
     int compte(Maillage m, int couleur) => m.couleur.where((c) => c == couleur).length;
 
-    test('aiguillage : une lame de chaque côté, de sens opposés', () {
+    test('aiguillage : une lame de chaque côté, de sens opposes', () {
       final lames = lamesParChemin(aiguille);
       expect(lames.keys.toSet(), {0, 1});
       expect(lames[0]!.length, 1);
