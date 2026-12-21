@@ -1,6 +1,6 @@
 # V6 — rails à l'échelle 1:1, courbes par la mesure (branche `v6`, base V5.9)
 
-**État** : non compilé localement (pas de Flutter) ; vérification par la CI. Rien testé sur la tablette.
+**État** : CI verte (analyse, tests, APK Android, Windows). Rien testé sur la tablette.
 
 ## Livré (éditeur du catalogue, sous l'aperçu)
 - **Taille réelle 1:1** : la pièce sur grille de 10 mm, à déplacer/tourner ; cotes réglables en direct ; verrou (appui long pour sortir). Au retour, les cotes modifiées restent à **Enregistrer**.
