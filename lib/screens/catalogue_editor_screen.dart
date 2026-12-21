@@ -8,13 +8,17 @@ import 'package:flutter/material.dart';
 import '../editor/catalogue_panel.dart';
 import '../editor/dialogs.dart';
 import '../editor/layout_painter.dart';
+import '../logic/geometrie_rail.dart';
 import '../model/catalogue.dart';
 import '../model/electrique.dart';
+import '../model/geometry.dart';
 import '../model/track_def.dart';
 import '../services/storage.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
 import '../widgets/num_field.dart';
+import 'assistant_courbe.dart';
+import 'echelle_reelle_screen.dart';
 
 /// Valeurs de départ d'un nouveau type (gabarits) : simples gabarits de
 /// saisie, pas des cotes commerciales — le type est créé « à vérifier ».
@@ -102,7 +106,7 @@ class _CatalogueEditorScreenState extends State<CatalogueEditorScreen> {
     });
   }
 
-  Future<void> _creer({Map<String, dynamic>? depuis}) async {
+  Future<void> _creer({Map<String, dynamic>? depuis, String gabarit = 'droit'}) async {
     if (!await _abandonOk()) return;
     final Map<String, dynamic> j;
     if (depuis != null) {
@@ -121,6 +125,15 @@ class _CatalogueEditorScreenState extends State<CatalogueEditorScreen> {
         'à_vérifier': true,
         'note': 'Type créé à la main : cotes à mesurer.',
       };
+      if (gabarit != 'droit') {
+        j.remove('longueur');
+        j['gabarit'] = gabarit;
+        for (final k in kChampsGabarit[gabarit]!) {
+          j[k] = _departChamps[k];
+        }
+        j['nom'] = gabarit == 'courbe' ? 'Nouvelle courbe' : 'Nouvel aiguillage';
+        if (gabarit == 'aiguillage') j['coeur'] = 'isolant';
+      }
     }
     setState(() {
       _selId = j['id'] as String;
@@ -130,6 +143,94 @@ class _CatalogueEditorScreenState extends State<CatalogueEditorScreen> {
       _modeJson = false;
       _revision++;
     });
+  }
+
+  // ---------------------------------------------------------- V6 : outils
+
+  void _appliquerCotes(Map<String, dynamic>? cotes) {
+    if (cotes == null || cotes.isEmpty || !mounted) return;
+    _modifier((j) {
+      j.addAll(cotes);
+      _revision++;
+    });
+  }
+
+  Future<void> _nouveauType(String gabarit) async {
+    final avant = _revision;
+    await _creer(gabarit: gabarit);
+    if (gabarit == 'courbe' && mounted && _revision != avant) await _assistant();
+  }
+
+  Future<void> _assistant() async {
+    final voie = _json?['ecartement'] == 'HOe' ? kEcartementHoe : kEcartement;
+    _appliquerCotes(await assistantCourbe(context, voie: voie));
+  }
+
+  Future<void> _tailleReelle({bool tracer = false}) async {
+    final j = _propre();
+    if (j == null) return;
+    final id = _selId;
+    final res = await Navigator.of(context).push<Map<String, dynamic>>(MaterialPageRoute(
+        builder: (_) => EchelleReelleScreen(json: j, tracer: tracer)));
+    if (id == _selId) _appliquerCotes(res);
+  }
+
+  /// Nouveau type « moitié » ou « double » d'un droit ou d'une courbe.
+  Future<void> _variante(double facteur) async {
+    final j = _propre();
+    if (j == null) return;
+    final cle = j['gabarit'] == 'courbe' ? 'angle' : 'longueur';
+    final v = j[cle];
+    if (v is! num) return;
+    if (cle == 'angle' && v * facteur > 180) {
+      _message('Angle supérieur à 180°.');
+      return;
+    }
+    final base = '${j['nom'] ?? j['id']}';
+    final avant = _revision;
+    await _creer(depuis: j);
+    if (!mounted || _revision == avant) return;
+    _modifier((x) {
+      x[cle] = arrondi(v * facteur, 3);
+      x['nom'] = '$base (${facteur < 1 ? '½' : '×2'})';
+      x['à_vérifier'] = true;
+      x.remove('reference');
+      x.remove('source');
+      x.remove('electrique');
+      x['note'] = 'Calculé à partir de « $base » : à vérifier.';
+      _revision++;
+    });
+  }
+
+  Widget _outils(TrackDef apercu) {
+    final p = Pal.of(context);
+    final gab = _json?['gabarit'] as String?;
+    final g = apercu.chemins.first.geom;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 6, 20, 2),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (gab == 'courbe')
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Text(
+                'Cercle : ${nombre(360 / g.angle, 1)} pièces · corde ${cordeDe(g.rayon, g.angle).toStringAsFixed(1)} mm'
+                ' · flèche ${flecheDe(g.rayon, g.angle).toStringAsFixed(1)} mm (milieu de voie)',
+                style: TextStyle(fontSize: 12, color: p.texteDoux)),
+          ),
+        Wrap(spacing: 6, runSpacing: 4, children: [
+          OutlinedButton(onPressed: () => _tailleReelle(), child: const Text('Taille réelle 1:1')),
+          if (gab == 'courbe') ...[
+            OutlinedButton(onPressed: _assistant, child: const Text('Assistant courbe')),
+            OutlinedButton(
+                onPressed: () => _tailleReelle(tracer: true), child: const Text('Tracer à l\'écran')),
+          ],
+          if (gab == 'courbe' || gab == 'droit') ...[
+            TextButton(onPressed: () => _variante(0.5), child: const Text('Créer ½')),
+            TextButton(onPressed: () => _variante(2), child: const Text('Créer ×2')),
+          ],
+        ]),
+      ]),
+    );
   }
 
   void _modifier(void Function(Map<String, dynamic> j) f) {
@@ -395,10 +496,23 @@ class _CatalogueEditorScreenState extends State<CatalogueEditorScreen> {
         Text('Catalogue',
             style: Theme.of(context).textTheme.titleMedium?.copyWith(fontFamily: kPoliceTitres)),
         const Spacer(),
-        TextButton.icon(
-            onPressed: () => _creer(),
-            icon: const IconeFine(Ic.plus, taille: 16),
-            label: const Text('Nouveau')),
+        PopupMenuButton<String>(
+          tooltip: 'Nouveau type',
+          onSelected: _nouveauType,
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: 'droit', child: Text('Rail droit')),
+            PopupMenuItem(value: 'courbe', child: Text('Courbe (assistant)')),
+            PopupMenuItem(value: 'aiguillage', child: Text('Aiguillage')),
+          ],
+          child: const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(children: [
+              IconeFine(Ic.plus, taille: 16),
+              SizedBox(width: 6),
+              Text('Nouveau'),
+            ]),
+          ),
+        ),
         PopupMenuButton<String>(
           tooltip: 'Plus',
           icon: const IconeFine(Ic.options),
@@ -924,6 +1038,7 @@ class _CatalogueEditorScreenState extends State<CatalogueEditorScreen> {
               '${apercu.aPlusieursEtats ? ' · ${apercu.etats.length} positions' : ''}',
               style: TextStyle(fontSize: 12, color: p.texteDoux)),
         ),
+      if (apercu != null && !_modeJson) _outils(apercu),
       Expanded(
         child: _modeJson
             ? Padding(
