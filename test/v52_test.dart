@@ -47,6 +47,7 @@ EditorController ligne({double montee = 0}) {
 void main() {
   test('pilote : arrêt, attente, redépart ; gare sautée ignorée', () {
     final r = ReglagesAuto()
+      ..hasard = false // sinon l'arrêt en gare est tiré au sort (test instable)
       ..attente = 3
       ..accel = 50
       ..frein = 50;
@@ -68,7 +69,9 @@ void main() {
   });
 
   test('pilote : arrêt par position estimée', () {
-    final p = PiloteAuto(ReglagesAuto()..frein = 20);
+    final p = PiloteAuto(ReglagesAuto()
+      ..hasard = false
+      ..frein = 20);
     p.etat('T1', puissanceActuelle: 40);
     const g = [GareVue('G1', avecDetecteur: false)];
     // Freinage : 100 mm/s × 2 s / 2 = 100 mm, plus 30 mm de marge.
