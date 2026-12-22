@@ -110,7 +110,7 @@ class _BarreOutils extends StatelessWidget {
       builder: (context, _) {
         Widget outil(Ic i, String aide, VoidCallback? f, {bool actif = false, Widget? enfant}) =>
             AncreTuto('outil-${i.name}', child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
+              padding: const EdgeInsets.symmetric(vertical: 1),
               child: Tooltip(
                 message: aide,
                 waitDuration: const Duration(milliseconds: 400),
