@@ -152,7 +152,7 @@ Topologie calculerTopologie(Layout layout, DefResolver def) {
   final t = Topologie();
   final railsParId = {for (final r in layout.rails) r.id: r};
 
-  // 1. Connexions géométriques (caps opposés à 3° près). Les paires les plus
+  // 1. Connexions géométriques (caps opposés à 3° près). Les raccords les plus
   // proches d'abord : un raccord exact passe avant un raccord avec du jeu.
   final pts = <_PtConn>[];
   for (final r in layout.rails) {
@@ -164,7 +164,7 @@ Topologie calculerTopologie(Layout layout, DefResolver def) {
   }
   pts.sort((a, b) => a.p.x.compareTo(b.p.x));
   final jeu = layout.jeuJonction;
-  final paires = <(double, _PtConn, _PtConn)>[];
+  final raccords = <(double, _PtConn, _PtConn)>[];
   for (var i = 0; i < pts.length; i++) {
     final a = pts[i];
     for (var j = i + 1; j < pts.length; j++) {
@@ -176,11 +176,11 @@ Topologie calculerTopologie(Layout layout, DefResolver def) {
       if (diffDeg(a.p.cap, b.p.cap + 180).abs() > 3.0) continue;
       // V5.3 : HO et HOe ne s'emboîtent pas (circuits séparés).
       if (def(a.rail.defId).ecartement != def(b.rail.defId).ecartement) continue;
-      paires.add((ecart, a, b));
+      raccords.add((ecart, a, b));
     }
   }
-  paires.sort((u, v) => u.$1.compareTo(v.$1));
-  for (final (ecart, a, b) in paires) {
+  raccords.sort((u, v) => u.$1.compareTo(v.$1));
+  for (final (ecart, a, b) in raccords) {
     if (t.partenaire.containsKey(a.cle) || t.partenaire.containsKey(b.cle)) continue;
     final ra = ConnRef(a.rail.id, a.conn), rb = ConnRef(b.rail.id, b.conn);
     t.partenaire[ra.cle] = rb;
