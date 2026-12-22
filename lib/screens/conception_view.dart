@@ -50,6 +50,19 @@ class _ConceptionViewState extends State<ConceptionView> {
                     c.cadrerZone(z);
                   },
                   versEcran: c.versEcran)),
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 12,
+            child: ListenableBuilder(
+              listenable: c,
+              builder: (context, _) => c.mode != ModeEdition.mesure || c.mesures.isEmpty
+                  ? const SizedBox.shrink()
+                  : Center(
+                      child: FilledButton.tonal(
+                          onPressed: c.effacerMesures, child: const Text('Effacer les mesures'))),
+            ),
+          ),
           Positioned(left: 12, top: 12, child: AncreTuto('conception-proprietes', child: PanneauProprietes(c: c))),
           AnimatedPositioned(
             duration: const Duration(milliseconds: 180),
@@ -146,6 +159,7 @@ class _BarreOutils extends StatelessWidget {
               mode(ModeEdition.gare, Ic.gare, 'Placer une gare (point d\'arrêt)'),
               mode(ModeEdition.detecteur, Ic.detecteur, 'Placer un détecteur'),
               mode(ModeEdition.passage, Ic.passage, 'Placer un passage à niveau'),
+              mode(ModeEdition.mesure, Ic.regle, 'Mètre ruban (mesurer)'),
               ValueListenableBuilder<bool>(
                 valueListenable: selectionLignes,
                 builder: (context, v, _) => KeyedSubtree(
@@ -171,7 +185,9 @@ class _BarreOutils extends StatelessWidget {
               outil(Ic.tournerD, 'Rotation +15° (R)', sel ? () => c.tournerSelection(15.0) : null),
               outil(Ic.dupliquer, 'Dupliquer (Ctrl+D)', sel ? c.dupliquerSelection : null),
               outil(Ic.poubelle, 'Supprimer (Suppr)',
-                  sel || c.marqueurSelectionne != null ? c.supprimer : null),
+                  sel || c.marqueurSelectionne != null || (c.mode == ModeEdition.mesure && c.mesureChoisie != null)
+                      ? c.supprimer
+                      : null),
               separateur(),
               outil(Ic.ajuster, 'Ajuster la vue', c.ajusterVue),
               outil(Ic.cible, 'Aller à…', () => dialogueAllerA(context, c)),
@@ -262,6 +278,8 @@ class _BarreEtat extends StatelessWidget {
           ModeEdition.gare => 'Toucher un rail pour poser une gare (point d\'arrêt de la section) · glisser pour la déplacer',
           ModeEdition.detecteur =>
             'Toucher un rail pour poser un détecteur (câblé comme un bouton poussoir) · glisser pour le déplacer',
+          ModeEdition.mesure =>
+            'Glisser d\'un point à l\'autre (ou toucher les deux) · tirer une extrémité pour ajuster · corbeille : effacer',
           ModeEdition.passage =>
             'Toucher un rail pour poser un passage à niveau · détecteurs de chaque côté dans le panneau',
         };

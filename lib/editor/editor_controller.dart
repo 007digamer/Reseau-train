@@ -20,6 +20,7 @@ import '../model/catalogue.dart';
 import '../model/geometry.dart';
 import '../model/layout.dart';
 import '../model/track_def.dart';
+import 'mesure.dart';
 import '../theme/theme.dart';
 import '../logic/parcours.dart';
 import '../logic/suivi_trains.dart';
@@ -27,9 +28,9 @@ import '../logic/suivi_trains.dart';
 /// Nombre de couleurs de section (taille de Pal.sections).
 const int kNbCouleursSections = 12;
 
-enum ModeEdition { selection, vue, coupure, alimentation, feu, gare, detecteur, passage }
+enum ModeEdition { selection, vue, coupure, alimentation, feu, gare, detecteur, passage, mesure }
 
-enum _Geste { aucun, pan, zoom, deplacement, rotation, rotationDoigts, marqueur, rectangle }
+enum _Geste { aucun, pan, zoom, deplacement, rotation, rotationDoigts, marqueur, rectangle, mesure }
 
 class _ConnLibre {
   final String rail;
@@ -75,6 +76,17 @@ class EditorController extends ChangeNotifier {
   bool _premiereVue = true;
 
   ModeEdition mode = ModeEdition.selection;
+
+  /// V6.1 : mètre ruban.
+  final List<Mesure> mesures = [];
+  Mesure? mesureChoisie;
+
+  /// Où le doigt s'est posé (le geste n'est reconnu qu'après un petit
+  /// glissement : la mesure doit partir du point touché).
+  Offset? posAppui;
+  Mesure? _mesureEnCours; // premier point posé au toucher, second attendu
+  bool _boutA = false; // extrémité tirée
+  bool _mesureNeuve = false;
   final Set<String> selection = {}; // ordre d'ajout conservé (rail d'ancrage = 1er)
   bool multiSelection = false; // activée par appui long : tap = ajout / retrait
   Rect? rectSelection; // rectangle de sélection en cours (coordonnées écran)
@@ -491,6 +503,8 @@ class EditorController extends ChangeNotifier {
   }
 
   void changerMode(ModeEdition m) {
+    _abandonnerMesure();
+    mesureChoisie = null;
     mode = m;
     marqueurSelectionne = null;
     if (m != ModeEdition.selection && m != ModeEdition.vue) {
@@ -1022,6 +1036,10 @@ class EditorController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    if (mode == ModeEdition.mesure) {
+      _debutMesure(posAppui ?? ecran);
+      return;
+    }
     final m = marqueurSous(monde);
     if (m != null) {
       marqueurSelectionne = m;
@@ -1035,7 +1053,8 @@ class EditorController extends ChangeNotifier {
 
   void majGeste(ScaleUpdateDetails d) {
     final ecran = d.localFocalPoint;
-    if (d.pointerCount >= 2 && (_geste == _Geste.rectangle || _geste == _Geste.pan)) {
+    if (d.pointerCount >= 2 && (_geste == _Geste.rectangle || _geste == _Geste.pan || _geste == _Geste.mesure)) {
+      if (_geste == _Geste.mesure && _mesureNeuve) supprimerMesure();
       // Deuxième doigt posé en cours de geste : zoom / déplacement de la vue.
       rectSelection = null;
       _geste = _Geste.zoom;
@@ -1065,6 +1084,15 @@ class EditorController extends ChangeNotifier {
       case _Geste.rectangle:
         _rectFin = ecran;
         rectSelection = Rect.fromPoints(_rectDepart, ecran);
+      case _Geste.mesure:
+        final mes = mesureChoisie;
+        if (mes == null) return;
+        final p = accrocherMesure(versMonde(ecran));
+        if (_boutA) {
+          mes.a = p;
+        } else {
+          mes.b = p;
+        }
       case _Geste.aucun:
         return;
     }
@@ -1075,6 +1103,13 @@ class EditorController extends ChangeNotifier {
     final g = _geste;
     _geste = _Geste.aucun;
     snapIndicateur = null;
+    if (g == _Geste.mesure) {
+      final mes = mesureChoisie;
+      if (mes != null && _mesureNeuve && mes.longueur * scale < 6) supprimerMesure();
+      _mesureNeuve = false;
+      notifyListeners();
+      return;
+    }
     if (g == _Geste.rectangle) {
       final r = rectSelection;
       rectSelection = null;
@@ -1205,6 +1240,10 @@ class EditorController extends ChangeNotifier {
   void tap(Offset ecran, {bool ajout = false}) {
     final monde = versMonde(ecran);
     if (mode == ModeEdition.vue) return;
+    if (mode == ModeEdition.mesure) {
+      _toucherMesure(ecran);
+      return;
+    }
     final m = marqueurSous(monde);
     if (m != null && mode != ModeEdition.selection) {
       marqueurSelectionne = m;
@@ -1326,6 +1365,10 @@ class EditorController extends ChangeNotifier {
   }
 
   void supprimer() {
+    if (mode == ModeEdition.mesure) {
+      supprimerMesure();
+      return;
+    }
     final m = marqueurSelectionne;
     if (m != null) {
       _commit(() {
@@ -1685,6 +1728,134 @@ class EditorController extends ChangeNotifier {
         if (r != null) f(r);
       }
     });
+  }
+
+  // ------------------------------------------------------------ mètre ruban
+  /// Point accroché (si l'aimantation est active) à moins de 18 px : extrémité
+  /// de rail ou coin de table d'abord, sinon axe de voie ou bord de table.
+  Offset accrocherMesure(Offset monde) {
+    snapIndicateur = null;
+    if (!aimantation) return monde;
+    final seuil = 18 / scale;
+    Offset? mieux;
+    var distance = seuil;
+    void essai(Offset p) {
+      final d = (p - monde).distance;
+      if (d < distance) {
+        distance = d;
+        mieux = p;
+      }
+    }
+
+    final rails = layout.rails.where(estActif).toList();
+    for (final r in rails) {
+      for (final cn in def(r.defId).connecteurs) {
+        essai(cn.pose.toWorld(r.pose).offset);
+      }
+    }
+    for (final s in layout.support) {
+      for (final x in [s.x, s.x + s.largeur]) {
+        for (final y in [s.y, s.y + s.hauteur]) {
+          essai(Offset(x, y));
+        }
+      }
+    }
+    if (mieux == null) {
+      for (final r in rails) {
+        final pts = _points(r, pas: 2);
+        for (final p in pts) {
+          essai(p);
+        }
+      }
+      for (final s in layout.support) {
+        final x = monde.dx.clamp(s.x, s.x + s.largeur).toDouble();
+        final y = monde.dy.clamp(s.y, s.y + s.hauteur).toDouble();
+        essai(Offset(s.x, y));
+        essai(Offset(s.x + s.largeur, y));
+        essai(Offset(x, s.y));
+        essai(Offset(x, s.y + s.hauteur));
+      }
+    }
+    snapIndicateur = mieux;
+    return mieux ?? monde;
+  }
+
+  /// Extrémité de mesure sous le doigt : (mesure, vrai = point A).
+  (Mesure, bool)? _boutSous(Offset ecran) {
+    for (final m in mesures.reversed) {
+      if ((versEcran(m.b) - ecran).distance < 24) return (m, false);
+      if ((versEcran(m.a) - ecran).distance < 24) return (m, true);
+    }
+    return null;
+  }
+
+  void _debutMesure(Offset ecran) {
+    _geste = _Geste.mesure;
+    _mesureNeuve = false;
+    final attente = _mesureEnCours;
+    if (attente != null) {
+      // Glisser après un premier toucher : on tire le second point.
+      _mesureEnCours = null;
+      mesureChoisie = attente;
+      _boutA = false;
+      attente.b = accrocherMesure(versMonde(ecran));
+    } else {
+      final bout = _boutSous(ecran);
+      if (bout != null) {
+        mesureChoisie = bout.$1;
+        _boutA = bout.$2;
+      } else {
+        final p = accrocherMesure(versMonde(ecran));
+        final m = Mesure(p, p);
+        mesures.add(m);
+        mesureChoisie = m;
+        _boutA = false;
+        _mesureNeuve = true;
+      }
+    }
+    notifyListeners();
+  }
+
+  /// Toucher : point A, puis point B. Toucher une mesure la sélectionne.
+  void _toucherMesure(Offset ecran) {
+    final attente = _mesureEnCours;
+    if (attente != null) {
+      attente.b = accrocherMesure(versMonde(ecran));
+      _mesureEnCours = null;
+      if (attente.longueur * scale < 6) mesures.remove(attente);
+    } else {
+      final bout = _boutSous(ecran);
+      if (bout != null) {
+        mesureChoisie = bout.$1;
+      } else {
+        final p = accrocherMesure(versMonde(ecran));
+        final m = Mesure(p, p);
+        mesures.add(m);
+        mesureChoisie = _mesureEnCours = m;
+      }
+    }
+    snapIndicateur = null;
+    notifyListeners();
+  }
+
+  void _abandonnerMesure() {
+    final m = _mesureEnCours;
+    if (m != null) mesures.remove(m);
+    _mesureEnCours = null;
+  }
+
+  void supprimerMesure() {
+    mesures.remove(mesureChoisie);
+    mesureChoisie = null;
+    _mesureEnCours = null;
+    notifyListeners();
+  }
+
+  void effacerMesures() {
+    mesures.clear();
+    mesureChoisie = null;
+    _mesureEnCours = null;
+    notifyListeners();
   }
 
   // ------------------------------------------------------------ marqueurs

@@ -214,7 +214,10 @@ class _EditorCanvasState extends State<EditorCanvas> {
           onPointerDown: (e) {
             _panSouris = e.kind == PointerDeviceKind.mouse &&
                 (e.buttons & (kSecondaryMouseButton | kMiddleMouseButton)) != 0;
-            if (!_panSouris && !lecture) c.pointeurBas();
+            if (!_panSouris && !lecture) {
+              c.posAppui = e.localPosition;
+              c.pointeurBas();
+            }
           },
           onPointerMove: (e) {
             if (_panSouris) c.deplacerVue(e.delta);

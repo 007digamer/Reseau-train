@@ -11,6 +11,8 @@ import '../model/track_def.dart';
 import '../theme/theme.dart';
 import '../services/reglages.dart';
 import 'editor_controller.dart';
+import 'etiquettes.dart';
+import 'mesure.dart';
 
 class _DefPaths {
   final List<Path> centres = [];
@@ -153,6 +155,7 @@ class LayoutPainter extends CustomPainter {
 
     _etiquettesAlim(canvas);
     if (!lectureSeule) {
+      peindreMesures(canvas, c);
       _poignee(canvas);
       _rectangle(canvas);
     }
@@ -561,6 +564,8 @@ class LayoutPainter extends CustomPainter {
   }
 
   void _etiquettesAlim(Canvas canvas) {
+    final taille = tailleEtiquette(c.scale);
+    if (taille == null) return;
     for (final al in c.layout.alimentations) {
       final pose = c.poseEmplacement(al.pos);
       if (pose == null) continue;
@@ -574,13 +579,13 @@ class LayoutPainter extends CustomPainter {
           text: texte,
           style: TextStyle(
               color: p.etiquetteTexte,
-              fontSize: 11,
+              fontSize: taille,
               fontWeight: FontWeight.w500,
               backgroundColor: p.etiquetteFond),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      tp.paint(canvas, c.versEcran(pose.offset) + const Offset(14, -22));
+      tp.paint(canvas, c.versEcran(pose.offset) + const Offset(14, -22) * (taille / 11));
       tp.dispose();
     }
   }

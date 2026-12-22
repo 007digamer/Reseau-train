@@ -277,6 +277,7 @@ Visite _outilsConception() => Visite([
       _outil('gare', 'Gare', 'Pose une gare.'),
       _outil('detecteur', 'Détecteur', 'Détecte le passage d\'un train.'),
       _outil('passage', 'Passage à niveau', 'Pose un passage à niveau.'),
+      _outil('regle', 'Mètre ruban', 'Glisse d\'un point à l\'autre pour lire la distance réelle.'),
       _outil('surlignage', 'Surlignage', 'Affiche ou masque les couleurs des sections.'),
       _outil('polarite', 'Polarité', 'Affiche les flèches + / − du courant.'),
       _outil('son', 'Sons', 'Réglages des sons et annonces.'),

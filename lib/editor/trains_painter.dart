@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../logic/suivi_trains.dart';
 import 'editor_controller.dart';
+import 'etiquettes.dart';
 
 class TrainsPainter extends CustomPainter {
   TrainsPainter(this.c) : super(repaint: Listenable.merge([c, c.trainsChange]));
@@ -34,17 +35,19 @@ class TrainsPainter extends CustomPainter {
             ..strokeWidth = largeur
             ..color = Color(t.couleur).withAlpha(flou ? 0x90 : 0xF0));
       canvas.drawCircle(ecran.first, largeur * 0.28, Paint()..color = Colors.white); // aimant
+      final taille = tailleEtiquette(c.scale);
+      if (taille == null) continue;
       final texte = TextPainter(
         text: TextSpan(
             text: ' ${t.nom}${flou ? ' ?' : ''} ',
             style: TextStyle(
                 color: c.pal.etiquetteTexte,
-                fontSize: 11,
+                fontSize: taille,
                 fontWeight: FontWeight.w600,
                 backgroundColor: c.pal.etiquetteFond)),
         textDirection: TextDirection.ltr,
       )..layout();
-      texte.paint(canvas, ecran.first + Offset(8, largeur / 2 + 2));
+      texte.paint(canvas, ecran.first + Offset(8 * taille / 11, largeur / 2 + 2));
       texte.dispose();
     }
   }
