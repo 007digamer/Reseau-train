@@ -241,6 +241,8 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
         final t = await TableScreen.ouvrir(context,
             initial: c.layout.support, aVerifier: c.layout.supportAVerifier, titre: 'Table du réseau', valider: 'Appliquer');
         if (t != null) c.remplacerSupport(t.rectangles, t.aVerifier);
+      case 'jeu':
+        await dialogueJeu(context, c);
       case 'niveaux':
         await dialogueNiveaux(context, c);
       case 'interfaces':
@@ -444,6 +446,7 @@ class _BarreHaut extends StatelessWidget {
               const PopupMenuItem(value: 'renommer', child: Text('Renommer le réseau')),
               const PopupMenuDivider(),
               const PopupMenuItem(value: 'support', child: Text('Table du réseau…')),
+              const PopupMenuItem(value: 'jeu', child: Text('Jeu des raccords…')),
               const PopupMenuItem(value: 'niveaux', child: Text('Niveaux…')),
               const PopupMenuItem(value: 'interfaces', child: Text('Interfaces Arduino…')),
               const PopupMenuItem(value: 'pieces', child: Text('Liste des pièces')),

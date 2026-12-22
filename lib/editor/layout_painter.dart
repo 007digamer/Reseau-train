@@ -137,7 +137,10 @@ class LayoutPainter extends CustomPainter {
       if (!vue.inflate(c.def(r.defId).rayonEnglobant + marge).contains(Offset(r.x, r.y))) continue;
       _rail(canvas, r, px, details);
     }
-    if (!lectureSeule) _connecteursLibres(canvas, px);
+    if (!lectureSeule) {
+      _connecteursLibres(canvas, px);
+      _raccordsForces(canvas, px);
+    }
     _marqueurs(canvas, px);
     _feux(canvas, px);
     _passages(canvas, px);
@@ -419,6 +422,32 @@ class LayoutPainter extends CustomPainter {
         if (c.topo.partenaire[cleConn(r.id, cn.id)] != null) continue;
         canvas.drawCircle(cn.pose.toWorld(r.pose).offset, rayon, pt);
       }
+    }
+  }
+
+  /// V6.2 : raccords qui utilisent le jeu des éclisses (cercle orange + écart).
+  void _raccordsForces(Canvas canvas, double px) {
+    const orange = Color(0xFFE08A1E);
+    final trait = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(2.0, 1.5 * px)
+      ..color = orange;
+    final rayon = math.max(8.0, 7 * px);
+    final taille = tailleEtiquette(1 / px);
+    for (final j in c.topo.jonctions) {
+      if (!j.forcee) continue;
+      final r = c.rail(j.a.rail);
+      if (r == null || !c.estActif(r)) continue;
+      final o = c.def(r.defId).connecteurs[j.a.conn].pose.toWorld(r.pose).offset;
+      canvas.drawCircle(o, rayon, trait);
+      if (taille == null) continue;
+      final tp = TextPainter(
+        text: TextSpan(
+            text: '${j.ecart.toStringAsFixed(1).replaceAll('.', ',')} mm',
+            style: TextStyle(color: orange, fontSize: taille * px, fontWeight: FontWeight.w600)),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, o + Offset(-tp.width / 2, rayon + 2 * px));
     }
   }
 

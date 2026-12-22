@@ -1,7 +1,7 @@
 name: reseaux
 description: Réseaux — conception de réseaux de trains miniatures Jouef HO (analogique DC).
 publish_to: 'none'
-version: 6.1.0+61 # V6.1 (voir lib/version.dart)
+version: 6.2.0+62 # V6.2 (voir lib/version.dart)
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

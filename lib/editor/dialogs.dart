@@ -311,3 +311,28 @@ Future<void> dialogueAllerA(BuildContext context, EditorController c) async {
     c.centrerVue(c.centreSelection());
   }
 }
+
+/// V6.2 : écart maximal absorbé par les éclisses.
+Future<void> dialogueJeu(BuildContext context, EditorController c) async {
+  var v = c.layout.jeuJonction;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, maj) => AlertDialog(
+        title: const Text('Jeu des raccords'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(v <= kJeuMin ? '1 mm (raccords exacts)' : 'Jusqu\'à ${v.round()} mm'),
+          Slider(
+              value: v, min: kJeuMin, max: kJeuMax, divisions: (kJeuMax - kJeuMin).round(),
+              onChanged: (x) => maj(() => v = x)),
+          const Text('Les raccords forcés sont entourés en orange sur le plan.'),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Appliquer')),
+        ],
+      ),
+    ),
+  );
+  if (ok == true && v != c.layout.jeuJonction) c.appliquer(() => c.layout.jeuJonction = v);
+}

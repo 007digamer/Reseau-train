@@ -28,7 +28,11 @@ class ConnRef {
 class Jonction {
   final ConnRef a;
   final ConnRef b;
-  const Jonction(this.a, this.b);
+  /// V6.2 : écart entre les deux extrémités (mm).
+  final double ecart;
+  const Jonction(this.a, this.b, [this.ecart = 0]);
+  /// Raccord qui n'existe que grâce au jeu des éclisses.
+  bool get forcee => ecart > kJeuMin;
 }
 
 class SegmentInfo {
@@ -148,7 +152,8 @@ Topologie calculerTopologie(Layout layout, DefResolver def) {
   final t = Topologie();
   final railsParId = {for (final r in layout.rails) r.id: r};
 
-  // 1. Connexions géométriques (tolérance 1 mm, caps opposés à 3° près).
+  // 1. Connexions géométriques (caps opposés à 3° près). Les paires les plus
+  // proches d'abord : un raccord exact passe avant un raccord avec du jeu.
   final pts = <_PtConn>[];
   for (final r in layout.rails) {
     final d = def(r.defId);
@@ -158,23 +163,29 @@ Topologie calculerTopologie(Layout layout, DefResolver def) {
     }
   }
   pts.sort((a, b) => a.p.x.compareTo(b.p.x));
+  final jeu = layout.jeuJonction;
+  final paires = <(double, _PtConn, _PtConn)>[];
   for (var i = 0; i < pts.length; i++) {
     final a = pts[i];
-    if (t.partenaire.containsKey(a.cle)) continue;
     for (var j = i + 1; j < pts.length; j++) {
       final b = pts[j];
-      if (b.p.x - a.p.x > 1.0) break;
-      if (b.rail.id == a.rail.id || t.partenaire.containsKey(b.cle)) continue;
-      if ((b.p.y - a.p.y).abs() > 1.0) continue;
+      if (b.p.x - a.p.x > jeu) break;
+      if (b.rail.id == a.rail.id) continue;
+      final ecart = (b.p.offset - a.p.offset).distance;
+      if (ecart > jeu) continue;
       if (diffDeg(a.p.cap, b.p.cap + 180).abs() > 3.0) continue;
       // V5.3 : HO et HOe ne s'emboîtent pas (circuits séparés).
       if (def(a.rail.defId).ecartement != def(b.rail.defId).ecartement) continue;
-      final ra = ConnRef(a.rail.id, a.conn), rb = ConnRef(b.rail.id, b.conn);
-      t.partenaire[ra.cle] = rb;
-      t.partenaire[rb.cle] = ra;
-      t.jonctions.add(Jonction(ra, rb));
-      break;
+      paires.add((ecart, a, b));
     }
+  }
+  paires.sort((u, v) => u.$1.compareTo(v.$1));
+  for (final (ecart, a, b) in paires) {
+    if (t.partenaire.containsKey(a.cle) || t.partenaire.containsKey(b.cle)) continue;
+    final ra = ConnRef(a.rail.id, a.conn), rb = ConnRef(b.rail.id, b.conn);
+    t.partenaire[ra.cle] = rb;
+    t.partenaire[rb.cle] = ra;
+    t.jonctions.add(Jonction(ra, rb, ecart));
   }
 
   // 2. Coupures.

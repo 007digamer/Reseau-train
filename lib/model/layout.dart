@@ -16,6 +16,9 @@ Map<String, dynamic> _m(dynamic v) =>
     v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
 List _l(dynamic v) => v is List ? v : const [];
 
+/// V6.2 : jeu des jonctions (mm). Jusqu'à [kJeuMin] le raccord est exact.
+const double kJeuMin = 1, kJeuDefaut = 5, kJeuMax = 10;
+
 class Niveau {
   int id;
   String nom;
@@ -279,6 +282,9 @@ class Layout {
   /// et le croquis plafonnent la tension de rail à cette valeur.
   double tensionRailMaxV;
 
+  /// V6.2 : écart maximal (mm) absorbé par les éclisses entre deux rails.
+  double jeuJonction;
+
   /// V3.2 : carte visée par le croquis de pilotage (arduino_uno, arduino_mega,
   /// esp32, autre) ; null = celle du câblage.
   String? carteCible;
@@ -315,6 +321,7 @@ class Layout {
     this.tensionMinV = 10,
     this.tensionMaxV = 16,
     this.tensionRailMaxV = 12,
+    this.jeuJonction = kJeuDefaut,
     this.carteCible,
     this.avecNfc = false,
     this.pontEsp32 = false,
@@ -360,6 +367,7 @@ class Layout {
         'id': id,
         'nom': nom,
         'modifie': modifie.toIso8601String(),
+        'jeu_jonction_mm': jeuJonction,
         'unites': {'longueur': 'mm', 'angle': 'degre', 'repere': 'x droite, y bas, cap horaire'},
         'niveaux': niveaux.map((e) => e.toJson()).toList(),
         'support': {
@@ -408,6 +416,7 @@ class Layout {
       id: (j['id'] as String?) ?? 'p${DateTime.now().millisecondsSinceEpoch}',
       nom: (j['nom'] as String?) ?? 'Réseau',
       modifie: DateTime.tryParse('${j['modifie']}'),
+      jeuJonction: _d(j['jeu_jonction_mm'], kJeuDefaut).clamp(kJeuMin, kJeuMax).toDouble(),
       niveaux: niv.isEmpty ? null : niv,
       support: _l(sup['rectangles']).map((e) => RectSupport.fromJson(_m(e))).toList(),
       supportAVerifier: sup['à_vérifier'] == true,
