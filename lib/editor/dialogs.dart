@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../logic/fermeture.dart';
 import '../model/layout.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
@@ -310,6 +311,30 @@ Future<void> dialogueAllerA(BuildContext context, EditorController c) async {
     c.placerSelection(x: x, y: y, angle: angle);
     c.centrerVue(c.centreSelection());
   }
+}
+
+/// V6.3 : joint réellement les extrémités proches (annulable).
+void fermerLesBoucles(BuildContext context, EditorController c) {
+  final f = fermerBoucles(c.layout, c.def);
+  String mm(double v) => '${v.toStringAsFixed(1).replaceAll('.', ',')} mm';
+  if (f.possible && f.poses.isNotEmpty) {
+    c.appliquer(() {
+      for (final r in c.layout.rails) {
+        final p = f.poses[r.id];
+        if (p == null) continue;
+        r
+          ..x = p.x
+          ..y = p.y
+          ..cap = p.cap;
+      }
+    });
+  }
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(!f.possible
+          ? 'Impossible : il resterait ${mm(f.ecartMax)} d\'écart. Vérifie les rails posés.'
+          : f.poses.isEmpty
+              ? 'Rien à fermer (extrémités à plus de ${kFermetureEcart.round()} mm ou mal orientées).'
+              : '${f.ajoutes} raccord(s) ajouté(s), rails déplacés de ${mm(f.deplacementMax)} au plus. Annulable.')));
 }
 
 /// V6.2 : écart maximal absorbé par les éclisses.

@@ -243,6 +243,8 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
         if (t != null) c.remplacerSupport(t.rectangles, t.aVerifier);
       case 'jeu':
         await dialogueJeu(context, c);
+      case 'fermer':
+        fermerLesBoucles(context, c);
       case 'niveaux':
         await dialogueNiveaux(context, c);
       case 'interfaces':
@@ -447,6 +449,7 @@ class _BarreHaut extends StatelessWidget {
               const PopupMenuDivider(),
               const PopupMenuItem(value: 'support', child: Text('Table du réseau…')),
               const PopupMenuItem(value: 'jeu', child: Text('Jeu des raccords…')),
+              const PopupMenuItem(value: 'fermer', child: Text('Fermer les boucles')),
               const PopupMenuItem(value: 'niveaux', child: Text('Niveaux…')),
               const PopupMenuItem(value: 'interfaces', child: Text('Interfaces Arduino…')),
               const PopupMenuItem(value: 'pieces', child: Text('Liste des pièces')),
