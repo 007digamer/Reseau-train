@@ -2,6 +2,7 @@
 // blocs et du câblage. Chaque script devient une « protothread » (machine à
 // états non bloquante par switch/__LINE__) : tous les scripts avancent en
 // parallèle dans loop(), les détecteurs déclenchent les scripts sur front.
+import 'firmware.dart' show kPauseRelaisMs;
 import '../model/layout.dart';
 import '../model/programme.dart';
 import 'extensions.dart';
@@ -175,6 +176,7 @@ class _Gen {
             warn.add('Relais $c voie $n non câblé (ignoré).');
             w('// relais $c voie $n non câblé');
           } else {
+            if (l.croquis.unSeulRelais && b['etat'] == true) w('libererRelais(${_pin(s.pin!)});');
             w('digitalWrite(${_pin(s.pin!)}, ${niveauRelaisArduino(s, b['etat'] == true)});');
             if (basculables.contains('rel:$c/$n')) w('etatBtn_${_id('rel:$c/$n')} = ${b['etat'] == true};');
           }
@@ -185,6 +187,9 @@ class _Gen {
             warn.add('Lumière $c non câblée (ignorée).');
             w('// lumière $c non câblée');
           } else {
+            if (l.croquis.unSeulRelais && b['etat'] == true && s.type == TypeSortie.relais) {
+              w('libererRelais(${_pin(s.pin!)});');
+            }
             for (final x in instructionsSortie(s, b['etat'] == true)) {
               w(x);
             }
@@ -235,7 +240,7 @@ class _Gen {
 }
 
 /// Boutons physiques dans un programme : anti-rebond et impulsions sans delay().
-void _emettreBoutons(StringBuffer o, _Gen g, Materiel m, List<(PinCarte, String, int)> boutons) {
+void _emettreBoutons(StringBuffer o, _Gen g, Materiel m, List<(PinCarte, String, int)> boutons, bool unSeul) {
   final nb = boutons.length;
   o.writeln('\n// Boutons physiques.');
   o.writeln('const int BROCHE_BTN[$nb] = {${boutons.map((b) => _pin(b.$1)).join(', ')}};');
@@ -271,6 +276,7 @@ void _emettreBoutons(StringBuffer o, _Gen g, Materiel m, List<(PinCarte, String,
     o.writeln('    $x = !$x;');
     for (final on in [true, false]) {
       o.writeln('    if (${on ? '' : '!'}$x) {');
+      if (on && unSeul && s.type == TypeSortie.relais) o.writeln('      libererRelais(${_pin(s.pin!)});');
       for (final ligne in instr(on)) {
         o.writeln('      $ligne');
       }
@@ -390,6 +396,44 @@ typedef struct { uint16_t lc; uint32_t t; uint32_t d; } PT;
     o.writeln('bool etatBtn_${_id(x)} = false;');
   }
 
+  // V6.4 : un seul relais collé à la fois (lecture de l'état sur la broche).
+  final unSeul = l.croquis.unSeulRelais;
+  if (unSeul) {
+    final sorties = <String, (String, String?)>{}; // broche -> (niveau collé, bouton à remettre à zéro)
+    void ajoute(PinCarte? p, bool actifBas, [String? cible]) {
+      if (p == null) return;
+      sorties[_pin(p)] = (actifBas ? 'LOW' : 'HIGH', g.basculables.contains(cible) ? cible : sorties[_pin(p)]?.$2);
+    }
+
+    void ajouteSortie(Sortie? s, [String? cible]) {
+      if (s?.type == TypeSortie.relais) ajoute(s!.pin, s.actifBas != s.inverse, cible);
+    }
+
+    for (final liste in m.aiguillages.values) {
+      liste.forEach(ajouteSortie);
+    }
+    for (final s in m.sections.values) {
+      if (s.type == TypeSortie.relais) ajoute(s.relais, s.relaisActifBas);
+    }
+    for (final k in m.relais.entries) {
+      for (final v in k.value.entries) {
+        ajoute(v.value.pin, v.value.actifBas, 'rel:${k.key}/${v.key}');
+      }
+    }
+    for (final e in m.lumieres.entries) {
+      ajouteSortie(e.value, 'lum:${e.key}');
+    }
+    o.writeln('void libererRelais(int garde) {  // garde : broche à conserver (-1 = aucune)');
+    o.writeln('  bool coupe = false;');
+    for (final e in sorties.entries) {
+      final (on, cible) = e.value;
+      final raz = cible == null ? '' : ' etatBtn_${_id(cible)} = false;';
+      o.writeln('  if (garde != ${e.key} && digitalRead(${e.key}) == $on) { digitalWrite(${e.key}, ${on == 'LOW' ? 'HIGH' : 'LOW'}); coupe = true;$raz }');
+    }
+    o.writeln('  if (coupe) delay($kPauseRelaisMs);');
+    o.writeln('}');
+  }
+
   // Sections.
   for (final sid in g.sectionsUtilisees) {
     final s = m.sections[sid];
@@ -416,7 +460,8 @@ typedef struct { uint16_t lc; uint32_t t; uint32_t d; } PT;
     } else {
       final r = s.relais!;
       final on = s.relaisActifBas ? 'LOW' : 'HIGH', off = s.relaisActifBas ? 'HIGH' : 'LOW';
-      o.writeln('void section_$n(int pct) { digitalWrite(${_pin(r)}, pct > 0 ? $on : $off); } // relais : tout ou rien');
+      final avant = unSeul ? 'if (pct > 0) libererRelais(${_pin(r)}); ' : '';
+      o.writeln('void section_$n(int pct) { ${avant}digitalWrite(${_pin(r)}, pct > 0 ? $on : $off); } // relais : tout ou rien');
     }
   }
   o.writeln('void toutArreter() {');
@@ -435,6 +480,7 @@ typedef struct { uint16_t lc; uint32_t t; uint32_t d; } PT;
         final s = liste[e];
         if (s == null) continue;
         o.writeln('  if (e == $e) {');
+        if (actif && unSeul && s.type == TypeSortie.relais) o.writeln('    libererRelais(${_pin(s.pin!)});');
         for (final x in instructionsSortie(s, actif)) {
           o.writeln('    $x');
         }
@@ -467,7 +513,7 @@ typedef struct { uint16_t lc; uint32_t t; uint32_t d; } PT;
     o.writeln('}');
   }
 
-  if (boutons.isNotEmpty) _emettreBoutons(o, g, m, boutons);
+  if (boutons.isNotEmpty) _emettreBoutons(o, g, m, boutons, unSeul);
 
   // Scripts.
   for (var i = 0; i < scripts.length; i++) {

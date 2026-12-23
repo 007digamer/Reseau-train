@@ -41,6 +41,9 @@ class OptionsCroquis {
   /// Messages « DBG » (état des bobines) renvoyés à l'application.
   bool debogage;
 
+  /// V6.4 : un seul relais collé à la fois (l'ancien est coupé avant).
+  bool unSeulRelais;
+
   // --- Lecteur PN532 ---
   /// Avec le pont ESP32 : le PN532 est branché sur l'ESP32 (et non sur l'Arduino).
   bool nfcSurEsp;
@@ -69,6 +72,7 @@ class OptionsCroquis {
     this.detecteurs = true,
     this.son = true,
     this.debogage = true,
+    this.unSeulRelais = true,
     this.nfcSurEsp = false,
     this.sda,
     this.scl,
@@ -100,6 +104,7 @@ class OptionsCroquis {
     detecteurs = o.detecteurs;
     son = o.son;
     debogage = o.debogage;
+    unSeulRelais = o.unSeulRelais;
     nfcSurEsp = o.nfcSurEsp;
     sda = o.sda;
     scl = o.scl;
@@ -178,6 +183,7 @@ class OptionsCroquis {
     s('detecteurs', detecteurs, d.detecteurs);
     s('son', son, d.son);
     s('debogage', debogage, d.debogage);
+    s('un_seul_relais', unSeulRelais, d.unSeulRelais);
     s('nfc_sur_esp', nfcSurEsp, d.nfcSurEsp);
     s('nfc_sda', sda, null);
     s('nfc_scl', scl, null);
@@ -214,6 +220,7 @@ class OptionsCroquis {
       detecteurs: b('detecteurs', d.detecteurs),
       son: b('son', d.son),
       debogage: b('debogage', d.debogage),
+      unSeulRelais: b('un_seul_relais', d.unSeulRelais),
       nfcSurEsp: b('nfc_sur_esp', d.nfcSurEsp),
       sda: nn('nfc_sda'),
       scl: nn('nfc_scl'),

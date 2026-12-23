@@ -58,6 +58,8 @@ const Map<String, AideOption> kAideOptions = {
   'detecteurs': AideOption('Détecteurs (ILS, Hall)',
       'Remontent à l\'application le passage des trains. Sans eux, la position réelle des trains, le mode auto et les passages à niveau ne fonctionnent plus.'),
   'son': AideOption('Lecteur MP3', 'Sons joués par le lecteur DFPlayer Mini de la carte (si le plan en contient un).'),
+  'unSeulRelais': AideOption('Un seul relais à la fois',
+      'Avant de coller un relais (aiguillage, relais libre, lampe sur relais, section), la carte coupe les autres. Une section alimentée par relais s\'arrête donc quand un autre relais colle. Téléverser à nouveau après un changement.'),
   'debogage': AideOption('Messages de débogage',
       'La carte renvoie « DBG BOBINE ON/OFF… » à chaque impulsion : utile pour vérifier un aiguillage dans la fenêtre de débogage. Désactivez-les pour alléger la liaison.'),
   'sda': AideOption('SDA (I2C)', 'Données I2C. Fixe sur Uno (A4) et Mega (20) ; réglable sur l\'ESP32 (21 par défaut).'),

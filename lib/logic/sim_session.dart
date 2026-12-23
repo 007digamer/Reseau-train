@@ -348,11 +348,50 @@ class SimSession extends ChangeNotifier {
   bool lumiere(String comp) => (moteur?.lumieres ?? _lumieres)[comp] ?? false;
   bool relais(String comp, int voie) => (moteur?.relais ?? _relais)['$comp/$voie'] ?? false;
 
+  // ------------------------------------------------------------ un seul relais (V6.4)
+  /// Avant de coller un relais, coupe les autres (réglage du croquis, actif par
+  /// défaut). [rel], [lum] ou [sec] désigne celui qui reste ; aucun = bobine.
+  void _libererRelais({String? rel, String? lum, String? sec}) {
+    if (!c.layout.croquis.unSeulRelais) return;
+    final m = materielDe(c);
+    for (final cle in (moteur?.relais ?? _relais).keys.toList()) {
+      final i = cle.indexOf('/');
+      final voie = int.tryParse(cle.substring(i + 1));
+      if (cle == rel || i <= 0 || voie == null || !relais(cle.substring(0, i), voie)) continue;
+      (moteur?.relais ?? _relais)[cle] = false;
+      _relais[cle] = _vuRel[cle] = false;
+      liaison.envoyer(cmdRelais(cle.substring(0, i), voie, false));
+    }
+    for (final e in m.lumieres.entries) {
+      if (e.key == lum || e.value.type != TypeSortie.relais || !lumiere(e.key)) continue;
+      (moteur?.lumieres ?? _lumieres)[e.key] = false;
+      _lumieres[e.key] = _vuLum[e.key] = false;
+      liaison.envoyer(cmdLumiere(e.key, false));
+    }
+    for (final e in m.sections.entries) {
+      if (e.key == sec || e.value.type != TypeSortie.relais || section(e.key).pct <= 0) continue;
+      avancerTrains(); // jusqu'ici avec l'ancienne puissance
+      final s = section(e.key)..pct = 0;
+      _vuSec[e.key] = '0/${s.avant}';
+      _retenues.remove(e.key);
+      liaison.envoyer(cmdSection(e.key, 0, s.avant));
+    }
+  }
+
+  bool _relaisSection(String id) => materielDe(c).sections[id]?.type == TypeSortie.relais;
+  bool _relaisLampe(String id) => materielDe(c).lumieres[id]?.type == TypeSortie.relais;
+
+  void _libererPourBobine(String rail, int etat) {
+    final s = materielDe(c).aiguillages[rail];
+    if (s != null && etat >= 0 && etat < s.length && s[etat]?.type == TypeSortie.relais) _libererRelais();
+  }
+
   // ------------------------------------------------------------ commandes
   void commanderAiguillage(String rail, int etat) {
     moteur?.aiguillages[rail] = etat;
     _vuAig[rail] = etat;
     c.reglerEtatRail(rail, etat);
+    _libererPourBobine(rail, etat);
     liaison.envoyer(cmdAiguillage(rail, etat));
     notifyListeners();
   }
@@ -458,7 +497,9 @@ class SimSession extends ChangeNotifier {
       _retenues.remove(id);
     }
     final s = section(id);
-    liaison.envoyer(cmdSection(id, retenue(id) ? 0 : s.pct.round(), s.avant));
+    final pct = retenue(id) ? 0 : s.pct.round();
+    if (pct > 0 && _relaisSection(id)) _libererRelais(sec: id);
+    liaison.envoyer(cmdSection(id, pct, s.avant));
   }
 
   /// Coupe ou rétablit les sections dont la situation a changé.
@@ -657,6 +698,7 @@ class SimSession extends ChangeNotifier {
     (moteur?.lumieres ?? _lumieres)[comp] = on;
     _lumieres[comp] = on;
     _vuLum[comp] = on;
+    if (on && _relaisLampe(comp)) _libererRelais(lum: comp);
     liaison.envoyer(cmdLumiere(comp, on));
     notifyListeners();
   }
@@ -687,6 +729,7 @@ class SimSession extends ChangeNotifier {
       (moteur?.lumieres ?? _lumieres)[id] = on;
       _lumieres[id] = on;
       _vuLum[id] = on;
+      if (on && _relaisLampe(id)) _libererRelais(lum: id);
       liaison.envoyer(cmdLumiere(id, on));
     }
     notifyListeners();
@@ -697,6 +740,7 @@ class SimSession extends ChangeNotifier {
     (moteur?.relais ?? _relais)[cle] = on;
     _relais[cle] = on;
     _vuRel[cle] = on;
+    if (on) _libererRelais(rel: cle);
     liaison.envoyer(cmdRelais(comp, voie, on));
     notifyListeners();
   }
@@ -840,6 +884,7 @@ class SimSession extends ChangeNotifier {
       if (_vuAig[k] == v) return;
       _vuAig[k] = v;
       c.reglerEtatRail(k, v);
+      _libererPourBobine(k, v);
       liaison.envoyer(cmdAiguillage(k, v));
     });
     m.plaques.forEach((k, v) {
@@ -857,6 +902,7 @@ class SimSession extends ChangeNotifier {
     m.lumieres.forEach((k, v) {
       if (_vuLum[k] == v) return;
       _vuLum[k] = v;
+      if (v && _relaisLampe(k)) _libererRelais(lum: k);
       liaison.envoyer(cmdLumiere(k, v));
     });
     m.relais.forEach((k, v) {
@@ -864,7 +910,9 @@ class SimSession extends ChangeNotifier {
       _vuRel[k] = v;
       final i = k.indexOf('/');
       final voie = int.tryParse(k.substring(i + 1));
-      if (i > 0 && voie != null) liaison.envoyer(cmdRelais(k.substring(0, i), voie, v));
+      if (i <= 0 || voie == null) return;
+      if (v) _libererRelais(rel: k);
+      liaison.envoyer(cmdRelais(k.substring(0, i), voie, v));
     });
   }
 
@@ -937,10 +985,12 @@ class SimSession extends ChangeNotifier {
       case TypeMessage.lumiere:
         moteur?.lumieres[m.id] = m.valeur != 0;
         _lumieres[m.id] = _vuLum[m.id] = m.valeur != 0;
+        if (m.valeur != 0 && _relaisLampe(m.id)) _libererRelais(lum: m.id);
       case TypeMessage.relais:
         final k = '${m.id}/${m.voie}';
         moteur?.relais[k] = m.valeur != 0;
         _relais[k] = _vuRel[k] = m.valeur != 0;
+        if (m.valeur != 0) _libererRelais(rel: k);
       default:
         return;
     }

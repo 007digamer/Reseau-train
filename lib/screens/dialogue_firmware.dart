@@ -334,6 +334,7 @@ class _DialogueCroquisState extends State<_DialogueCroquis> {
           ]),
         ], sousTitre: 'Bobines, sécurité de la traction, vitesse de la liaison'),
         _section('Fonctions incluses', [
+          _case('unSeulRelais', 'Un seul relais à la fois', op.unSeulRelais, (v) => op.unSeulRelais = v),
           _case('boutons', 'Boutons physiques', op.boutons, (v) => op.boutons = v),
           _case('lumieres', 'Lumières', op.lumieres, (v) => op.lumieres = v),
           _case('feux', 'Feux', op.feux, (v) => op.feux = v),

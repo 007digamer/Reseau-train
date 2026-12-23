@@ -18,6 +18,9 @@ import 'reseau_electrique.dart';
 import 'topology.dart';
 
 const int kImpulsionMs = 200;
+
+/// V6.4 : pause entre la coupure d'un relais et le collage du suivant.
+const int kPauseRelaisMs = 50;
 const int kChienDeGardeMs = 3000;
 
 /// Broches du PN532 (I2C) par type de carte : SDA, SCL, IRQ, RSTO.
@@ -439,6 +442,9 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   // Aiguillages : file d'impulsions non bloquante.
   w('');
   w('// --- Aiguillages ---');
+  final bobinesRelais = op.unSeulRelais &&
+      m.aiguillages.values.any((l) => l.any((s) => s?.type == TypeSortie.relais));
+  if (op.unSeulRelais) w('void libererRelais(int genre, int sauf);');
   w('bool bobine(int aig, int etat, bool actif) {');
   for (var i = 0; i < aigs.length; i++) {
     final liste = m.aiguillages[aigs[i]]!;
@@ -481,6 +487,7 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('    }');
   w('  } else if (tete != queue && t - finRepos >= REPOS_MS) {');
   w('    int a = fileAig[tete], e = fileEtat[tete]; tete = (tete + 1) % FILE_MAX;');
+  if (bobinesRelais) w('    libererRelais(0, -1);   // un seul relais à la fois');
   w('    if (bobine(a, e, true)) {');
   w('      enCoursAig = a; enCoursEtat = e; finImpulsion = t;');
   w('      dbg(String("DBG BOBINE ON ") + ID_AIG[a] + " " + e + " pendant " + IMPULSION_MS + " ms");');
@@ -589,6 +596,35 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   interrupteurs('LUM', 'lumiere', lumieres);
   interrupteurs('REL', 'relais', relais);
 
+  // V6.4 : un seul relais collé à la fois. genre : 0 bobine, 1 relais, 2 lampe, 3 section.
+  if (op.unSeulRelais) {
+    final lampes = lumieres.values.toList();
+    w('void libererRelais(int genre, int sauf) {');
+    w('  while (enCoursAig >= 0) gererAiguillages();   // finir l\'impulsion en cours (bobine)');
+    w('  bool coupe = false;');
+    if (relais.isNotEmpty) {
+      w('  for (int i = 0; i < NB_REL; i++) {');
+      w('    if (!etatREL[i] || (genre == 1 && i == sauf)) continue;');
+      w('    relais(i, false); coupe = true;');
+      w('    String cle = ID_REL[i]; cle.replace("/", " ");');
+      w('    envoyer(String("ETAT REL ") + cle + " 0");');
+      w('  }');
+    }
+    for (var i = 0; i < lampes.length; i++) {
+      if (lampes[i].type != TypeSortie.relais) continue;
+      w('  if (etatLUM[$i] && !(genre == 2 && sauf == $i)) {');
+      w('    lumiere($i, false); coupe = true;');
+      w('    envoyer(String("ETAT LUM ") + ID_LUM[$i] + " 0");');
+      w('  }');
+    }
+    for (var i = 0; i < secs.length; i++) {
+      if (m.sections[secs[i]]!.type != TypeSortie.relais) continue;
+      w('  if (pctSection[$i] > 0 && !(genre == 3 && sauf == $i)) { section($i, 0, true); coupe = true; }');
+    }
+    w('  if (coupe) delay($kPauseRelaisMs);   // l\'ancien décolle avant que le nouveau colle');
+    w('}');
+  }
+
   // Boutons physiques.
   final boutons = <(PinCarte, List<String>)>[];
   for (final e in m.boutons.entries) {
@@ -603,6 +639,7 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
       final cle = cible.substring(4);
       final i = relais.keys.toList().indexOf(cle);
       if (i >= 0) {
+        if (op.unSeulRelais) action.add('if (!etatREL[$i]) libererRelais(1, $i);');
         action.add('relais($i, !etatREL[$i]);');
         action.add('envoyer(String("ETAT REL ${cle.replaceFirst('/', ' ')} ") + (etatREL[$i] ? 1 : 0));');
       }
@@ -610,6 +647,9 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
       final cle = cible.substring(4);
       final i = lumieres.keys.toList().indexOf(cle);
       if (i >= 0) {
+        if (op.unSeulRelais && lumieres[cle]!.type == TypeSortie.relais) {
+          action.add('if (!etatLUM[$i]) libererRelais(2, $i);');
+        }
         action.add('lumiere($i, !etatLUM[$i]);');
         action.add('envoyer(String("ETAT LUM $cle ") + (etatLUM[$i] ? 1 : 0));');
       }
@@ -1003,6 +1043,13 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('  if (!strcmp(cmd, "AIG") && (i = chercher(ID_AIG, NB_AIG, a)) >= 0) {');
   w('    if (!demanderAiguillage(i, atoi(b))) { envoyer("ERR:file pleine"); return; }');
   w('  } else if (!strcmp(cmd, "SEC") && c && (i = chercher(ID_SEC, NB_SEC, a)) >= 0) {');
+  final secRelais = [
+    for (var i = 0; i < secs.length; i++)
+      if (m.sections[secs[i]]!.type == TypeSortie.relais) 'i == $i'
+  ];
+  if (op.unSeulRelais && secRelais.isNotEmpty) {
+    w('    if (atoi(b) > 0 && (${secRelais.join(' || ')})) libererRelais(3, i);');
+  }
   w('    section(i, atoi(b), c[0] != \'R\');');
   w('    tractionActive = false;');
   w('    for (int s = 0; s < NB_SEC; s++) if (pctSection[s] > 0) tractionActive = true;');
@@ -1019,11 +1066,19 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('  } else if (!strcmp(cmd, "PLQ") && (i = chercher(ID_PLQ, NB_PLQ, a)) >= 0) {');
   w('    tournerPlaque(i, atoi(b));');
   w('  } else if (!strcmp(cmd, "LUM") && (i = chercher(ID_LUM, NB_LUM, a)) >= 0) {');
+  final lumRelais = [
+    for (var i = 0; i < lumieres.length; i++)
+      if (lumieres.values.elementAt(i).type == TypeSortie.relais) 'i == $i'
+  ];
+  if (op.unSeulRelais && lumRelais.isNotEmpty) {
+    w('    if (atoi(b) != 0 && (${lumRelais.join(' || ')})) libererRelais(2, i);');
+  }
   w('    lumiere(i, atoi(b) != 0);');
   w('  } else if (!strcmp(cmd, "REL") && c) {');
   w('    char cle[32];');
   w('    snprintf(cle, sizeof(cle), "%s/%s", a, b);');
   w('    if ((i = chercher(ID_REL, NB_REL, cle)) < 0) { envoyer(${estMaitre ? '"OK"' : '"ERR:relais inconnu"'}); return; }');
+  if (op.unSeulRelais) w('    if (atoi(c) != 0) libererRelais(1, i);');
   w('    relais(i, atoi(c) != 0);');
   // Carte principale : un élément inconnu est peut-être celui d'une extension (déjà relayé).
   w('  } else { envoyer(${estMaitre ? '"OK"' : '"ERR:element inconnu"'}); return; }');
