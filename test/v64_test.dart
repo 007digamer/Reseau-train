@@ -4,7 +4,7 @@ import 'package:reseaux/logic/firmware.dart';
 import 'package:reseaux/logic/topology.dart';
 import 'package:reseaux/model/options_croquis.dart';
 
-import 'firmware_test.dart' show plan, resoudre, ecrire;
+import 'firmware_test.dart' show plan, brochesAvr, resoudre, ecrire;
 
 void main() {
   test('activé par défaut, désactivable et enregistré', () {
@@ -15,7 +15,7 @@ void main() {
 
   test('le croquis coupe les autres relais seulement si la protection est active', () {
     for (final actif in [true, false]) {
-      final l = plan('arduino_mega');
+      final l = plan('arduino_mega', brochesAvr);
       l.croquis.unSeulRelais = actif;
       final code = genererFirmware(l, resoudre, calculerTopologie(l, resoudre)).code;
       expect(code.contains('void libererRelais(int genre, int sauf) {'), actif);
