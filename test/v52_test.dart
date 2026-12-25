@@ -123,6 +123,7 @@ void main() {
   test('session : arrêt en gare sur détecteur, annonce, redépart, reprise à la main', () {
     TestWidgetsFlutterBinding.ensureInitialized();
     final c = ligne();
+    c.layout.automatismes.auto.hasard = false; // sinon l'arrêt en gare est tiré au sort
     final sons = FauxSonneur();
     var temps = DateTime(2026);
     final s = SimSession(c,
