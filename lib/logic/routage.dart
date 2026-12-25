@@ -210,8 +210,8 @@ List<Offset> nettoyerCoudes(BoutFil a, BoutFil b, List<Offset> points) {
 }
 
 /// Insère un coude en [p] à la bonne place le long du fil.
-(List<Offset>, int) insererCoude(BoutFil a, BoutFil b, List<Offset> points, Offset p) {
-  final trace = tracerFil(a, b, points);
+(List<Offset>, int) insererCoude(BoutFil a, BoutFil b, List<Offset> points, Offset p, [List<Offset>? affiche]) {
+  final trace = affiche ?? tracerFil(a, b, points);
   double abscisse(Offset q) {
     final (i, _) = segmentProche(trace, q);
     var s = 0.0;

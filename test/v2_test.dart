@@ -72,7 +72,7 @@ Layout ovaleCablee() {
 
 void main() {
   test('format V3 et migration d\'un plan « reseau-jouef » 1.2', () {
-    expect(kVersionFormat, '6.4');
+    expect(kVersionFormat, '6.5');
     final m = migrerProjet({'format': 'reseau-jouef', 'version_format': '1.2', 'id': 'a', 'nom': 'a'});
     expect(m['version_format'], kVersionFormat);
     expect(m['format'], 'reseaux');

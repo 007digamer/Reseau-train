@@ -27,7 +27,7 @@ void main() {
   group('contenu', () {
     test('version', () {
       expect(kVersionApp, 'V6.4');
-      expect(kVersionFormat, '6.4');
+      expect(kVersionFormat, '6.5');
     });
 
     test('visites : prise en main complète, chapitres existants', () {

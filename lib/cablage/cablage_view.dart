@@ -27,6 +27,7 @@ import '../logic/sim_session.dart';
 import '../screens/alertes_ui.dart';
 import '../logic/reseau_electrique.dart';
 import '../logic/routage.dart';
+import '../logic/routeur.dart';
 import '../model/cablage.dart';
 import '../model/composants.dart';
 import '../model/electrique.dart';
@@ -43,6 +44,16 @@ import 'zones_ui.dart';
 
 part 'cablage_painter.dart';
 
+/// Une extrémité d'un long fil : trait court puis nom de l'autre borne.
+class _Etiquette {
+  final String fil;
+  final Offset broche, depart;
+  final Rect rect;
+  final String texte;
+  final int couleur;
+  const _Etiquette(this.fil, this.broche, this.depart, this.rect, this.texte, this.couleur);
+}
+
 class _BorneVue {
   final Borne borne;
   final Offset monde;
@@ -51,7 +62,7 @@ class _BorneVue {
   const _BorneVue(this.borne, this.monde, this.type, this.libelle);
 }
 
-enum _Geste { aucun, attente, vue, composant, coude, segment, pincement, fini }
+enum _Geste { aucun, attente, vue, composant, zone, coude, segment, pincement, fini }
 
 /// Élément sous le doigt au début d'un geste.
 class _Prise {
@@ -82,6 +93,16 @@ class _CablageViewState extends State<CablageView> {
   Borne? _debut;
   final List<Offset> _coudesEnCours = [];
   bool _afficherPlan = true;
+
+  // V6.5 : tracés d'ensemble, étiquettes des longs fils, zones déplaçables.
+  Map<String, List<Offset>> _routes = {};
+  String _signature = '';
+  List<_Etiquette> _etiquettes = const [];
+  bool _etiqueter = true;
+  String? _zoneMobile; // zone à déplacer au doigt (bouton des zones)
+  String? _zoneGlissee;
+  Offset _origineZone = Offset.zero;
+  Map<String, Offset> _origineComps = {};
   List<Probleme> _problemes = const [];
   Size _taille = Size.zero;
   final FocusNode _focus = FocusNode(debugLabel: 'cablage');
@@ -191,9 +212,64 @@ class _CablageViewState extends State<CablageView> {
 
   Offset? _positionBorne(Borne b) => _bout(b)?.p;
 
+  bool get _enGlisse =>
+      _geste == _Geste.composant || _geste == _Geste.zone || _geste == _Geste.coude || _geste == _Geste.segment;
+
   List<Offset>? _trace(Fil f) {
+    // Pendant un glissement, les fils concernés suivent en tracé simple ; le
+    // routage d'ensemble reprend au relâchement.
+    if (!(_enGlisse && _origineFils.containsKey(f.id))) {
+      final t = _routes[f.id];
+      if (t != null) return t;
+    }
     final a = _bout(f.a), b = _bout(f.b);
     return a == null || b == null ? null : tracerFil(a, b, f.points);
+  }
+
+  void _actualiserRoutes() {
+    if (_enGlisse) return;
+    final fils = <FilARouter>[];
+    for (final f in cab.fils) {
+      final a = _bout(f.a), b = _bout(f.b);
+      if (a != null && b != null) fils.add(FilARouter(f.id, a, b, f.a.cle, f.b.cle, f.points));
+    }
+    final obstacles = [for (final k in cab.composants) if (k.def != null) k.emprise];
+    final s = '${[for (final f in fils) '${f.id}${f.a.p}${f.a.dir}${f.b.p}${f.b.dir}${f.points}']}$obstacles';
+    if (s == _signature) return;
+    _signature = s;
+    _routes = routerTout(fils, obstacles);
+  }
+
+  /// Fil montré en deux étiquettes : long, automatique et non sélectionné.
+  bool _enEtiquettes(Fil f) {
+    if (!_etiqueter || f.points.isNotEmpty || f.id == _filSel) return false;
+    final a = _bout(f.a), b = _bout(f.b);
+    return a != null && b != null && distanceEquerre(a.p, b.p) > kLongueurEtiquette;
+  }
+
+  void _actualiserEtiquettes() {
+    final res = <_Etiquette>[];
+    final noms = {for (final x in _bornes()) x.borne.cle: x.libelle};
+    for (final f in cab.fils) {
+      if (!_enEtiquettes(f)) continue;
+      for (final (ici, autre) in [(f.a, f.b), (f.b, f.a)]) {
+        final bout = _bout(ici)!;
+        final dir = bout.dir ?? const Offset(1, 0);
+        final texte = noms[autre.cle] ?? autre.cle;
+        final largeur = math.min(110.0, texte.length * 3.8 + 8);
+        final depart = bout.p + dir * kSortieBroche;
+        final centre = dir.dx.abs() >= dir.dy.abs()
+            ? depart + Offset(dir.dx.sign * largeur / 2, 0)
+            : depart + Offset(0, dir.dy.sign * 5);
+        var rect = Rect.fromCenter(center: centre, width: largeur, height: 10);
+        for (var k = 1; k < 20 && res.any((e) => e.rect.overlaps(rect)); k++) {
+          rect = Rect.fromCenter(
+              center: centre + Offset(0, (k.isOdd ? 1 : -1) * ((k + 1) ~/ 2) * 11.0), width: largeur, height: 10);
+        }
+        res.add(_Etiquette(f.id, bout.p, depart, rect, texte, f.couleur));
+      }
+    }
+    _etiquettes = res;
   }
 
   Fil? _fil(String? id) {
@@ -300,6 +376,21 @@ class _CablageViewState extends State<CablageView> {
     _ajusterVue();
   }
 
+  Future<void> _ranger() async {
+    final n = cab.fils.where((f) => f.points.isNotEmpty).length;
+    if (n == 0) {
+      _message('Aucun fil placé à la main : tous sont déjà rangés.');
+      return;
+    }
+    if (await demanderRetracer(context, n) != true || !mounted) return;
+    c.appliquer(() {
+      for (final f in cab.fils) {
+        f.points = [];
+      }
+    });
+    setState(() => _coudeSel = null);
+  }
+
   void _supprimerComposant(String id) {
     c.appliquer(() {
       cab.composants.removeWhere((k) => k.id == id);
@@ -372,7 +463,7 @@ class _CablageViewState extends State<CablageView> {
     final surSegment = (p.dy - q.dy).abs() < 0.01
         ? Offset(monde.dx.clamp(math.min(p.dx, q.dx), math.max(p.dx, q.dx)).toDouble(), p.dy)
         : Offset(p.dx, monde.dy.clamp(math.min(p.dy, q.dy), math.max(p.dy, q.dy)).toDouble());
-    final (coudes, k) = insererCoude(a, b, f.points, surSegment);
+    final (coudes, k) = insererCoude(a, b, f.points, surSegment, t);
     c.appliquer(() => f.points = coudes);
     setState(() {
       _filSel = f.id;
@@ -502,9 +593,13 @@ class _CablageViewState extends State<CablageView> {
   }
 
   Fil? _filEn(Offset monde) {
+    for (final e in _etiquettes) {
+      if (e.rect.inflate(2).contains(monde)) return _fil(e.fil);
+    }
     var tol = math.max(5.0, 12 / _echelle);
     Fil? best;
     for (final f in cab.fils.reversed) {
+      if (_enEtiquettes(f)) continue;
       final t = _trace(f);
       if (t == null) continue;
       final (_, d) = segmentProche(t, monde);
@@ -518,6 +613,14 @@ class _CablageViewState extends State<CablageView> {
 
   _Prise _saisir(Offset monde) {
     if (_clicDroit || _debut != null) return const _Prise(_Geste.vue);
+    if (_zoneMobile != null) return _Prise(_Geste.zone, comp: _zoneMobile);
+    if (HardwareKeyboard.instance.isControlPressed) {
+      ZoneCablage? z;
+      for (final x in cab.zones) {
+        if (x.contient(monde) && (z == null || x.largeur * x.hauteur < z.largeur * z.hauteur)) z = x;
+      }
+      if (z != null) return _Prise(_Geste.zone, comp: z.id);
+    }
     final coude = _coudeEn(monde);
     if (coude >= 0) return _Prise(_Geste.coude, index: coude);
     final dessus = _composantEn(monde);
@@ -569,6 +672,8 @@ class _CablageViewState extends State<CablageView> {
         setState(() => _pan += e.localDelta);
       case _Geste.composant:
         setState(() => _glisserComposant(delta));
+      case _Geste.zone:
+        setState(() => _glisserZone(delta));
       case _Geste.coude:
         final f = _fil(_filSel);
         if (f == null || _prise.index >= f.points.length) return;
@@ -589,68 +694,115 @@ class _CablageViewState extends State<CablageView> {
     }
   }
 
-  void _commencerGlisse() {
-    _geste = _prise.geste;
-    _origineFils = {};
-    if (_geste == _Geste.composant) {
-      final k = cab.composant(_prise.comp!)!;
-      _origineComp = Offset(k.x, k.y);
-      for (final f in cab.fils) {
-        if (_touche(f.a, k.id) || _touche(f.b, k.id)) _origineFils[f.id] = [...f.points];
-      }
-      _selectionner(comp: k.id);
-    } else if (_geste == _Geste.coude || _geste == _Geste.segment) {
-      final f = _fil(_filSel)!;
-      _origineFils[f.id] = [...f.points];
-      _traceOrigine = _trace(f)!;
-      setState(() => _coudeSel = _geste == _Geste.coude ? _prise.index : null);
+  ZoneCablage? _zoneParId(String? id) {
+    for (final z in cab.zones) {
+      if (z.id == id) return z;
     }
+    return null;
+  }
+
+  void _commencerGlisse() {
+    _origineFils = {};
+    _origineComps = {};
+    _zoneGlissee = null;
+    final geste = _prise.geste;
+    if (geste == _Geste.composant || geste == _Geste.zone) {
+      final ids = <String>{};
+      if (geste == _Geste.composant) {
+        ids.add(_prise.comp!);
+        _selectionner(comp: _prise.comp);
+      } else {
+        final z = _zoneParId(_prise.comp);
+        if (z == null) {
+          _geste = _Geste.fini;
+          return;
+        }
+        _zoneGlissee = z.id;
+        _origineZone = Offset(z.x, z.y);
+        ids.addAll([for (final k in cab.composants) if (cab.zoneDe(k)?.id == z.id) k.id]);
+        _selectionner();
+      }
+      for (final id in ids) {
+        final k = cab.composant(id)!;
+        _origineComps[id] = Offset(k.x, k.y);
+      }
+      for (final f in cab.fils) {
+        if (ids.any((id) => _touche(f.a, id) || _touche(f.b, id))) _origineFils[f.id] = [...f.points];
+      }
+    } else if (geste == _Geste.coude || geste == _Geste.segment) {
+      final f = _fil(_filSel)!;
+      _traceOrigine = _trace(f)!; // avant de quitter le tracé d'ensemble
+      _origineFils[f.id] = [...f.points];
+      setState(() => _coudeSel = geste == _Geste.coude ? _prise.index : null);
+    }
+    _geste = geste;
   }
 
   bool _touche(Borne b, String comp) => b.genre == GenreBorne.composant && b.element == comp;
 
   void _glisserComposant(Offset delta) {
-    final k = cab.composant(_prise.comp!);
-    final d = k?.def;
-    if (k == null || d == null) return;
-    // Position et broches d'origine.
-    k.x = _origineComp.dx;
-    k.y = _origineComp.dy;
-    final avant = {for (final b in d.broches) b.id: k.positionBroche(b.id)!};
-    k.x = aimanterValeur(_origineComp.dx + delta.dx);
-    k.y = aimanterValeur(_origineComp.dy + delta.dy);
-    final depl = Offset(k.x, k.y) - _origineComp;
+    final o = _origineComps[_prise.comp];
+    if (o == null) return;
+    _deplacerComposants(Offset(aimanterValeur(o.dx + delta.dx), aimanterValeur(o.dy + delta.dy)) - o);
+  }
+
+  void _glisserZone(Offset delta) {
+    final z = _zoneParId(_zoneGlissee);
+    if (z == null) return;
+    final d = Offset(aimanterValeur(delta.dx), aimanterValeur(delta.dy));
+    z.x = _origineZone.dx + d.dx;
+    z.y = _origineZone.dy + d.dy;
+    _deplacerComposants(d);
+  }
+
+  /// Décale les composants saisis de [d] depuis leur origine ; fils posés à la
+  /// main : les coudes suivent.
+  void _deplacerComposants(Offset d) {
+    Offset? avant(Borne b) {
+      final o = _origineComps[b.element];
+      final k = cab.composant(b.element);
+      final p = b.genre == GenreBorne.composant && o != null ? k?.positionBroche(b.broche) : null;
+      return p == null ? null : p - (Offset(k!.x, k.y) - o!);
+    }
+
+    for (final e in _origineComps.entries) {
+      final k = cab.composant(e.key)!;
+      k.x = e.value.dx + d.dx;
+      k.y = e.value.dy + d.dy;
+    }
     for (final f in cab.fils) {
       final o = _origineFils[f.id];
       if (o == null) continue;
-      final a = _touche(f.a, k.id), b = _touche(f.b, k.id);
-      if (a && b) {
-        f.points = [for (final p in o) p + depl];
-      } else if (a && avant[f.a.broche] != null) {
-        f.points = suivreBroche(o, avant[f.a.broche]!, k.positionBroche(f.a.broche)!);
-      } else if (b && avant[f.b.broche] != null) {
-        f.points = suivreBroche(o.reversed.toList(), avant[f.b.broche]!, k.positionBroche(f.b.broche)!)
-            .reversed
-            .toList();
+      final a = avant(f.a), b = avant(f.b);
+      if (a != null && b != null) {
+        f.points = [for (final p in o) p + d];
+      } else if (a != null) {
+        f.points = suivreBroche(o, a, a + d);
+      } else if (b != null) {
+        f.points = suivreBroche(o.reversed.toList(), b, b + d).reversed.toList();
       }
     }
   }
 
   /// Remet l'état d'avant le glissement en cours.
   void _abandonner() {
-    if (_geste == _Geste.composant) {
-      final k = cab.composant(_prise.comp!);
+    if (!_enGlisse) return;
+    for (final e in _origineComps.entries) {
+      final k = cab.composant(e.key);
       if (k != null) {
-        k.x = _origineComp.dx;
-        k.y = _origineComp.dy;
+        k.x = e.value.dx;
+        k.y = e.value.dy;
       }
     }
-    if (_geste == _Geste.composant || _geste == _Geste.coude || _geste == _Geste.segment) {
-      for (final e in _origineFils.entries) {
-        _fil(e.key)?.points = [...e.value];
-      }
-      setState(() {});
+    final z = _zoneParId(_zoneGlissee);
+    if (z != null) {
+      z.x = _origineZone.dx;
+      z.y = _origineZone.dy;
     }
+    for (final e in _origineFils.entries) {
+      _fil(e.key)?.points = [...e.value];
+    }
+    setState(() {});
   }
 
   /// Enregistre le résultat d'un glissement en un seul pas annulable.
@@ -666,16 +818,26 @@ class _CablageViewState extends State<CablageView> {
       }
       fils[id] = [...pts];
     }
-    final k = _geste == _Geste.composant ? cab.composant(_prise.comp!) : null;
-    final pos = k == null ? null : Offset(k.x, k.y);
-    final inchange = (pos == null || pos == _origineComp) &&
+    final comps = {
+      for (final id in _origineComps.keys)
+        if (cab.composant(id) case final k?) id: Offset(k.x, k.y)
+    };
+    final z = _zoneParId(_zoneGlissee);
+    final posZone = z == null ? null : Offset(z.x, z.y);
+    final inchange = (posZone == null || posZone == _origineZone) &&
+        comps.entries.every((e) => e.value == _origineComps[e.key]) &&
         fils.entries.every((e) => _memes(e.value, _origineFils[e.key]!));
     _abandonner();
     if (inchange) return;
     c.appliquer(() {
-      if (k != null) {
-        k.x = pos!.dx;
-        k.y = pos.dy;
+      for (final e in comps.entries) {
+        final k = cab.composant(e.key)!;
+        k.x = e.value.dx;
+        k.y = e.value.dy;
+      }
+      if (z != null) {
+        z.x = posZone!.dx;
+        z.y = posZone.dy;
       }
       for (final e in fils.entries) {
         _fil(e.key)?.points = e.value;
@@ -715,12 +877,14 @@ class _CablageViewState extends State<CablageView> {
         _toucher(_appui);
       }
     } else {
-      if (_geste == _Geste.coude || _geste == _Geste.segment || _geste == _Geste.composant) {
+      if (_enGlisse) {
         if (_geste == _Geste.segment) setState(() => _coudeSel = null);
         _enregistrerGlisse();
       }
     }
+    final routage = _enGlisse;
     _geste = _Geste.aucun;
+    if (routage) setState(() {});
   }
 
   void _longAppui() {
@@ -883,6 +1047,8 @@ class _CablageViewState extends State<CablageView> {
           if (mounted) _ajusterVue();
         });
       }
+      _actualiserRoutes();
+      _actualiserEtiquettes();
       return Focus(
         focusNode: _focus,
         autofocus: true,
@@ -957,8 +1123,8 @@ class _CablageViewState extends State<CablageView> {
                 KeyedSubtree(
                   key: const ValueKey('cablage-zones'),
                   child: _outil(p, Ic.rectangle, 'Zones du câblage', () async {
-                    await dialogueZones(context, c);
-                    if (mounted) setState(() {});
+                    final id = await dialogueZones(context, c);
+                    if (mounted) setState(() => _zoneMobile = id);
                   }, actif: cab.zones.isNotEmpty),
                 ),
                 _outil(p, Ic.annuler, 'Annuler', c.peutAnnuler ? c.annuler : () {},
@@ -966,6 +1132,20 @@ class _CablageViewState extends State<CablageView> {
                 _outil(p, Ic.retablir, 'Rétablir', c.peutRetablir ? c.retablir : () {},
                     couleur: c.peutRetablir ? null : p.texteFaible),
                 _outil(p, Ic.ajuster, 'Ajuster la vue', _ajusterVue),
+                Tooltip(
+                  message: 'Ranger les fils placés à la main',
+                  child: IconButton(
+                      key: const ValueKey('cablage-ranger'),
+                      onPressed: _ranger,
+                      icon: Icon(Icons.auto_fix_high, size: 20, color: p.texteDoux)),
+                ),
+                Tooltip(
+                  message: _etiqueter ? 'Dessiner les longs fils en entier' : 'Étiquettes pour les longs fils',
+                  child: IconButton(
+                      key: const ValueKey('cablage-etiquettes'),
+                      onPressed: () => setState(() => _etiqueter = !_etiqueter),
+                      icon: Icon(Icons.label_outline, size: 20, color: _etiqueter ? p.accent : p.texteDoux)),
+                ),
                 _outil(p, Ic.calques, _afficherPlan ? 'Masquer le plan des voies' : 'Afficher le plan des voies',
                     () => setState(() => _afficherPlan = !_afficherPlan),
                     actif: _afficherPlan),
@@ -983,6 +1163,20 @@ class _CablageViewState extends State<CablageView> {
               ]),
             ),
           ),
+          if (_zoneMobile != null)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 12,
+              child: Center(
+                child: FilledButton.icon(
+                  key: const ValueKey('zone-deplacer-fin'),
+                  onPressed: () => setState(() => _zoneMobile = null),
+                  icon: const Icon(Icons.check),
+                  label: Text('Glisser pour déplacer « ${_zoneParId(_zoneMobile)?.nom ?? ''} » — Terminer'),
+                ),
+              ),
+            ),
           if (_debut != null) Positioned(left: 0, right: 0, bottom: 12, child: Center(child: _bandeauFil(p))),
           if (cab.composant(_compSel ?? '') != null || _fil(_filSel) != null)
             Positioned(

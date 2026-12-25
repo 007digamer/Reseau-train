@@ -41,10 +41,22 @@ class Maillage {
   final List<int> groupe = [];
   int groupeCourant = -1;
 
+  /// V6.5 : détail fin (flancs de rail), omis pendant que la caméra bouge.
+  final List<bool> fin = [];
+
+  Float64List? _posFigee;
+
+  /// [pos] en tableau typé (bien plus rapide à parcourir à chaque image).
+  Float64List get posFigee {
+    final f = _posFigee;
+    return f != null && f.length == pos.length ? f : _posFigee = Float64List.fromList(pos);
+  }
+
   int get nbTriangles => couleur.length;
 
   void tri(List<double> a, List<double> b, List<double> c, int col,
-      {int s = -1, double b0 = 0, bool plateau = false, double sh = 1.0}) {
+      {int s = -1, double b0 = 0, bool plateau = false, double sh = 1.0, bool detail = false}) {
+    fin.add(detail);
     pos
       ..addAll(a)
       ..addAll(b)
@@ -59,9 +71,9 @@ class Maillage {
 
   /// Quadrilatère a-b / c-d (a face à c, b face à d).
   void quad(List<double> a, List<double> b, List<double> c, List<double> d, int col,
-      {int s = -1, double b0 = 0, bool plateau = false, double sh = 1.0}) {
-    tri(a, b, c, col, s: s, b0: b0, plateau: plateau, sh: sh);
-    tri(b, d, c, col, s: s, b0: b0, plateau: plateau, sh: sh);
+      {int s = -1, double b0 = 0, bool plateau = false, double sh = 1.0, bool detail = false}) {
+    tri(a, b, c, col, s: s, b0: b0, plateau: plateau, sh: sh, detail: detail);
+    tri(b, d, c, col, s: s, b0: b0, plateau: plateau, sh: sh, detail: detail);
   }
 
   /// Boîte alignée sur une pose (centre sol), longueur le long du cap.
@@ -257,41 +269,174 @@ class Camera3D {
 class Projection {
   final Float32List xy; // 6 valeurs par triangle
   final Int32List couleurs; // 3 valeurs par triangle
-  final List<int> couches;
+  final Uint8List couches;
+
+  /// Clé de tri (couche puis profondeur), croissante dans l'ordre de dessin.
+  final Int32List cles;
   int get nbTriangles => couches.length;
-  Projection(this.xy, this.couleurs, this.couches);
+  Projection(this.xy, this.couleurs, this.couches, this.cles);
 }
 
-class _Tri {
-  final int couche;
-  final double cle;
-  final int couleur;
-  final double ax, ay, bx, by, cx, cy;
-  _Tri(this.couche, this.cle, this.couleur, this.ax, this.ay, this.bx, this.by, this.cx, this.cy);
+const int _profMax = 0x0FFFFFFF;
+
+/// Triangles accumulés (non triés), dans des tableaux typés qui grandissent.
+class _Tampon {
+  _Tampon(int n)
+      : xy = Float32List(math.max(n, 16) * 6),
+        col = Int32List(math.max(n, 16)),
+        cle = Int32List(math.max(n, 16));
+  Float32List xy;
+  Int32List col, cle;
+  int n = 0;
+
+  void ajouter(int couche, double prof, int c, double ax, double ay, double bx, double by, double cx, double cy) {
+    if (n == col.length) {
+      xy = Float32List(n * 12)..setRange(0, n * 6, xy);
+      col = Int32List(n * 2)..setRange(0, n, col);
+      cle = Int32List(n * 2)..setRange(0, n, cle);
+    }
+    final o = n * 6;
+    xy[o] = ax;
+    xy[o + 1] = ay;
+    xy[o + 2] = bx;
+    xy[o + 3] = by;
+    xy[o + 4] = cx;
+    xy[o + 5] = cy;
+    col[n] = c;
+    // Le plus lointain d'abord : profondeur inversée, au 1/20 mm.
+    var q = (prof * 20).round();
+    if (q < 0) q = 0;
+    if (q > _profMax) q = _profMax;
+    cle[n] = (couche << 28) | (_profMax - q);
+    n++;
+  }
+
+  /// Tri par base (4 passes), linéaire et stable.
+  Projection trier() {
+    var a = Int32List(n), b = Int32List(n);
+    for (var i = 0; i < n; i++) {
+      a[i] = i;
+    }
+    final compte = Int32List(256);
+    for (var dec = 0; dec < 32; dec += 8) {
+      compte.fillRange(0, 256, 0);
+      for (var i = 0; i < n; i++) {
+        compte[(cle[i] >> dec) & 0xFF]++;
+      }
+      var somme = 0;
+      for (var k = 0; k < 256; k++) {
+        final c = compte[k];
+        compte[k] = somme;
+        somme += c;
+      }
+      for (var i = 0; i < n; i++) {
+        final e = a[i];
+        b[compte[(cle[e] >> dec) & 0xFF]++] = e;
+      }
+      final t = a;
+      a = b;
+      b = t;
+    }
+    final sxy = Float32List(n * 6);
+    final scol = Int32List(n * 3);
+    final couches = Uint8List(n);
+    final cles = Int32List(n);
+    for (var i = 0; i < n; i++) {
+      final e = a[i];
+      for (var k = 0; k < 6; k++) {
+        sxy[i * 6 + k] = xy[e * 6 + k];
+      }
+      scol[i * 3] = scol[i * 3 + 1] = scol[i * 3 + 2] = col[e];
+      cles[i] = cle[e];
+      couches[i] = cle[e] >> 28;
+    }
+    return Projection(sxy, scol, couches, cles);
+  }
 }
 
+/// Fusionne deux projections déjà triées (décor mémorisé + trains).
+Projection fusionner(Projection a, Projection b) {
+  if (b.nbTriangles == 0) return a;
+  if (a.nbTriangles == 0) return b;
+  final n = a.nbTriangles + b.nbTriangles;
+  final xy = Float32List(n * 6);
+  final col = Int32List(n * 3);
+  final couches = Uint8List(n);
+  final cles = Int32List(n);
+  var i = 0, j = 0, k = 0;
+  while (k < n) {
+    // Copie par blocs : les trains sont peu nombreux face au décor.
+    final deA = j >= b.nbTriangles || (i < a.nbTriangles && a.cles[i] <= b.cles[j]);
+    final src = deA ? a : b;
+    final debut = deA ? i : j;
+    var finBloc = debut + 1;
+    if (deA) {
+      final limite = j < b.nbTriangles ? b.cles[j] : 0x7FFFFFFF;
+      while (finBloc < a.nbTriangles && a.cles[finBloc] <= limite) {
+        finBloc++;
+      }
+      i = finBloc;
+    } else {
+      j = finBloc;
+    }
+    final m = finBloc - debut;
+    xy.setRange(k * 6, (k + m) * 6, src.xy, debut * 6);
+    col.setRange(k * 3, (k + m) * 3, src.couleurs, debut * 3);
+    couches.setRange(k, k + m, src.couches, debut);
+    cles.setRange(k, k + m, src.cles, debut);
+    k += m;
+  }
+  return Projection(xy, col, couches, cles);
+}
+
+/// [allege] : omet le détail fin (pendant un mouvement de caméra).
 Projection projeterMaillages(List<Maillage> maillages, Camera3D cam, Size taille,
-    [Int32List? couleursSegments, List<bool>? estompes, int voile = 0xFFCFC8B8]) {
+    [Int32List? couleursSegments, List<bool>? estompes, int voile = 0xFFCFC8B8, bool allege = false]) {
   final f = Camera3D.focale(taille);
   final cx = taille.width / 2, cy = taille.height / 2;
+  final w = taille.width, h = taille.height;
   final cyw = math.cos(cam.yaw), syw = math.sin(cam.yaw);
   final cp = math.cos(cam.pitch), sp = math.sin(cam.pitch);
-  final tris = <_Tri>[];
-  final vx = List<double>.filled(3, 0), vy = List<double>.filled(3, 0), vd = List<double>.filled(3, 0);
+  final tx = cam.tx, ty = cam.ty, tz = cam.tz, dist = cam.dist;
+  var total = 0;
   for (final m in maillages) {
+    total += m.nbTriangles;
+  }
+  final res = _Tampon(total);
+  final vx = Float64List(3), vy = Float64List(3), vd = Float64List(3);
+  for (final m in maillages) {
+    final pos = m.posFigee;
     for (var ti = 0; ti < m.nbTriangles; ti++) {
+      if (allege && m.fin[ti]) continue;
       var sous = true;
       for (var v = 0; v < 3; v++) {
         final o = (ti * 3 + v) * 3;
-        final x = m.pos[o] - cam.tx, y = m.pos[o + 1] - cam.ty, z = m.pos[o + 2] - cam.tz;
-        if (m.pos[o + 1] > kHautTable) sous = false;
+        final x = pos[o] - tx, y = pos[o + 1] - ty, z = pos[o + 2] - tz;
+        if (pos[o + 1] > kHautTable) sous = false;
         final x1 = x * cyw - z * syw;
         final z1 = x * syw + z * cyw;
         vx[v] = x1;
         vy[v] = y * cp - z1 * sp;
-        vd[v] = cam.dist - (y * sp + z1 * cp);
+        vd[v] = dist - (y * sp + z1 * cp);
       }
       final couche = m.table[ti] ? kCoucheTable : (sous ? kCoucheDessous : kCoucheDessus);
+      final devant = vd[0] >= kPlanProche && vd[1] >= kPlanProche && vd[2] >= kPlanProche;
+      var ax = 0.0, ay = 0.0, bx = 0.0, by = 0.0, ccx = 0.0, ccy = 0.0;
+      if (devant) {
+        // Cas courant : abandonné tout de suite s'il est hors de l'écran.
+        ax = cx + f * vx[0] / vd[0];
+        ay = cy - f * vy[0] / vd[0];
+        bx = cx + f * vx[1] / vd[1];
+        by = cy - f * vy[1] / vd[1];
+        ccx = cx + f * vx[2] / vd[2];
+        ccy = cy - f * vy[2] / vd[2];
+        if ((ax < 0 && bx < 0 && ccx < 0) ||
+            (ax > w && bx > w && ccx > w) ||
+            (ay < 0 && by < 0 && ccy < 0) ||
+            (ay > h && by > h && ccy > h)) {
+          continue;
+        }
+      }
       final s = m.seg[ti];
       var col = couleursSegments != null && s >= 0 && s < couleursSegments.length
           ? couleursSegments[s]
@@ -299,31 +444,19 @@ Projection projeterMaillages(List<Maillage> maillages, Camera3D cam, Size taille
       if (m.ombre[ti] != 1.0) col = ombrer(col, m.ombre[ti]);
       final g = m.groupe[ti];
       if (estompes != null && g >= 0 && g < estompes.length && estompes[g]) col = voiler(col, voile);
-      // Cas courant : triangle entièrement devant le plan proche, sans
-      // allocation, et abandonné s'il est hors de l'écran.
-      if (vd[0] >= kPlanProche && vd[1] >= kPlanProche && vd[2] >= kPlanProche) {
-        final ax = cx + f * vx[0] / vd[0], ay = cy - f * vy[0] / vd[0];
-        final bx = cx + f * vx[1] / vd[1], by = cy - f * vy[1] / vd[1];
-        final ccx = cx + f * vx[2] / vd[2], ccy = cy - f * vy[2] / vd[2];
-        final w = taille.width, h = taille.height;
-        if ((ax < 0 && bx < 0 && ccx < 0) ||
-            (ax > w && bx > w && ccx > w) ||
-            (ay < 0 && by < 0 && ccy < 0) ||
-            (ay > h && by > h && ccy > h)) {
-          continue;
-        }
-        tris.add(_Tri(couche, (vd[0] + vd[1] + vd[2]) / 3 + m.biais[ti], col, ax, ay, bx, by, ccx, ccy));
+      if (devant) {
+        res.ajouter(couche, (vd[0] + vd[1] + vd[2]) / 3 + m.biais[ti], col, ax, ay, bx, by, ccx, ccy);
         continue;
       }
       // Découpage du triangle par le plan proche (Sutherland-Hodgman).
       final poly = <List<double>>[];
       for (var v = 0; v < 3; v++) {
-        final w = (v + 1) % 3;
-        final dedans = vd[v] >= kPlanProche, suivant = vd[w] >= kPlanProche;
+        final n = (v + 1) % 3;
+        final dedans = vd[v] >= kPlanProche, suivant = vd[n] >= kPlanProche;
         if (dedans) poly.add([vx[v], vy[v], vd[v]]);
         if (dedans != suivant) {
-          final t = (kPlanProche - vd[v]) / (vd[w] - vd[v]);
-          poly.add([vx[v] + (vx[w] - vx[v]) * t, vy[v] + (vy[w] - vy[v]) * t, kPlanProche]);
+          final t = (kPlanProche - vd[v]) / (vd[n] - vd[v]);
+          poly.add([vx[v] + (vx[n] - vx[v]) * t, vy[v] + (vy[n] - vy[v]) * t, kPlanProche]);
         }
       }
       if (poly.length < 3) continue;
@@ -336,24 +469,9 @@ Projection projeterMaillages(List<Maillage> maillages, Camera3D cam, Size taille
       double sy(List<double> q) => cy - f * q[1] / q[2];
       for (var k = 1; k + 1 < poly.length; k++) {
         final a = poly[0], b = poly[k], c = poly[k + 1];
-        tris.add(_Tri(couche, cle, col, sx(a), sy(a), sx(b), sy(b), sx(c), sy(c)));
+        res.ajouter(couche, cle, col, sx(a), sy(a), sx(b), sy(b), sx(c), sy(c));
       }
     }
   }
-  tris.sort((a, b) => a.couche != b.couche ? a.couche - b.couche : b.cle.compareTo(a.cle));
-  final xy = Float32List(tris.length * 6);
-  final col = Int32List(tris.length * 3);
-  final couches = List<int>.filled(tris.length, 0);
-  for (var i = 0; i < tris.length; i++) {
-    final t = tris[i];
-    xy[i * 6] = t.ax;
-    xy[i * 6 + 1] = t.ay;
-    xy[i * 6 + 2] = t.bx;
-    xy[i * 6 + 3] = t.by;
-    xy[i * 6 + 4] = t.cx;
-    xy[i * 6 + 5] = t.cy;
-    col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = t.couleur;
-    couches[i] = t.couche;
-  }
-  return Projection(xy, col, couches);
+  return res.trier();
 }

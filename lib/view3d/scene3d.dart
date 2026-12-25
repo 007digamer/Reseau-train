@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../logic/signalisation.dart';
@@ -84,8 +85,8 @@ class Scene3D {
         final ls = cotesLame.isEmpty ? 0.0 : longueurLame(ch);
         // Points de découpe : régulier (droit : long, courbe : fin) + coupures
         // électriques + fin des lames, pour que les couleurs coïncident.
-        // Courbes : un segment tous les 3° (flèche < 0,3 mm à R 438) ; droites : 40 mm.
-        final nU = g.kind == PathKind.droit ? math.max(1, (len / (penche ? 15 : 40)).ceil()) : math.max(2, (g.angle.abs() / 3).ceil());
+        // Courbes : un segment tous les 4,5° (flèche < 0,4 mm à R 505) ; droites : 40 mm.
+        final nU = g.kind == PathKind.droit ? math.max(1, (len / (penche ? 15 : 40)).ceil()) : math.max(2, (g.angle.abs() / 4.5).ceil());
         final brut = <double>[for (var i = 0; i <= nU; i++) len * i / nU];
         for (final tt in ts) {
           if (tt > 1 && tt < len - 1) brut.add(tt);
@@ -534,6 +535,33 @@ void _passages3d(Maillage m, Layout l, DefResolver def, double exag, ProfilZ? pr
   }
 }
 
+/// Au-delà, le détail fin est omis pendant que la caméra bouge.
+const int kSeuilAllege = 6000;
+
+/// Projection du décor mémorisée : tant que la caméra, la taille et les
+/// couleurs ne changent pas (trains qui roulent), seuls les trains sont
+/// recalculés.
+class CacheProjection {
+  Scene3D? _scene;
+  List<num> _cle = const [];
+  Projection? _decor;
+
+  Projection decor(Scene3D scene, Camera3D cam, Size size, Int32List segCol, List<bool>? estompes, bool allege) {
+    final cle = <num>[
+      cam.yaw, cam.pitch, cam.dist, cam.tx, cam.ty, cam.tz, size.width, size.height, allege ? 1 : 0,
+      ...segCol,
+      if (estompes != null) for (final e in estompes) e ? 1 : 0,
+    ];
+    final d = _decor;
+    if (d != null && identical(scene, _scene) && listEquals(cle, _cle)) return d;
+    _scene = scene;
+    _cle = cle;
+    return _decor = projeterMaillages(
+        [scene.statique, if (cam.dist < kDistDetail && !allege) scene.detail],
+        cam, size, segCol, estompes, 0xFFCFC8B8, allege);
+  }
+}
+
 class Peintre3D extends CustomPainter {
   Peintre3D({
     required this.scene,
@@ -542,7 +570,14 @@ class Peintre3D extends CustomPainter {
     required this.fond,
     this.trains,
     this.estompe,
+    this.cache,
+    this.enMouvement = false,
   });
+
+  final CacheProjection? cache;
+
+  /// Caméra en mouvement : détail fin omis sur les grands plans.
+  final bool enMouvement;
 
   /// Vrai pour les segments à estomper (null : aucune ligne mise en avant).
   final bool Function(String segKey)? estompe;
@@ -564,8 +599,10 @@ class Peintre3D extends CustomPainter {
     }
     final t = trains;
     final e = estompe;
-    final pr = projeterMaillages([scene.statique, if (cam.dist < kDistDetail) scene.detail, if (t != null) t], cam, size,
-        segCol, e == null ? null : [for (final k in scene.segCles) e(k)]);
+    final allege = enMouvement && scene.statique.nbTriangles > kSeuilAllege;
+    var pr = (cache ?? CacheProjection())
+        .decor(scene, cam, size, segCol, e == null ? null : [for (final k in scene.segCles) e(k)], allege);
+    if (t != null) pr = fusionner(pr, projeterMaillages([t], cam, size));
     if (pr.nbTriangles > 0) {
       final vert = ui.Vertices.raw(ui.VertexMode.triangles, pr.xy, colors: pr.couleurs);
       canvas.drawVertices(vert, BlendMode.dst, Paint());

@@ -69,7 +69,7 @@ class _PeintreCablage extends CustomPainter {
     for (final f in cab.fils) {
       if (f.id == s._filSel) {
         choisi = f;
-      } else {
+      } else if (!s._enEtiquettes(f)) {
         _fil(canvas, f, px);
       }
     }
@@ -78,6 +78,9 @@ class _PeintreCablage extends CustomPainter {
     }
     for (final k in cab.composants) {
       _composant(canvas, k, px);
+    }
+    for (final e in s._etiquettes) {
+      _longFil(canvas, e, px);
     }
     // Fil sélectionné au premier plan, avec ses poignées.
     if (choisi != null) _filSelectionne(canvas, choisi, px);
@@ -138,7 +141,29 @@ class _PeintreCablage extends CustomPainter {
 
   void _fil(Canvas canvas, Fil f, double px) {
     final t = s._trace(f);
-    if (t != null) _polyligne(canvas, t, Color(f.couleur), math.max(2.0, 2.2 * px));
+    if (t == null) return;
+    // Liseré : les croisements restent lisibles.
+    _polyligne(canvas, t, p.canvas, math.max(4.0, 4.4 * px));
+    _polyligne(canvas, t, Color(f.couleur), math.max(2.0, 2.2 * px));
+  }
+
+  void _longFil(Canvas canvas, _Etiquette e, double px) {
+    final col = Color(e.couleur);
+    _polyligne(canvas, [e.broche, e.depart, e.rect.center], col, math.max(2.0, 2.2 * px));
+    final r = RRect.fromRectAndRadius(e.rect, const Radius.circular(3));
+    canvas.drawRRect(r, Paint()..color = p.surface);
+    canvas.drawRRect(r, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(1.4, px)
+      ..color = col);
+    final tp = TextPainter(
+      text: TextSpan(text: e.texte, style: TextStyle(fontSize: 6.5, color: p.texte)),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+      ellipsis: '…',
+    )..layout(maxWidth: e.rect.width - 4);
+    tp.paint(canvas, e.rect.center - Offset(tp.width / 2, tp.height / 2));
+    tp.dispose();
   }
 
   void _filSelectionne(Canvas canvas, Fil f, double px) {

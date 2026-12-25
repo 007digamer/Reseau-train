@@ -25,9 +25,21 @@ Future<bool> dialogueAutocablage(BuildContext context, EditorController c) async
     if (choix == null || !context.mounted) return false;
     tout = choix;
   }
+  var retracer = false;
+  final manuels = c.layout.cablage.fils.where((f) => f.points.isNotEmpty).length;
+  if (!tout && manuels > 0) {
+    final choix = await demanderRetracer(context, manuels);
+    if (choix == null || !context.mounted) return false;
+    retracer = choix;
+  }
   final r = autocabler(c.layout, c.def, c.topo, toutRecabler: tout);
   final ok = await showDialog<bool>(context: context, builder: (ctx) => _apercu(ctx, r));
   if (ok != true) return false;
+  if (retracer) {
+    for (final f in r.cablage.fils) {
+      f.points = [];
+    }
+  }
   c.appliquer(() {
     c.layout.cablage.composants
       ..clear()
@@ -42,6 +54,26 @@ Future<bool> dialogueAutocablage(BuildContext context, EditorController c) async
   });
   return true;
 }
+
+/// Vrai : retracer ; faux : conserver ; null : annuler.
+Future<bool?> demanderRetracer(BuildContext context, int n) => showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Fils placés à la main'),
+        content: Text('$n fil(s) ont un tracé placé à la main.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
+          TextButton(
+              key: const ValueKey('traces-retracer'),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Retracer automatiquement')),
+          FilledButton(
+              key: const ValueKey('traces-garder'),
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Conserver')),
+        ],
+      ),
+    );
 
 Widget _apercu(BuildContext context, ResultatAutocablage r) {
   final p = Pal.of(context);

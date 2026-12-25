@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -31,6 +33,9 @@ class _Vue3DState extends State<Vue3D> {
   double _echellePrec = 1;
   Size _taille = Size.zero;
   int _revision = 0;
+  final CacheProjection _cache = CacheProjection();
+  bool _enMouvement = false;
+  Timer? _finMolette;
 
   Camera3D get cam => widget.session.camera3d;
 
@@ -44,6 +49,7 @@ class _Vue3DState extends State<Vue3D> {
   @override
   void dispose() {
     widget.c.removeListener(_planModifie);
+    _finMolette?.cancel();
     super.dispose();
   }
 
@@ -81,7 +87,14 @@ class _Vue3DState extends State<Vue3D> {
                 (e.buttons & (kSecondaryMouseButton | kMiddleMouseButton)) != 0,
             onPointerSignal: (e) {
               if (e is PointerScrollEvent) {
-                setState(() => cam.zoom(e.scrollDelta.dy < 0 ? 1.12 : 1 / 1.12));
+                setState(() {
+                  _enMouvement = true;
+                  cam.zoom(e.scrollDelta.dy < 0 ? 1.12 : 1 / 1.12);
+                });
+                _finMolette?.cancel();
+                _finMolette = Timer(const Duration(milliseconds: 180), () {
+                  if (mounted) setState(() => _enMouvement = false);
+                });
               }
             },
             child: GestureDetector(
@@ -97,8 +110,10 @@ class _Vue3DState extends State<Vue3D> {
                       if (r != null) widget.surAppareilLong!(r);
                     },
               onScaleStart: (_) => _echellePrec = 1,
+              onScaleEnd: (_) => setState(() => _enMouvement = false),
               onScaleUpdate: (d) {
                 setState(() {
+                  _enMouvement = true;
                   final f = Camera3D.focale(_taille);
                   if (d.pointerCount >= 2) {
                     if (_echellePrec > 0) cam.zoom(d.scale / _echellePrec);
@@ -111,11 +126,14 @@ class _Vue3DState extends State<Vue3D> {
                   }
                 });
               },
-              child: ListenableBuilder(
+              child: RepaintBoundary(
+                child: ListenableBuilder(
                 listenable: Listenable.merge([widget.session, c, c.trainsChange]),
                 builder: (context, _) => CustomPaint(
                   size: Size.infinite,
                   painter: Peintre3D(
+                    cache: _cache,
+                    enMouvement: _enMouvement,
                     scene: _obtenir(),
                     cam: cam,
                     couleurSegment: widget.session.couleurSegment,
@@ -130,6 +148,7 @@ class _Vue3DState extends State<Vue3D> {
                         couleursFeux: c.couleursFeux),
                   ),
                 ),
+              ),
               ),
             ),
           );

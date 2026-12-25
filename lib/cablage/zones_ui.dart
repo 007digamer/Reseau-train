@@ -46,8 +46,9 @@ ZoneCablage ajouterZone(EditorController c, {Iterable<ComposantInstance> ks = co
   return z;
 }
 
-Future<void> dialogueZones(BuildContext context, EditorController c) =>
-    showDialog<void>(context: context, builder: (ctx) => _DialogueZones(c: c));
+/// Renvoie l'id de la zone à déplacer (bouton « Déplacer »), sinon null.
+Future<String?> dialogueZones(BuildContext context, EditorController c) =>
+    showDialog<String>(context: context, builder: (ctx) => _DialogueZones(c: c));
 
 class _DialogueZones extends StatefulWidget {
   const _DialogueZones({required this.c});
@@ -179,10 +180,17 @@ class _DialogueZonesState extends State<_DialogueZones> {
           const SizedBox(height: 6),
           Align(
             alignment: Alignment.centerLeft,
-            child: OutlinedButton(
-                key: ValueKey('zone-entourer-${z.id}'),
-                onPressed: () => _choisirComposants(z),
-                child: const Text('Entourer des composants…')),
+            child: Wrap(spacing: 8, runSpacing: 4, children: [
+              OutlinedButton(
+                  key: ValueKey('zone-entourer-${z.id}'),
+                  onPressed: () => _choisirComposants(z),
+                  child: const Text('Entourer des composants…')),
+              OutlinedButton.icon(
+                  key: ValueKey('zone-deplacer-${z.id}'),
+                  onPressed: () => Navigator.pop(context, z.id),
+                  icon: const Icon(Icons.open_with, size: 18),
+                  label: const Text('Déplacer')),
+            ]),
           ),
           const SizedBox(height: 8),
           Text('Sections desservies (leurs aiguillages, détecteurs, feux, passages et voies sont câblés par les cartes de la zone)',
