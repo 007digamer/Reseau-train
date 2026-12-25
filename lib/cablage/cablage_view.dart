@@ -96,6 +96,7 @@ class _CablageViewState extends State<CablageView> {
 
   // V6.5 : tracés d'ensemble, étiquettes des longs fils, zones déplaçables.
   Map<String, List<Offset>> _routes = {};
+  List<List<String>> _reseaux = const [];
   String _signature = '';
   List<_Etiquette> _etiquettes = const [];
   bool _etiqueter = true;
@@ -231,13 +232,14 @@ class _CablageViewState extends State<CablageView> {
     final fils = <FilARouter>[];
     for (final f in cab.fils) {
       final a = _bout(f.a), b = _bout(f.b);
-      if (a != null && b != null) fils.add(FilARouter(f.id, a, b, f.a.cle, f.b.cle, f.points));
+      if (a != null && b != null) fils.add(FilARouter(f.id, a, b, f.a.cle, f.b.cle, f.points, f.couleur));
     }
     final obstacles = [for (final k in cab.composants) if (k.def != null) k.emprise];
-    final s = '${[for (final f in fils) '${f.id}${f.a.p}${f.a.dir}${f.b.p}${f.b.dir}${f.points}']}$obstacles';
+    final s = '${[for (final f in fils) '${f.id}${f.a.p}${f.a.dir}${f.b.p}${f.b.dir}${f.points}${f.couleur}${f.cleA}${f.cleB}']}$obstacles';
     if (s == _signature) return;
     _signature = s;
     _routes = routerTout(fils, obstacles);
+    _reseaux = reseauxDeFils(fils);
   }
 
   /// Fil montré en deux étiquettes : long, automatique et non sélectionné.
@@ -250,12 +252,24 @@ class _CablageViewState extends State<CablageView> {
   void _actualiserEtiquettes() {
     final res = <_Etiquette>[];
     final noms = {for (final x in _bornes()) x.borne.cle: x.libelle};
+    // V6.5.1 : une seule étiquette par borne et par couleur.
+    final nombre = <String, int>{};
+    for (final f in cab.fils) {
+      if (!_enEtiquettes(f)) continue;
+      for (final ici in [f.a, f.b]) {
+        nombre.update('${f.couleur}|${ici.cle}', (n) => n + 1, ifAbsent: () => 1);
+      }
+    }
+    final faites = <String>{};
     for (final f in cab.fils) {
       if (!_enEtiquettes(f)) continue;
       for (final (ici, autre) in [(f.a, f.b), (f.b, f.a)]) {
+        final cle = '${f.couleur}|${ici.cle}';
+        if (!faites.add(cle)) continue;
         final bout = _bout(ici)!;
         final dir = bout.dir ?? const Offset(1, 0);
-        final texte = noms[autre.cle] ?? autre.cle;
+        final autres = nombre[cle]! - 1;
+        final texte = '${noms[autre.cle] ?? autre.cle}${autres > 0 ? ' +$autres' : ''}';
         final largeur = math.min(110.0, texte.length * 3.8 + 8);
         final depart = bout.p + dir * kSortieBroche;
         final centre = dir.dx.abs() >= dir.dy.abs()

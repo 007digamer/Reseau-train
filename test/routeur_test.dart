@@ -56,6 +56,34 @@ void main() {
     }
   });
 
+  test('les fils d\'une même borne partagent un tronc', () {
+    final fils = [
+      for (var i = 0; i < 6; i++)
+        FilARouter('W$i', BoutFil(Offset(i * 80.0, 0), const Offset(0, 1)), const BoutFil(Offset(700, 300)),
+            'K:$i', 'alim:g')
+    ];
+    expect(reseauxDeFils(fils), hasLength(1));
+    final r = routerTout(fils, const []);
+    final traces = r.values.toList();
+    // Longueur réellement dessinée bien plus courte que la somme des fils.
+    var somme = 0.0, commun = 0.0;
+    for (var i = 0; i < 6; i++) {
+      final t = r['W$i']!;
+      for (var k = 0; k + 1 < t.length; k++) {
+        somme += distanceEquerre(t[k], t[k + 1]);
+      }
+      if (i > 0) commun += superposition(t, r['W0']!);
+    }
+    expect(commun, greaterThan(somme * 0.25), reason: '$r');
+    expect(jonctions(traces), isNotEmpty);
+  });
+
+  test('des couleurs différentes restent séparées', () {
+    const a = FilARouter('W1', BoutFil(Offset(0, 0)), BoutFil(Offset(100, 100)), 'a', 'x', [], 1);
+    const b = FilARouter('W2', BoutFil(Offset(0, 50)), BoutFil(Offset(100, 100)), 'b', 'x', [], 2);
+    expect(reseauxDeFils(const [a, b]), hasLength(2));
+  });
+
   test('les coudes posés à la main sont conservés', () {
     const f = FilARouter('W1', BoutFil(Offset(0, 0)), BoutFil(Offset(100, 100)), 'a', 'b', [Offset(0, 70)]);
     expect(routerTout(const [f], const [])['W1'], tracerFil(f.a, f.b, f.points));

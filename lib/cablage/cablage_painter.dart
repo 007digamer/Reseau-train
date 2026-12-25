@@ -66,12 +66,20 @@ class _PeintreCablage extends CustomPainter {
 
     final cab = s.cab;
     Fil? choisi;
+    final visibles = <String, Fil>{};
     for (final f in cab.fils) {
       if (f.id == s._filSel) {
         choisi = f;
       } else if (!s._enEtiquettes(f)) {
-        _fil(canvas, f, px);
+        visibles[f.id] = f;
       }
+    }
+    // V6.5.1 : un réseau se dessine d'un bloc (tronc commun et points de dérivation).
+    final groupes = [...s._reseaux];
+    final groupes0 = {for (final g in groupes) ...g};
+    groupes.addAll([for (final id in visibles.keys) if (!groupes0.contains(id)) [id]]);
+    for (final g in groupes) {
+      _reseau(canvas, [for (final id in g) if (visibles[id] != null) visibles[id]!], px);
     }
     for (final z in cab.zones) {
       _zone(canvas, z, px);
@@ -139,12 +147,27 @@ class _PeintreCablage extends CustomPainter {
       ..color = col);
   }
 
-  void _fil(Canvas canvas, Fil f, double px) {
-    final t = s._trace(f);
-    if (t == null) return;
-    // Liseré : les croisements restent lisibles.
-    _polyligne(canvas, t, p.canvas, math.max(4.0, 4.4 * px));
-    _polyligne(canvas, t, Color(f.couleur), math.max(2.0, 2.2 * px));
+  void _reseau(Canvas canvas, List<Fil> fils, double px) {
+    final traces = <List<Offset>>[];
+    final couleurs = <int>[];
+    for (final f in fils) {
+      final t = s._trace(f);
+      if (t == null) continue;
+      traces.add(t);
+      couleurs.add(f.couleur);
+    }
+    // Liseré d'abord pour tout le réseau : les croisements avec les autres
+    // restent lisibles sans couper les dérivations.
+    for (final t in traces) {
+      _polyligne(canvas, t, p.canvas, math.max(4.0, 4.4 * px));
+    }
+    for (var i = 0; i < traces.length; i++) {
+      _polyligne(canvas, traces[i], Color(couleurs[i]), math.max(2.0, 2.2 * px));
+    }
+    if (traces.length < 2) return;
+    for (final q in jonctions(traces)) {
+      canvas.drawCircle(q, math.max(3.4, 3.6 * px), Paint()..color = Color(couleurs.first));
+    }
   }
 
   void _longFil(Canvas canvas, _Etiquette e, double px) {
