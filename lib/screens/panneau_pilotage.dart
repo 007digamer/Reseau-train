@@ -381,13 +381,13 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
                     padding: const EdgeInsets.symmetric(vertical: 6),
                     child: _nom(p, 'Section $nom', source != null)))),
         if (toutOuRien) ...[
-          Text('${tensionRailV(source, etat.pct, railMax: s.c.layout.tensionRailMaxV).toStringAsFixed(1).replaceAll('.', ',')} V',
+          Text('${tensionRailV(source, etat.pct, railMax: s.c.layout.tensionRailMaxV, demarrage: s.c.layout.tensionDemarrageV).toStringAsFixed(1).replaceAll('.', ',')} V',
               key: ValueKey('traction-$id'), style: TextStyle(fontSize: 12, color: p.texteDoux)),
           Switch(value: etat.pct > 0, onChanged: (v) => s.commanderSection(id, pct: v ? 100 : 0)),
         ]
         else ...[
           Text(
-              '${etat.pct.round()} %${(s.consigne(id) - etat.pct).abs() >= 1 ? ' → ${s.consigne(id).round()} %' : ''} · ${tensionRailV(source, etat.pct, railMax: s.c.layout.tensionRailMaxV).toStringAsFixed(1).replaceAll('.', ',')} V',
+              '${etat.pct.round()} %${(s.consigne(id) - etat.pct).abs() >= 1 ? ' → ${s.consigne(id).round()} %' : ''} · ${tensionRailV(source, etat.pct, railMax: s.c.layout.tensionRailMaxV, demarrage: s.c.layout.tensionDemarrageV).toStringAsFixed(1).replaceAll('.', ',')} V',
               key: ValueKey('traction-$id'), style: TextStyle(fontSize: 12, color: p.texteDoux)),
           const SizedBox(width: 6),
           OutlinedButton(

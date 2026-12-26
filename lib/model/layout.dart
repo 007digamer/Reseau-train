@@ -282,6 +282,10 @@ class Layout {
   /// et le croquis plafonnent la tension de rail à cette valeur.
   double tensionRailMaxV;
 
+  /// V6.5.2 : tension de démarrage des trains. Toute consigne non nulle part de
+  /// cette tension (1 %) et monte jusqu'au maximum (100 %) ; 0 = désactivé.
+  double tensionDemarrageV;
+
   /// V6.2 : écart maximal (mm) absorbé par les éclisses entre deux rails.
   double jeuJonction;
 
@@ -321,6 +325,7 @@ class Layout {
     this.tensionMinV = 10,
     this.tensionMaxV = 16,
     this.tensionRailMaxV = 12,
+    this.tensionDemarrageV = 6,
     this.jeuJonction = kJeuDefaut,
     this.carteCible,
     this.avecNfc = false,
@@ -382,6 +387,7 @@ class Layout {
         'electrique': {
           'tension_alimentation_V': {'min': tensionMinV, 'max': tensionMaxV},
           'tension_rail_max_V': tensionRailMaxV,
+          'tension_demarrage_V': tensionDemarrageV,
           if (carteCible != null) 'carte_cible': carteCible,
           if (avecNfc) 'lecteur_nfc': true,
           if (pontEsp32) 'pont_esp32': true,
@@ -432,6 +438,7 @@ class Layout {
       tensionMinV: _d(elec['min'], 10),
       tensionMaxV: _d(elec['max'], 16),
       tensionRailMaxV: _d(_m(j['electrique'])['tension_rail_max_V'], 12),
+      tensionDemarrageV: _d(_m(j['electrique'])['tension_demarrage_V'], 6),
       carteCible: _m(j['electrique'])['carte_cible'] is String ? _m(j['electrique'])['carte_cible'] as String : null,
       avecNfc: _m(j['electrique'])['lecteur_nfc'] == true,
       pontEsp32: _m(j['electrique'])['pont_esp32'] == true,

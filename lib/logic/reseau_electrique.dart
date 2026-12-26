@@ -592,14 +592,28 @@ List<(String, String)> ciblesBouton(Layout l, DefResolver def) => [
 
 /// Tension (V) présente sur les rails d'une section pour une consigne [pct],
 /// plafonnée à [railMax]. L298N : (alimentation − chute) × rapport cyclique ;
-/// relais : tout ou rien, tension de l'alimentation.
-double tensionRailV(SourceSection? s, double pct, {double railMax = 12}) {
+/// avec une tension de [demarrage], 1 % donne cette tension et 100 % le maximum.
+/// Relais : tout ou rien, tension de l'alimentation.
+double tensionRailV(SourceSection? s, double pct, {double railMax = 12, double demarrage = 0}) {
   if (pct <= 0) return 0;
   final v = s?.tensionAlim ?? kTensionAlimDefaut;
-  final brut = s?.type == TypeSortie.relais
-      ? v
-      : (v - kChuteL298n).clamp(0, double.infinity) * pct.clamp(0, 100) / 100;
-  return brut > railMax ? railMax : brut.toDouble();
+  if (s?.type == TypeSortie.relais) return v > railMax ? railMax : v;
+  final plein = (v - kChuteL298n).clamp(0, double.infinity).toDouble();
+  final p = pct.clamp(0, 100).toDouble();
+  if (demarrage > 0) {
+    final haut = plein < railMax ? plein : railMax;
+    final bas = demarrage < haut ? demarrage : haut;
+    return bas + (haut - bas) * (p < 1 ? 0 : p - 1) / 99;
+  }
+  final brut = plein * p / 100;
+  return brut > railMax ? railMax : brut;
+}
+
+/// Rapport cyclique (%) correspondant à la tension de démarrage.
+int pctMinSection(SourceSection s, double railMax, double demarrage) {
+  final plein = (s.tensionAlim ?? kTensionAlimDefaut) - kChuteL298n;
+  if (plein <= 0 || demarrage <= 0) return 0;
+  return (demarrage / plein * 100).round().clamp(0, pctMaxSection(s, railMax));
 }
 
 /// Consigne maximale (%) pour que la tension de rail reste ≤ [railMax].

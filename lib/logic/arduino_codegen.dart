@@ -445,6 +445,10 @@ typedef struct { uint16_t lc; uint32_t t; uint32_t d; } PT;
     } else if (s.type == TypeSortie.l298n) {
       final h = s.avantIn1;
       o.writeln('void section_$n(int pct) {');
+      final bas = pctMinSection(s, g.l.tensionRailMaxV, g.l.tensionDemarrageV);
+      final haut = pctMaxSection(s, g.l.tensionRailMaxV);
+      o.writeln('  pct = constrain(pct, 0, 100);');
+      o.writeln(bas > 0 ? '  if (pct > 0) pct = map(pct, 1, 100, $bas, $haut);' : '  pct = min(pct, $haut);');
       o.writeln('  bool a = secAvant_$n == ${h ? 'true' : 'false'};  // sens "avant" = IN1 haut : $h');
       if (s.en != null) {
         o.writeln('  digitalWrite(${_pin(s.in1!)}, a ? HIGH : LOW);');

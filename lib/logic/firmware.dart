@@ -501,9 +501,19 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('// --- Traction ---');
   w('// Plafond (%) : tension de rail max ${l.tensionRailMaxV.toStringAsFixed(1)} V, alimentation et chute L298N de ${kChuteL298n.toStringAsFixed(1)} V comprises.');
   w('const int PCT_MAX_SEC[${secs.isEmpty ? 1 : secs.length}] = {${secs.isEmpty ? '100' : [for (final id in secs) m.sections[id]!.type == TypeSortie.l298n ? pctMaxSection(m.sections[id]!, l.tensionRailMaxV) : 100].join(', ')}};');
+  final demarrage = l.tensionDemarrageV;
+  if (demarrage > 0) {
+    w('// Démarrage des trains : ${demarrage.toStringAsFixed(1)} V à 1 %, maximum à 100 %.');
+    w('const int PCT_MIN_SEC[${secs.isEmpty ? 1 : secs.length}] = {${secs.isEmpty ? '0' : [for (final id in secs) m.sections[id]!.type == TypeSortie.l298n ? pctMinSection(m.sections[id]!, l.tensionRailMaxV, demarrage) : 0].join(', ')}};');
+  }
   w('int pctSection[${secs.isEmpty ? 1 : secs.length}];');
   w('void section(int i, int pct, bool avant) {');
-  w('  pct = constrain(pct, 0, PCT_MAX_SEC[i]);');
+  if (demarrage > 0) {
+    w('  pct = constrain(pct, 0, 100);');
+    w('  if (pct > 0) pct = map(pct, 1, 100, PCT_MIN_SEC[i], PCT_MAX_SEC[i]);');
+  } else {
+    w('  pct = constrain(pct, 0, PCT_MAX_SEC[i]);');
+  }
   w('  pctSection[i] = pct;');
   for (var i = 0; i < secs.length; i++) {
     final s = m.sections[secs[i]]!;

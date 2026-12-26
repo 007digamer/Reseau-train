@@ -194,7 +194,7 @@ class _Autocableur {
     switch (_typeEffectif) {
       case 'arduino_uno':
         return pwm
-            ? d([5, 6, 9, 10, 11])
+            ? d([5, 6, 11, 3, 9, 10]) // 9 et 10 en dernier : pris par les servos
             : [...d([4, 7, 8, 12]), ...a(6), ...d([11, 10, 9, 6, 5, 13])];
       case 'arduino_mega':
         const p = [5, 6, 7, 8, 9, 10, 11, 12, 44, 45, 46, 4];
@@ -286,6 +286,10 @@ class _Autocableur {
   }
 
   bool surLaCarte(Borne b) => surNoeud(b, (k, _) => k.def?.estCarte ?? false) != null;
+
+  /// La borne est reliée à une broche PWM de la carte.
+  bool _surPwm(Borne b) =>
+      surNoeud(b, (k, broche) => (k.def?.estCarte ?? false) && (k.def?.broche(broche)?.pwm ?? false)) != null;
 
   /// Masse du module commune avec la carte.
   void masseCommune(ComposantInstance m, String broche) {
@@ -410,8 +414,17 @@ class _Autocableur {
       return;
     }
     final enLibre = libre(Borne.composant(module.id, _en(canal)));
-    final pins = broches(manquantes.length + (enLibre && !vitesse ? 1 : 0),
-        pwm: enLibre && vitesse ? 1 : 0);
+    // V6.5.2 : vitesse en PWM sur IN1/IN2, cavalier EN en place (tension
+    // proportionnelle). À défaut de broches PWM, PWM sur EN comme avant.
+    final dejaPwm = entrees.every((e) =>
+        manquantes.contains(e) || _surPwm(Borne.composant(module.id, e)));
+    var parIn = vitesse && enLibre && dejaPwm;
+    var pins = parIn ? broches(0, pwm: manquantes.length) : null;
+    if (pins == null) {
+      parIn = false;
+      pins = broches(manquantes.length + (enLibre && !vitesse ? 1 : 0),
+          pwm: enLibre && vitesse ? 1 : 0);
+    }
     if (pins == null) {
       _annulerAjout(module);
       sansBroche(quoi, pwm: vitesse);
@@ -425,11 +438,15 @@ class _Autocableur {
     for (final b in moins) {
       if (libre(b)) fil(b, Borne.composant(module.id, sorties[croise ? 0 : 1]), _noir);
     }
-    final cibles = [if (enLibre && vitesse) _en(canal), ...manquantes, if (enLibre && !vitesse) _en(canal)];
+    final cibles = [if (enLibre && vitesse && !parIn) _en(canal), ...manquantes, if (enLibre && !vitesse) _en(canal)];
     for (var i = 0; i < cibles.length; i++) {
       fil(Borne.composant(module.id, cibles[i]), borneCarte(pins[i]));
     }
-    if (enLibre) remarques.add('L298N : retirer les cavaliers ENA / ENB des canaux câblés.');
+    if (parIn) {
+      remarques.add('L298N : laisser les cavaliers ENA / ENB en place (vitesse sur IN1/IN2).');
+    } else if (enLibre) {
+      remarques.add('L298N : retirer les cavaliers ENA / ENB des canaux reliés par EN.');
+    }
     final liste = [for (var i = 0; i < cibles.length; i++) '${cibles[i]}→${nomBroche(pins[i])}'];
     cables.add('$quoi : ${module.nom} ${canal == 0 ? 'canal A' : 'canal B'}'
         '${liste.isEmpty ? '' : ' (${liste.join(', ')})'}');

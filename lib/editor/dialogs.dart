@@ -128,6 +128,7 @@ Future<void> dialogueInterfaces(BuildContext context, EditorController c) async 
           nom: i.nom, carte: i.carte, liaison: i.liaison, adresse: i.adresse))
       .toList();
   double? vMin = c.layout.tensionMinV, vMax = c.layout.tensionMaxV, vRail = c.layout.tensionRailMaxV;
+  double? vDemarrage = c.layout.tensionDemarrageV;
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => StatefulBuilder(
@@ -146,6 +147,9 @@ Future<void> dialogueInterfaces(BuildContext context, EditorController c) async 
                 const Text('Tension de rail maximale : '),
                 NumField(label: 'rail max', suffixe: 'V', immediat: true, largeur: 100,
                     value: vRail, onChanged: (v) => vRail = v),
+                const Text('Démarrage des trains (0 = désactivé) : '),
+                NumField(label: 'démarrage', suffixe: 'V', immediat: true, largeur: 100,
+                    value: vDemarrage, onChanged: (v) => vDemarrage = v),
               ]),
               const SizedBox(height: 12),
               for (var i = 0; i < liste.length; i++)
@@ -215,7 +219,7 @@ Future<void> dialogueInterfaces(BuildContext context, EditorController c) async 
       ),
     ),
   );
-  if (ok == true) c.remplacerInterfaces(liste, vMin ?? 10, vMax ?? 16, vRail ?? 12);
+  if (ok == true) c.remplacerInterfaces(liste, vMin ?? 10, vMax ?? 16, vRail ?? 12, vDemarrage ?? 6);
 }
 
 // ----------------------------------------------------------------- sections

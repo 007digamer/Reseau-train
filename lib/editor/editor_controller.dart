@@ -1966,7 +1966,7 @@ class EditorController extends ChangeNotifier {
 
   void definirCarteCible(String? type) => _commit(() => layout.carteCible = type);
 
-  void remplacerInterfaces(List<InterfaceArduino> l, double vMin, double vMax, [double? vRailMax]) =>
+  void remplacerInterfaces(List<InterfaceArduino> l, double vMin, double vMax, [double? vRailMax, double? vDemarrage]) =>
       _commit(() {
         layout.interfaces
           ..clear()
@@ -1986,6 +1986,7 @@ class EditorController extends ChangeNotifier {
         layout.tensionMinV = vMin;
         layout.tensionMaxV = vMax;
         if (vRailMax != null) layout.tensionRailMaxV = vRailMax;
+        if (vDemarrage != null) layout.tensionDemarrageV = vDemarrage;
       });
 
   String nouvelIdInterface() =>

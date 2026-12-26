@@ -462,10 +462,24 @@ void main() {
       expect(tensionRailV(src, 100), 12); // 14 V brut → plafonné
       expect(tensionRailV(src, 100, railMax: 20), closeTo(14, 1e-9));
       expect(pctMaxSection(src, 12), 85);
-      final l = avecDc(16);
+      final l = avecDc(16)..tensionDemarrageV = 0;
       final fw = genererFirmware(l, resoudre, calculerTopologie(l, resoudre)).code;
       expect(fw, contains('PCT_MAX_SEC[1] = {85};'));
       expect(fw, contains('constrain(pct, 0, PCT_MAX_SEC[i])'));
+    });
+
+    test('tension de démarrage : 1 % = 6 V, 100 % = rail max, 0 % = arrêt', () {
+      final l = avecDc(19)..tensionRailMaxV = 14;
+      expect(l.tensionDemarrageV, 6);
+      final src = source(l);
+      expect(tensionRailV(src, 0, railMax: 14, demarrage: 6), 0);
+      expect(tensionRailV(src, 1, railMax: 14, demarrage: 6), closeTo(6, 1e-9));
+      expect(tensionRailV(src, 100, railMax: 14, demarrage: 6), closeTo(14, 1e-9));
+      final fw = genererFirmware(l, resoudre, calculerTopologie(l, resoudre)).code;
+      expect(fw, contains('PCT_MIN_SEC[1] = {35};'));
+      expect(fw, contains('PCT_MAX_SEC[1] = {82};'));
+      expect(fw, contains('map(pct, 1, 100, PCT_MIN_SEC[i], PCT_MAX_SEC[i])'));
+      expect(Layout.fromJson(l.toJson()).tensionDemarrageV, 6);
     });
 
     test('sans alimentation reconnue : 12 V par défaut', () {
