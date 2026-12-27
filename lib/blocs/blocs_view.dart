@@ -12,6 +12,7 @@ import '../model/programme.dart';
 import '../services/storage.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
+import 'choix_sur_plan.dart';
 
 const Map<String, Color> _couleursCategories = {
   'evenement': Color(0xFFE5A100),
@@ -265,7 +266,8 @@ class _BlocsViewState extends State<BlocsView> {
         return '$v ?';
       default:
         for (final o in _options(pd.genre, b)) {
-          if (o.$1 == v) return o.$2.split(' — ').first;
+          // « 0 — droit » s'affiche « droit ».
+          if (o.$1 == v) return o.$2.split(' — ').last;
         }
         return '$v';
     }
@@ -297,16 +299,37 @@ class _BlocsViewState extends State<BlocsView> {
       });
       return;
     }
-    final choix = await showDialog<int>(
-      context: context,
-      builder: (ctx) => SimpleDialog(
-        title: Text(pd.nom),
-        children: [
-          for (var i = 0; i < opts.length; i++)
-            SimpleDialogOption(onPressed: () => Navigator.pop(ctx, i), child: Text(opts[i].$2)),
-        ],
-      ),
-    );
+    final titre = switch (pd.genre) {
+      GenreParam.aiguillage => 'Quel aiguillage ?',
+      GenreParam.etatAiguillage => 'Quelle position ?',
+      GenreParam.plaque => 'Quelle plaque ?',
+      GenreParam.voiePlaque => 'Quelle voie ?',
+      GenreParam.detecteur => 'Quel détecteur ?',
+      GenreParam.section => 'Quelle section ?',
+      _ => pd.nom,
+    };
+    final plan = reperesPlan(c, pd.genre, b, opts);
+    final int? choix;
+    if (plan != null) {
+      final actuel = opts.indexWhere((o) => o.$1 == b[pd.nom]);
+      choix = await choisirSurPlan(context,
+          titre: titre,
+          libelles: [for (final o in opts) o.$2],
+          plan: plan,
+          couleur: _couleurDe(b.def),
+          initial: actuel < 0 ? null : actuel);
+    } else {
+      choix = await showDialog<int>(
+        context: context,
+        builder: (ctx) => SimpleDialog(
+          title: Text(titre),
+          children: [
+            for (var i = 0; i < opts.length; i++)
+              SimpleDialogOption(onPressed: () => Navigator.pop(ctx, i), child: Text(opts[i].$2)),
+          ],
+        ),
+      );
+    }
     if (choix != null) {
       final v = opts[choix].$1;
       c.appliquer(() {
