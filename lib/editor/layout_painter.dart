@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../logic/niveaux_separes.dart';
 import '../logic/topology.dart';
 import '../model/geometry.dart';
 import '../model/layout.dart';
@@ -106,11 +107,16 @@ const Color _kPlus = Color(0xFFD93A2B);
 const Color _kMoins = Color(0xFF2B6FD9);
 
 class LayoutPainter extends CustomPainter {
-  LayoutPainter(this.c, {this.lectureSeule = false}) : super(repaint: Listenable.merge([c, selectionLignes]));
+  LayoutPainter(this.c, {this.lectureSeule = false, this.couche}) : super(repaint: Listenable.merge([c, selectionLignes]));
   final EditorController c;
 
   /// Vue de la simulation : pas de sélection, de poignée ni d'extrémités.
   final bool lectureSeule;
+
+  /// V6.6 : niveaux séparés — ne dessiner que ce niveau (rampes estompées).
+  final CoucheNiveau? couche;
+
+  bool _montre(String rail) => couche?.pleins.contains(rail) ?? true;
 
   Pal get p => c.pal;
 
@@ -130,6 +136,12 @@ class LayoutPainter extends CustomPainter {
 
     final rails = List<RailInstance>.of(c.layout.rails)
       ..sort((a, b) => c.niveauDe(a.niveau).altitude.compareTo(c.niveauDe(b.niveau).altitude));
+    final k = couche;
+    if (k != null) {
+      rails.removeWhere((r) => !k.pleins.contains(r.id) && !k.pales.contains(r.id));
+      // Les rampes d'abord : les voies du niveau passent dessus.
+      rails.sort((a, b) => (k.pales.contains(a.id) ? 0 : 1) - (k.pales.contains(b.id) ? 0 : 1));
+    }
     final details = c.scale >= 0.6;
     final marge = kLargeurBallast + 20 * px;
     for (final r in rails) {
@@ -145,6 +157,7 @@ class LayoutPainter extends CustomPainter {
     _feux(canvas, px);
     _passages(canvas, px);
     _pointsAuto(canvas, px);
+    _liaisons(canvas, px);
     if (c.snapIndicateur != null && !lectureSeule) {
       canvas.drawCircle(
           c.snapIndicateur!,
@@ -221,7 +234,7 @@ class LayoutPainter extends CustomPainter {
   void _rail(Canvas canvas, RailInstance r, double px, bool details) {
     final d = c.def(r.defId);
     final dp = cheminsDe(d);
-    final inactif = !c.estActif(r);
+    final inactif = couche?.pales.contains(r.id) ?? !c.estActif(r);
     // V4 : segments hors de la ligne mise en avant (simulation seulement).
     final ligne = lectureSeule ? c.ligneIsolee : null;
     var dedans = 0, total = 0;
@@ -454,7 +467,7 @@ class LayoutPainter extends CustomPainter {
   void _marqueurs(Canvas canvas, double px) {
     for (final cp in c.layout.coupures) {
       final pose = c.poseEmplacement(cp.pos);
-      if (pose == null) continue;
+      if (pose == null || !_montre(cp.pos.rail)) continue;
       final n = pose.normaleGauche;
       final a = pose.offset + n * 24, b = pose.offset - n * 24;
       if (c.marqueurSelectionne == cp.id && !lectureSeule) {
@@ -471,7 +484,7 @@ class LayoutPainter extends CustomPainter {
     }
     for (final al in c.layout.alimentations) {
       final pose = c.poseEmplacement(al.pos);
-      if (pose == null) continue;
+      if (pose == null || !_montre(al.pos.rail)) continue;
       final rayon = math.max(11.0, 3 * px); // taille réelle (mm) : suit le zoom
       final o = pose.offset;
       if (c.marqueurSelectionne == al.id && !lectureSeule) {
@@ -496,7 +509,7 @@ class LayoutPainter extends CustomPainter {
     for (final x in c.layout.automatismes.passages) {
       final pose = c.poseEmplacement(x.pos);
       final r = c.rail(x.pos.rail);
-      if (pose == null || r == null) continue;
+      if (pose == null || r == null || !_montre(r.id)) continue;
       final o = pose.offset, n = pose.normaleGauche;
       final t = Offset(n.dy, -n.dx); // le long de la voie
       final k = c.def(r.defId).ballast / kLargeurBallast;
@@ -528,7 +541,7 @@ class LayoutPainter extends CustomPainter {
     final r = math.max(7.0, 2 * px);
     for (final g in a.gares) {
       final o = c.positionMarqueur(g);
-      if (o == null) continue;
+      if (o == null || !_montre(g.pos.rail)) continue;
       if (c.marqueurSelectionne == g.id && !lectureSeule) {
         canvas.drawCircle(o, r * 1.9, Paint()..color = p.selection);
       }
@@ -545,7 +558,7 @@ class LayoutPainter extends CustomPainter {
     }
     for (final d in a.points) {
       final o = c.positionMarqueur(d);
-      if (o == null) continue;
+      if (o == null || !_montre(d.pos.rail)) continue;
       if (c.marqueurSelectionne == d.id && !lectureSeule) {
         canvas.drawCircle(o, r * 1.9, Paint()..color = p.selection);
       }
@@ -565,7 +578,7 @@ class LayoutPainter extends CustomPainter {
   void _feux(Canvas canvas, double px) {
     for (final f in c.layout.automatismes.feux) {
       final o = c.positionFeu(f);
-      if (o == null) continue;
+      if (o == null || !_montre(f.pos.rail)) continue;
       // V5.9 : feux 30 % plus petits (0,7 × l'ancienne taille : 6 px mini et 2 × px).
       final r = math.max(4.2, 1.4 * px);
       if (c.marqueurSelectionne == f.id && !lectureSeule) {
@@ -579,6 +592,37 @@ class LayoutPainter extends CustomPainter {
         canvas.drawCircle(o + Offset(0, (i - 1) * r * 2.2), r,
             Paint()..color = actif?.index == i ? couleur : couleur.withAlpha(0x30));
       }
+    }
+  }
+
+  /// V6.6 : là où une rampe quitte le niveau, flèche et altitude d'arrivée.
+  void _liaisons(Canvas canvas, double px) {
+    final k = couche;
+    if (k == null) return;
+    for (final l in k.liaisons) {
+      final r = c.rail(l.rail);
+      if (r == null) continue;
+      final o = c.def(r.defId).connecteurs[l.connecteur].pose.toWorld(r.pose).offset;
+      final rayon = math.max(14.0, 7 * px);
+      canvas.drawCircle(
+          o,
+          rayon,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = math.max(3.0, 2 * px)
+            ..color = p.accent);
+      final tp = TextPainter(
+        text: TextSpan(
+            text: ' ${l.vers > k.altitude ? '↑' : '↓'} ${l.vers.toStringAsFixed(0)} mm ',
+            style: TextStyle(
+                color: p.etiquetteTexte,
+                fontSize: 12 * px,
+                fontWeight: FontWeight.w700,
+                backgroundColor: p.etiquetteFond)),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, o + Offset(-tp.width / 2, rayon + 2 * px));
+      tp.dispose();
     }
   }
 
@@ -597,7 +641,7 @@ class LayoutPainter extends CustomPainter {
     if (taille == null) return;
     for (final al in c.layout.alimentations) {
       final pose = c.poseEmplacement(al.pos);
-      if (pose == null) continue;
+      if (pose == null || !_montre(al.pos.rail)) continue;
       final sid = c.topo.sectionParAlim[al.id];
       if (lectureSeule && c.ligneIsolee != null && sid != c.ligneIsolee) continue;
       final s = sid == null ? null : c.section(sid);

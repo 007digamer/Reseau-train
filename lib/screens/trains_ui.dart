@@ -279,10 +279,11 @@ Future<void> dialogueTrain(BuildContext context, SimSession s, TrainSimple t) as
 }
 
 /// Place le train en attente au rail touché : sens de marche à choisir.
-Future<void> dialoguePlacement(BuildContext context, SimSession s, String train, Offset monde) async {
+Future<void> dialoguePlacement(BuildContext context, SimSession s, String train, Offset monde,
+    {Set<String>? parmi}) async {
   final c = s.c;
   final t = c.layout.trains.where((x) => x.id == train).firstOrNull;
-  final point = c.pointVoieSous(monde);
+  final point = c.pointVoieSous(monde, parmi: parmi);
   if (t == null) {
     c.placement.value = null;
     return;

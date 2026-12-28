@@ -4,13 +4,17 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../logic/niveaux_separes.dart';
 import '../logic/suivi_trains.dart';
 import 'editor_controller.dart';
 import 'etiquettes.dart';
 
 class TrainsPainter extends CustomPainter {
-  TrainsPainter(this.c) : super(repaint: Listenable.merge([c, c.trainsChange]));
+  TrainsPainter(this.c, {this.couche}) : super(repaint: Listenable.merge([c, c.trainsChange]));
   final EditorController c;
+
+  /// V6.6 : niveaux séparés — seuls les trains de ce niveau (ou de ses rampes).
+  final CoucheNiveau? couche;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -20,6 +24,8 @@ class TrainsPainter extends CustomPainter {
     for (final t in trains) {
       final nez = SuiviTrains.nez(t);
       if (nez == null) continue;
+      final k = couche;
+      if (k != null && !k.pleins.contains(nez.rail) && !k.pales.contains(nez.rail)) continue;
       final pts = voie.corps(nez, t.longueurMm, (id) => c.rail(id)?.etat ?? 0);
       if (pts.isEmpty) continue;
       final ecran = [for (final p in pts) c.versEcran(p)];

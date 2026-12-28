@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import '../blocs/blocs_view.dart';
 import '../cablage/cablage_view.dart';
 import '../editor/editor_canvas.dart';
+import '../editor/vue_niveaux.dart';
+import '../logic/niveaux_separes.dart';
 import '../editor/editor_controller.dart';
 import '../logic/sim_session.dart';
 import '../model/layout.dart';
@@ -137,22 +139,50 @@ class _SimulationViewState extends State<SimulationView> {
 
   void _basculerDebug() => debugVisible.value = !debugVisible.value;
 
-  bool _toucherPlan(Offset monde) {
+  /// V6.6 : plan découpé, un dessin par niveau.
+  bool _separes = false;
+
+  void _basculerNiveaux() {
+    final c = widget.c;
+    if (!_separes && separerNiveaux(c.layout, c.def, c.topo).length < 2) {
+      _message('Un seul niveau : toutes les voies sont à la même altitude', long: true);
+      return;
+    }
+    final en3d = _mode != ModeSimulation.plan;
+    if (en3d) _choisir(ModeSimulation.plan);
+    setState(() => _separes = en3d || !_separes);
+  }
+
+  void _toucherNiveau(Offset monde, CoucheNiveau k) {
+    final c = widget.c;
+    if (_toucherPlan(monde, parmi: k.pleins)) return;
+    c.isolerLigne(c.ligneSous(monde, parmi: k.pleins));
+  }
+
+  void _toucherLongNiveau(Offset monde, CoucheNiveau k) {
+    if (_toucherLongPlan(monde, parmi: k.pleins)) return;
+    final r = widget.c.appareilSous(monde, parmi: k.pleins);
+    if (r != null) _surAppareilLong(r);
+  }
+
+  bool _toucherPlan(Offset monde, {Set<String>? parmi}) {
     final train = widget.c.placement.value;
     if (train != null) {
-      dialoguePlacement(context, _session, train, monde);
+      dialoguePlacement(context, _session, train, monde, parmi: parmi);
       return true;
     }
     final pn = widget.c.passageSous(monde);
-    if (pn != null) {
+    if (pn != null && (parmi?.contains(pn.pos.rail) ?? true)) {
       _session.basculerPassage(pn.id);
       _message(widget.c.passagesFermes.contains(pn.id) ? '${pn.nom} : fermé' : '${pn.nom} : ouvert');
       return true;
     }
-    final f = widget.c.feuSous(monde);
+    var f = widget.c.feuSous(monde);
+    if (f != null && !(parmi?.contains(f.pos.rail) ?? true)) f = null;
     if (f == null) {
       // Un invité ne simule pas de détecteur.
       if (widget.invite) return false;
+      if (parmi != null && widget.c.pointVoieSous(monde, parmi: parmi) == null) return false;
       final d = widget.c.detecteurSous(monde);
       if (d == null) return false;
       _session.impulsionDetecteur(d);
@@ -163,10 +193,10 @@ class _SimulationViewState extends State<SimulationView> {
     return true;
   }
 
-  bool _toucherLongPlan(Offset monde) {
+  bool _toucherLongPlan(Offset monde, {Set<String>? parmi}) {
     if (widget.invite) return false; // l'édition d'un feu est réservée au propriétaire
     final f = widget.c.feuSous(monde);
-    if (f == null) return false;
+    if (f == null || !(parmi?.contains(f.pos.rail) ?? true)) return false;
     editerFeu(context, widget.c, feu: f);
     return true;
   }
@@ -316,6 +346,14 @@ class _SimulationViewState extends State<SimulationView> {
     final c = widget.c;
     switch (_mode) {
       case ModeSimulation.plan:
+        if (_separes) {
+          return VueNiveaux(
+              c: c,
+              trains: true,
+              onFermer: () => setState(() => _separes = false),
+              surToucher: _toucherNiveau,
+              surToucherLong: _toucherLongNiveau);
+        }
         // Le plan se redessine seul quand le contrôleur change : pas de
         // reconstruction à chaque pas d'un programme.
         return EditorCanvas(
@@ -461,6 +499,9 @@ class _SimulationViewState extends State<SimulationView> {
                             actif: _panneau),
                         ligne(const ValueKey('menu-vue'), en3d ? Ic.plan2d : Ic.cube, en3d ? 'Passer en 2D' : 'Passer en 3D',
                             () => puis(() => _choisir(en3d ? ModeSimulation.plan : ModeSimulation.vue3d))),
+                        ligne(const ValueKey('menu-niveaux'), Ic.etages,
+                            _separes ? 'Réunir les niveaux' : 'Séparer les niveaux', () => puis(_basculerNiveaux),
+                            actif: _separes),
                         ligne(
                             const ValueKey('menu-auto'),
                             Ic.lecture,
@@ -513,6 +554,8 @@ class _SimulationViewState extends State<SimulationView> {
               const SizedBox(height: 8),
               _bouton(p, Ic.plan2d, 'Plan (vue de dessus)', () => _choisir(ModeSimulation.plan),
                   actif: _mode == ModeSimulation.plan, ancre: 'sim-col-plan'),
+              _bouton(p, Ic.etages, 'Séparer les niveaux', _basculerNiveaux,
+                  actif: _separes && _mode == ModeSimulation.plan, ancre: 'sim-col-niveaux'),
               _bouton(p, Ic.cube, 'Vue 3D (altitudes, ponts, tunnels)', () => _choisir(ModeSimulation.vue3d),
                   actif: _mode == ModeSimulation.vue3d, ancre: 'sim-col-3d'),
               _bouton(p, Ic.fil, 'Câblage (vue de dessus)', () => _choisir(ModeSimulation.cablage),

@@ -253,10 +253,11 @@ class EditorController extends ChangeNotifier {
   }
 
   /// Point de voie sous le doigt (placement d'un train).
-  PointVoie? pointVoieSous(Offset monde) {
+  PointVoie? pointVoieSous(Offset monde, {Set<String>? parmi}) {
     PointVoie? best;
     var bestD = kLargeurBallast / 2 + 12 / scale;
     for (final r in layout.rails) {
+      if (parmi != null && !parmi.contains(r.id)) continue;
       final d = def(r.defId);
       final local = Pose.worldToLocal(monde, r.pose);
       if (local.distance > d.rayonEnglobant + bestD) continue;
@@ -328,12 +329,12 @@ class EditorController extends ChangeNotifier {
   }
 
   /// Ligne (section alimentée) la plus proche d'un point du monde.
-  String? ligneSous(Offset monde) {
+  String? ligneSous(Offset monde, {Set<String>? parmi}) {
     final tol = kLargeurBallast / 2 + 12 / scale;
     String? best;
     var bestD = tol;
     for (final r in layout.rails.reversed) {
-      if (!estActif(r)) continue;
+      if (!(parmi?.contains(r.id) ?? estActif(r))) continue;
       final d = def(r.defId);
       final local = Pose.worldToLocal(monde, r.pose);
       if (local.distance > d.rayonEnglobant + tol) continue;
@@ -584,12 +585,12 @@ class EditorController extends ChangeNotifier {
 
   /// Aiguillage ou plaque tournante le plus proche d'un point du monde (appui
   /// long en simulation) : on privilégie l'appareil sur les rails voisins.
-  RailInstance? appareilSous(Offset monde) {
+  RailInstance? appareilSous(Offset monde, {Set<String>? parmi}) {
     final tol = kLargeurBallast / 2 + 14 / scale;
     RailInstance? best;
     var bestD = tol;
     for (final r in layout.rails.reversed) {
-      if (!estActif(r)) continue;
+      if (!(parmi?.contains(r.id) ?? estActif(r))) continue;
       final d = def(r.defId);
       if (!d.estAiguillage && !d.estPlaque) continue;
       final local = Pose.worldToLocal(monde, r.pose);

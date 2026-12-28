@@ -12,6 +12,8 @@ import '../theme/icones.dart';
 import '../theme/theme.dart';
 import '../tutoriel/ancres.dart';
 import 'alertes_ui.dart';
+import '../editor/vue_niveaux.dart';
+import '../logic/niveaux_separes.dart';
 
 class ConceptionView extends StatefulWidget {
   const ConceptionView({super.key, required this.c, required this.onEditeurCatalogue});
@@ -26,6 +28,35 @@ class _ConceptionViewState extends State<ConceptionView> {
   bool _catalogueOuvert = true;
   static const double _largeurPanneau = 300;
 
+  /// V6.6 : plan découpé, un dessin par niveau (consultation).
+  bool _separes = false;
+
+  void _basculerNiveaux() {
+    final c = widget.c;
+    if (!_separes && separerNiveaux(c.layout, c.def, c.topo).length < 2) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Un seul niveau : toutes les voies sont à la même altitude')));
+      return;
+    }
+    setState(() => _separes = !_separes);
+  }
+
+  /// Toucher un rail dans un dessin : retour au plan, rail sélectionné.
+  void _ouvrirRail(Offset monde, CoucheNiveau k) {
+    final c = widget.c;
+    final p = c.pointVoieSous(monde, parmi: k.pleins) ?? c.pointVoieSous(monde, parmi: k.pales);
+    if (p == null) return;
+    setState(() => _separes = false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      c.changerMode(ModeEdition.selection);
+      c.changerNiveauActif(null);
+      c.selection
+        ..clear()
+        ..add(p.rail);
+      c.centrerVue(monde);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = widget.c;
@@ -35,8 +66,13 @@ class _ConceptionViewState extends State<ConceptionView> {
         c: c,
         catalogueOuvert: _catalogueOuvert,
         onCatalogue: () => setState(() => _catalogueOuvert = !_catalogueOuvert),
+        separes: _separes,
+        onSeparer: _basculerNiveaux,
       ),
       VerticalDivider(width: 1, color: p.bordure),
+      if (_separes)
+        Expanded(child: VueNiveaux(c: c, onFermer: () => setState(() => _separes = false), surToucher: _ouvrirRail))
+      else
       Expanded(
         child: Stack(children: [
           Positioned.fill(child: AncreTuto('conception-plan', child: EditorCanvas(c: c))),
@@ -97,10 +133,16 @@ class _ConceptionViewState extends State<ConceptionView> {
 
 class _BarreOutils extends StatelessWidget {
   const _BarreOutils(
-      {required this.c, required this.catalogueOuvert, required this.onCatalogue});
+      {required this.c,
+      required this.catalogueOuvert,
+      required this.onCatalogue,
+      required this.separes,
+      required this.onSeparer});
   final EditorController c;
   final bool catalogueOuvert;
   final VoidCallback onCatalogue;
+  final bool separes;
+  final VoidCallback onSeparer;
 
   @override
   Widget build(BuildContext context) {
@@ -229,6 +271,7 @@ class _BarreOutils extends StatelessWidget {
                   ]),
                 ),
               )),
+              outil(Ic.etages, separes ? 'Réunir les niveaux' : 'Séparer les niveaux', onSeparer, actif: separes),
               outil(Ic.nuancier, 'Sections', () => dialogueSections(context, c)),
               outil(
                 Ic.polarite,
