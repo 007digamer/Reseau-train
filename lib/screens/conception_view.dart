@@ -239,6 +239,8 @@ class _BarreOutils extends StatelessWidget {
                 onSelected: (v) {
                   if (v == -2) {
                     dialogueNiveaux(context, c);
+                  } else if (v == -3) {
+                    onSeparer();
                   } else {
                     c.changerNiveauActif(v == -1 ? null : v);
                   }
@@ -254,6 +256,7 @@ class _BarreOutils extends StatelessWidget {
                         checked: c.niveauActif == n.id,
                         child: Text('${n.nom} (${n.altitude.toStringAsFixed(0)} mm)')),
                   const PopupMenuDivider(),
+                  CheckedPopupMenuItem(value: -3, checked: separes, child: const Text('Séparer les niveaux')),
                   const PopupMenuItem(value: -2, child: Text('Gérer les niveaux…')),
                 ],
                 child: SizedBox(
@@ -271,7 +274,6 @@ class _BarreOutils extends StatelessWidget {
                   ]),
                 ),
               )),
-              outil(Ic.etages, separes ? 'Réunir les niveaux' : 'Séparer les niveaux', onSeparer, actif: separes),
               outil(Ic.nuancier, 'Sections', () => dialogueSections(context, c)),
               outil(
                 Ic.polarite,
