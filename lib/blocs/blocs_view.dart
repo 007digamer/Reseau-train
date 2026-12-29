@@ -778,6 +778,7 @@ class _BlocsViewState extends State<BlocsView> {
         ),
       ]),
     );
+    return contenu;
   }
 
   Widget _corbeille(Programme p, Pal pal, Widget contenu) => DragTarget<_Charge>(
