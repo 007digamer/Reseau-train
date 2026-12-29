@@ -35,6 +35,9 @@ class Storage {
   /// Sous-dossier des données de l'application (créé au besoin).
   static Future<Directory> dossier(String sous) => _dossier(sous);
 
+  /// V6.8 : dossier de toutes les données de l'application (sauvegarde cloud).
+  static Future<Directory> racine() => _dossier();
+
   static Future<File> _fichierProjet(String id) async =>
       File('${(await _dossier('projets')).path}$_sep$id.json');
 

@@ -40,6 +40,13 @@ class DepotDocuments extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// V6.8 : relit l'index (après une restauration).
+  Future<void> recharger() async {
+    _charge = false;
+    documents = [];
+    await charger();
+  }
+
   Future<void> sauver() async {
     final f = await _index();
     final tmp = File('${f.path}.tmp');

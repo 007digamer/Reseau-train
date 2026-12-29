@@ -10,6 +10,7 @@ import '../model/catalogue.dart';
 import '../model/layout.dart';
 import '../services/plein_ecran.dart';
 import '../services/reglages.dart';
+import '../services/cloud/cloud.dart';
 import '../services/sauvegardes.dart';
 import '../services/storage.dart';
 import '../theme/icones.dart';
@@ -102,6 +103,7 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && _immersif) reglerPleinEcran(true);
+    if (state == AppLifecycleState.paused) Cloud.instance.auto(); // V6.8
   }
 
   Future<void> _sauver() async {
@@ -120,7 +122,11 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
   void dispose() {
     c.placement.removeListener(_allerPlacer);
     tutoOnglet.value = null;
-    if (_minuterie != null) _sauver();
+    if (_minuterie != null) {
+      _sauver().then((_) => Cloud.instance.auto());
+    } else {
+      Cloud.instance.auto(); // V6.8
+    }
     WidgetsBinding.instance.removeObserver(this);
     SystemChrome.setSystemUIChangeCallback(null);
     reglerPleinEcran(false);

@@ -6,6 +6,7 @@ import '../editor/dialogs.dart';
 import '../model/catalogue.dart';
 import '../logic/table.dart';
 import '../model/layout.dart';
+import '../services/cloud/cloud.dart';
 import '../services/sauvegardes.dart';
 import '../services/storage.dart';
 import '../theme/icones.dart';
@@ -16,6 +17,7 @@ import '../tutoriel/visite.dart';
 import '../tutoriel/visites_contenu.dart';
 import '../version.dart';
 import 'catalogue_editor_screen.dart';
+import 'cloud_ui.dart';
 import 'projet_screen.dart';
 import 'sauvegardes_ui.dart';
 import 'synchro_ui.dart';
@@ -54,6 +56,7 @@ class _ProjetsScreenState extends State<ProjetsScreen> {
     if (mounted) setState(() {});
     if (!_lancementFait) {
       _lancementFait = true;
+      Cloud.instance.auto(); // V6.8
       if (widget.ouvrirDernier && mounted && _catalogue != null && _projets.isNotEmpty) {
         await _ouvrirId(_projets.first.id, onglet: 1); // liste triée : plus récent d'abord
       }
@@ -114,6 +117,16 @@ class _ProjetsScreenState extends State<ProjetsScreen> {
 
   Future<void> _synchroniser() async {
     await dialogueSynchro(context, surChange: _charger);
+    await _charger();
+  }
+
+  Future<void> _cloud() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => CloudScreen(surRestauration: () async {
+        _catalogue = null;
+        await _charger();
+      }),
+    ));
     await _charger();
   }
 
@@ -215,6 +228,11 @@ class _ProjetsScreenState extends State<ProjetsScreen> {
                       onPressed: pret ? _restaurer : null,
                       icon: const Icon(Icons.history, size: 16),
                       label: const Text('Sauvegardes')),
+                  TextButton.icon(
+                      key: const ValueKey('accueil-cloud'),
+                      onPressed: pret ? _cloud : null,
+                      icon: const Icon(Icons.cloud_upload_outlined, size: 16),
+                      label: const Text('Cloud')),
                   AncreTuto(
                     'accueil-catalogue',
                     child: TextButton.icon(

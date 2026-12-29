@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../editor/dialogs.dart';
 import '../model/document.dart';
@@ -20,32 +21,72 @@ void _dire(BuildContext context, String t) {
 }
 
 Future<void> _reglages(BuildContext context) async {
-  final r = await reglagesEnLigne();
+  var r = await reglagesEnLigne();
   if (!context.mounted) return;
+  var fournisseur = r.fournisseur;
   final cle = TextEditingController(text: r.cle), modele = TextEditingController(text: r.modele);
   final ok = await showDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('Lecture en ligne (facultative)'),
-      content: SizedBox(
-        width: 420,
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: cle, obscureText: true, decoration: decoChamp(ctx, label: 'Clé API Anthropic')),
-          const SizedBox(height: 10),
-          TextField(controller: modele, decoration: decoChamp(ctx, label: 'Modèle')),
-          const SizedBox(height: 10),
-          Text(
-              'Payant, à la page. L\'image est envoyée à l\'API. La clé reste sur cet appareil, sans chiffrement.',
-              style: TextStyle(fontSize: 12, color: Pal.of(ctx).texteDoux)),
-        ]),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Enregistrer')),
-      ],
-    ),
+    builder: (ctx) => StatefulBuilder(builder: (ctx, maj) {
+      final gratuit = fournisseur == 'gemini';
+      return AlertDialog(
+        title: const Text('Lecture en ligne (facultative)'),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Wrap(spacing: 8, children: [
+                for (final e in kFournisseurs.entries)
+                  ChoiceChip(
+                    key: ValueKey('ocr-${e.key}'),
+                    label: Text(e.value),
+                    selected: fournisseur == e.key,
+                    onSelected: (_) async {
+                      r = await reglagesEnLigne(fournisseur: e.key);
+                      maj(() {
+                        fournisseur = e.key;
+                        cle.text = r.cle;
+                        modele.text = r.modele;
+                      });
+                    },
+                  ),
+              ]),
+              const SizedBox(height: 10),
+              Text(
+                  gratuit
+                      ? 'Obtenir une clé gratuite, sans carte bancaire :\n'
+                          '1. Ouvrir Google AI Studio (bouton ci-dessous) et se connecter avec un compte Google.\n'
+                          '2. « Create API key », puis copier la clé.\n'
+                          '3. La coller ici et enregistrer.\n'
+                          'Ne pas activer la facturation. Le nombre de lectures par jour est limité, et Google peut '
+                          'utiliser les images envoyées pour améliorer ses produits.'
+                      : 'Payant, à la page.',
+                  style: TextStyle(fontSize: 12, color: Pal.of(ctx).texteDoux)),
+              TextButton.icon(
+                  onPressed: () => launchUrl(Uri.parse(kPagesCle[fournisseur]!), mode: LaunchMode.externalApplication),
+                  icon: const Icon(Icons.open_in_new, size: 16),
+                  label: Text(gratuit ? 'Ouvrir Google AI Studio' : 'Ouvrir la console Anthropic')),
+              TextField(
+                  key: const ValueKey('ocr-cle'),
+                  controller: cle,
+                  obscureText: true,
+                  decoration: decoChamp(ctx, label: 'Clé API')),
+              const SizedBox(height: 10),
+              TextField(controller: modele, decoration: decoChamp(ctx, label: 'Modèle')),
+              const SizedBox(height: 8),
+              Text('La clé reste sur cet appareil, sans chiffrement ; elle n\'est pas mise dans le cloud.',
+                  style: TextStyle(fontSize: 12, color: Pal.of(ctx).texteDoux)),
+            ]),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Enregistrer')),
+        ],
+      );
+    }),
   );
-  if (ok == true) await sauverReglagesEnLigne(cle.text, modele.text);
+  if (ok == true) await sauverReglagesEnLigne(fournisseur, cle.text, modele.text);
 }
 
 class DocumentsScreen extends StatefulWidget {
@@ -112,7 +153,9 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Documents'), actions: [
         IconButton(
-            tooltip: 'Lecture en ligne', onPressed: () => _reglages(context), icon: const Icon(Icons.tune)),
+            tooltip: 'Lecture en ligne : clé API gratuite',
+            onPressed: () => _reglages(context),
+            icon: const Icon(Icons.key_outlined)),
       ]),
       floatingActionButton: FloatingActionButton.extended(
           key: const ValueKey('documents-ajouter'),
@@ -213,7 +256,7 @@ class _PageDocumentScreenState extends State<PageDocumentScreen> {
     setState(() => _occupe = true);
     try {
       final t = enLigne
-          ? await lireEnLigne(depot.chemin(p), cle: r.cle, modele: r.modele)
+          ? await lireEnLigne(depot.chemin(p), fournisseur: r.fournisseur, cle: r.cle, modele: r.modele)
           : await lireHorsLigne(depot.chemin(p));
       p.texte = t;
       await depot.sauver();
