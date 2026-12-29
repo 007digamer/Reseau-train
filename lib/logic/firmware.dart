@@ -1360,7 +1360,7 @@ String croquisPontEsp32({String? ssid, String? motDePasse, OptionsCroquis? opt, 
   final maj = typeArduino != 'arduino_uno'; // V6.8
   if (maj) {
     w('// Mise à jour du Mega par Wi-Fi (port ${op.port + 1}) — 3 fils de plus, facultatifs :');
-    w('//   ESP32 GPIO18 -> Mega 0 (RX0)');
+    w('//   ESP32 GPIO18 -> Mega 0 (RX0), par une diode 1N4148 (bague côté ESP32) + 10 kOhm entre RX0 et 5 V');
     w('//   Mega 1 (TX0) -> diviseur 1 kOhm / 2 kOhm -> ESP32 GPIO19');
     w('//   ESP32 GPIO23 -> Mega RESET, par une diode 1N4148 (bague côté ESP32)');
   }

@@ -155,4 +155,4 @@ Passage à niveau posé dans Conception, avec des détecteurs de chaque côté :
 - **Sauvegarde cloud** (`services/cloud/`) : bouton « Cloud » de l'accueil. Google Drive, OneDrive, dossier
   OneDrive du PC ou fichier unique. Seuls les fichiers modifiés sont envoyés ; les clés ne sortent pas de l'appareil.
 - **Mise à jour du Mega par Wi-Fi** (`services/televersement.dart`) : STK500v2 à travers le pont ESP32
-  (port TCP de commande + 1). Fils : GPIO18 → RX0, TX0 → diviseur → GPIO19, GPIO23 → diode → RESET.
+  (port TCP de commande + 1). Fils : GPIO18 → diode → RX0 (+ 10 kΩ vers 5 V), TX0 → diviseur → GPIO19, GPIO23 → diode → RESET.

@@ -111,7 +111,7 @@ List<BlocCablage> blocsCablage(OptionsCroquis op,
       ['Réponses', uno ? 'Uno D1 (TX)' : 'Mega 18 (TX1)', 'ESP32 GPIO16 (RX2)', 'diviseur 1 kΩ / 2 kΩ obligatoire (5 V → 3,3 V)'],
       ['Masse', 'GND ESP32', 'GND Arduino', 'masse commune'],
       if (!uno) ...[
-        ['Mise à jour Wi-Fi', 'ESP32 GPIO18', 'Mega 0 (RX0)', 'direct'],
+        ['Mise à jour Wi-Fi', 'ESP32 GPIO18', 'Mega 0 (RX0)', 'diode 1N4148 (bague côté ESP32) + 10 kΩ entre RX0 et 5 V'],
         ['Mise à jour Wi-Fi', 'Mega 1 (TX0)', 'ESP32 GPIO19', 'diviseur 1 kΩ / 2 kΩ obligatoire'],
         ['Redémarrage', 'ESP32 GPIO23', 'Mega RESET', 'diode 1N4148, bague côté ESP32'],
       ],
