@@ -1332,7 +1332,13 @@ List<String> _demarrageWifi(OptionsCroquis op, {required String dbg}) {
 List<String> problemesPont(OptionsCroquis op, {required bool nfc}) {
   if (!nfc) return const [];
   return problemesBrochesNfc('esp32', brochesNfcAvec('esp32', op),
-      reservees: const {16: 'la liaison série du pont (RX2)', 17: 'la liaison série du pont (TX2)'});
+      reservees: const {
+        16: 'la liaison série du pont (RX2)',
+        17: 'la liaison série du pont (TX2)',
+        18: 'la mise à jour du Mega (TX)',
+        19: 'la mise à jour du Mega (RX)',
+        23: 'la mise à jour du Mega (RESET)',
+      });
 }
 
 /// V4.6 : croquis de l'ESP32 utilisé comme pont Wi-Fi <-> série. Les composants
@@ -1351,6 +1357,13 @@ String croquisPontEsp32({String? ssid, String? motDePasse, OptionsCroquis? opt, 
   w('//   diviseur obligatoire (5 V -> 3,3 V) : TX --[1 kOhm]--+--[2 kOhm]-- GND, RX2 au point +');
   w('// GND ESP32 <-> GND Arduino. Uno : débrancher D0 / D1 pour téléverser son croquis.');
   w('// Liaison série : ${op.debit} bauds (même réglage que le croquis de l\'Arduino).');
+  final maj = typeArduino != 'arduino_uno'; // V6.8
+  if (maj) {
+    w('// Mise à jour du Mega par Wi-Fi (port ${op.port + 1}) — 3 fils de plus, facultatifs :');
+    w('//   ESP32 GPIO18 -> Mega 0 (RX0)');
+    w('//   Mega 1 (TX0) -> diviseur 1 kOhm / 2 kOhm -> ESP32 GPIO19');
+    w('//   ESP32 GPIO23 -> Mega RESET, par une diode 1N4148 (bague côté ESP32)');
+  }
   if (nfc) {
     w('// PN532 sur l\'ESP32 (I2C) : SDA=GPIO${bn.sda} SCL=GPIO${bn.scl} IRQ=GPIO${bn.irq} RSTO=GPIO${bn.reset} ; alimentation 3V3.');
     w('// Bibliothèques : « Adafruit PN532 » et « Adafruit BusIO ». Paquet de cartes « esp32 » 3.0 ou plus.');
@@ -1364,6 +1377,44 @@ String croquisPontEsp32({String? ssid, String? motDePasse, OptionsCroquis? opt, 
   w('');
   _declarationsWifi(op, ssid ?? op.ssid, motDePasse ?? op.cle).forEach(w);
   w('String versArduino, versAppli;');
+  if (maj) {
+    w('');
+    w('// --- Mise à jour du Mega : redémarrage puis relais brut des octets ---');
+    w('WiFiServer serveurMaj(${op.port + 1});');
+    w('void mettreAJourMega(WiFiClient& m) {');
+    w('  Serial2.println("STOP");   // coupe la traction avant le redémarrage');
+    w('  Serial2.flush();');
+    w('  delay(100);');
+    w('  client.stop();');
+    w('  Serial1.setRxBufferSize(1024);');
+    w('  Serial1.begin(115200, SERIAL_8N1, 19, 18);   // chargeur du Mega : toujours 115200');
+    w('  digitalWrite(23, LOW);    // RESET');
+    w('  delay(20);');
+    w('  digitalWrite(23, HIGH);   // relâché (collecteur ouvert)');
+    w('  delay(100);');
+    w('  while (Serial1.available()) Serial1.read();');
+    w('  static uint8_t t[512];');
+    w('  unsigned long dernier = millis();');
+    w('  while (m.connected() && millis() - dernier < 15000) {');
+    w('    int n = m.available();');
+    w('    if (n > 0) {');
+    w('      n = m.read(t, n < 512 ? n : 512);');
+    w('      if (n > 0) { Serial1.write(t, n); dernier = millis(); }');
+    w('    }');
+    w('    n = Serial1.available();');
+    w('    if (n > 0) {');
+    w('      n = Serial1.readBytes(t, n < 512 ? n : 512);');
+    w('      m.write(t, n);');
+    w('      dernier = millis();');
+    w('    }');
+    w('    delay(1);');
+    w('  }');
+    w('  m.stop();');
+    w('  Serial1.end();');
+    w('  pinMode(18, INPUT);   // libère RX0 : le câble USB du PC reste utilisable');
+    w('  while (Serial2.available()) Serial2.read();');
+    w('}');
+  }
   if (nfc) {
     w('');
     w('// --- Lecteur NFC PN532 : l\'ESP32 annonce lui-même OK:PN532, UID:… et LIBRE ---');
@@ -1419,6 +1470,12 @@ String croquisPontEsp32({String? ssid, String? motDePasse, OptionsCroquis? opt, 
   w('  Serial2.setRxBufferSize(1024);   // la lecture NFC bloque brièvement le relais');
   w('  Serial2.begin(${op.debit}, SERIAL_8N1, 16, 17);');
   _demarrageWifi(op, dbg: 'Serial.println').forEach(w);
+  if (maj) {
+    w('  pinMode(18, INPUT);');
+    w('  digitalWrite(23, HIGH);');
+    w('  pinMode(23, OUTPUT_OPEN_DRAIN);');
+    w('  serveurMaj.begin();');
+  }
   if (nfc) {
     w('  lecteurPresent = demarrerLecteur();');
     w('  etatLecteur();');
@@ -1426,6 +1483,10 @@ String croquisPontEsp32({String? ssid, String? motDePasse, OptionsCroquis? opt, 
   w('}');
   w('');
   w('void loop() {');
+  if (maj) {
+    w('  WiFiClient mise = serveurMaj.accept();');
+    w('  if (mise) mettreAJourMega(mise);');
+  }
   w('  WiFiClient nouveau = serveur.accept();');
   w('  if (nouveau) {');
   w('    client.stop();');

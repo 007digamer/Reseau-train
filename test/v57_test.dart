@@ -26,8 +26,8 @@ void taille(WidgetTester t, Size s) {
 void main() {
   group('contenu', () {
     test('version', () {
-      expect(kVersionApp, 'V6.7');
-      expect(kVersionFormat, '6.5');
+      expect(kVersionApp, 'V6.8');
+      expect(kVersionFormat, '6.8');
     });
 
     test('visites : prise en main complète, chapitres existants', () {

@@ -146,3 +146,13 @@ Passage à niveau posé dans Conception, avec des détecteurs de chaque côté :
 - **Ancres** : `AncreTuto('id', child: …)` enveloppe un widget pour qu'une visite le retrouve (identifiant unique à la fois) ; `enregistrerAncreDyn` pour un élément calculé (aiguillage du plan). `id#k/n` = k-ième de n segments. Les notifiers `tutoOnglet`, `tutoPlein`, `tutoPilotage` donnent l'écran courant (`contexteActuel()`).
 - Contenu : `contenu_tutoriel.dart` (guide, blocs **gras** géré) et `visites_contenu.dart` (visites). Ajouter une visite : une entrée dans `kVisitesChapitre`.
 - Tests : `test/v57_test.dart` (intégrité du contenu et des visites, voile / blocage / avance automatique, détours, ancres, bouton « Me montrer à l'écran », guide). Non compilé ni exécuté localement : vérification par la CI ; **non essayé sur la tablette**.
+
+## V6.8 — voie de garage, clé gratuite, sauvegarde cloud, mise à jour Wi-Fi (format 6.8)
+
+- **Voie de garage** (`logic/garage.dart`) : section alimentée en cul-de-sac (≤ 1,5 m) ou marquée à la main
+  (Pilotage › Traction) ; arrêt progressif en 3 s au plus vers le heurtoir.
+- **Documents** : lecture en ligne avec une clé Google Gemini gratuite (ou Claude, payant).
+- **Sauvegarde cloud** (`services/cloud/`) : bouton « Cloud » de l'accueil. Google Drive, OneDrive, dossier
+  OneDrive du PC ou fichier unique. Seuls les fichiers modifiés sont envoyés ; les clés ne sortent pas de l'appareil.
+- **Mise à jour du Mega par Wi-Fi** (`services/televersement.dart`) : STK500v2 à travers le pont ESP32
+  (port TCP de commande + 1). Fils : GPIO18 → RX0, TX0 → diviseur → GPIO19, GPIO23 → diode → RESET.

@@ -12,6 +12,7 @@ import '../model/options_croquis.dart';
 import '../services/storage.dart';
 import '../theme/icones.dart';
 import '../theme/theme.dart';
+import 'televersement_ui.dart';
 
 /// Réglages avancés affichés ou non : retenu pendant la session.
 bool _avance = false;
@@ -473,6 +474,11 @@ class _DialogueCroquisState extends State<_DialogueCroquis> {
           ]),
         ),
         actions: [
+          if (pont && type == 'arduino_mega')
+            TextButton(
+                key: const ValueKey('btn-wifi-maj'),
+                onPressed: () => dialogueTeleversement(context, port: op.port + 1),
+                child: const Text('Envoyer par Wi-Fi…')),
           TextButton(onPressed: () => Clipboard.setData(ClipboardData(text: code)), child: const Text('Copier')),
           TextButton(
               key: const ValueKey('partager-croquis'),

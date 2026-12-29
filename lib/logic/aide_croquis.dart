@@ -110,6 +110,11 @@ List<BlocCablage> blocsCablage(OptionsCroquis op,
       ['Commandes', 'ESP32 GPIO17 (TX2)', uno ? 'Uno D0 (RX)' : 'Mega 19 (RX1)', '3,3 V lu comme 1 par l\'Arduino : direct'],
       ['Réponses', uno ? 'Uno D1 (TX)' : 'Mega 18 (TX1)', 'ESP32 GPIO16 (RX2)', 'diviseur 1 kΩ / 2 kΩ obligatoire (5 V → 3,3 V)'],
       ['Masse', 'GND ESP32', 'GND Arduino', 'masse commune'],
+      if (!uno) ...[
+        ['Mise à jour Wi-Fi', 'ESP32 GPIO18', 'Mega 0 (RX0)', 'direct'],
+        ['Mise à jour Wi-Fi', 'Mega 1 (TX0)', 'ESP32 GPIO19', 'diviseur 1 kΩ / 2 kΩ obligatoire'],
+        ['Redémarrage', 'ESP32 GPIO23', 'Mega RESET', 'diode 1N4148, bague côté ESP32'],
+      ],
     ], [
       'Diviseur : TX Arduino — 1 kΩ — point de mesure (vers GPIO16) — 2 kΩ — GND.',
       if (uno) 'Uno : débrancher D0 et D1 pour téléverser son croquis.',
