@@ -243,7 +243,11 @@ void main() {
       expect(s, contains('Serial3.println(ligne);'));
       expect(s, contains('Serial3.begin('));
       expect(s, contains('lireExtension(Serial3, tamponSerie3);'));
-      expect(s, contains('relayer(tp.t); executer(tp.t);'));
+      expect(s, contains('relayer(ligne); executer(ligne);'));
+      // V6.8 : les aiguillages passent par une file commune à toutes les cartes.
+      expect(s, contains('recevoir(tp.t);'));
+      expect(s, contains('gererAttenteAig();'));
+      expect(s, contains('t - debutDistant >= dureeDistant'));
       expect(s, contains('millis() - age'));
     });
 

@@ -148,7 +148,9 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
     if (i == _onglet) return;
     setState(() {
       _onglet = i;
-      if (i == 1) _plein = true;
+      // V6.8 : le plein écran n'est automatique qu'à l'ouverture du réseau,
+      // pas en revenant sur l'onglet Simulation.
+      _plein = false;
     });
     _publierContexte();
     reglerPleinEcran(_immersif);

@@ -319,6 +319,9 @@ class Automatismes {
   /// Test du matériel : clé de l'élément -> « ok » ou « ko ».
   final Map<String, String> tests;
 
+  /// V6.8 : voies de garage forcées par section (absent = détection automatique).
+  final Map<String, bool> garages;
+
   /// V5.2 : mode auto / horaires et sons.
   final ReglagesAuto auto;
   final ReglagesSons sons;
@@ -337,7 +340,8 @@ class Automatismes {
       List<PointDetecteur>? points,
       List<PassageNiveau>? passages,
       this.antiCollision = false,
-      Map<String, String>? tests})
+      Map<String, String>? tests,
+      Map<String, bool>? garages})
       : auto = auto ?? ReglagesAuto(),
         sons = sons ?? ReglagesSons(),
         conduite = conduite ?? ReglagesConduite(),
@@ -347,7 +351,8 @@ class Automatismes {
         gares = gares ?? [],
         points = points ?? [],
         passages = passages ?? [],
-        tests = tests ?? {};
+        tests = tests ?? {},
+        garages = garages ?? {};
 
   Feu? feu(String id) {
     for (final f in feux) {
@@ -386,6 +391,7 @@ class Automatismes {
         if (passages.isNotEmpty) 'passages_niveau': [for (final x in passages) x.toJson()],
         'anti_collision': antiCollision,
         'tests': tests,
+        if (garages.isNotEmpty) 'voies_de_garage': garages,
         'auto': auto.toJson(),
         'sons': sons.toJson(),
         if (!conduite.parDefaut) 'conduite': conduite.toJson(),
@@ -405,6 +411,7 @@ class Automatismes {
       passages: [for (final e in _l(j['passages_niveau'])) PassageNiveau.fromJson(_m(e))],
       antiCollision: j['anti_collision'] == true,
       tests: {for (final e in _m(j['tests']).entries) e.key: '${e.value}'},
+      garages: {for (final e in _m(j['voies_de_garage']).entries) e.key: e.value == true},
     );
   }
 }

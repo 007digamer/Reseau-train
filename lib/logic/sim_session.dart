@@ -17,6 +17,7 @@ import '../view3d/projection.dart';
 import '../model/layout.dart' show Emplacement, RailInstance;
 import 'auto_trains.dart';
 import 'conduite.dart';
+import 'garage.dart';
 import 'incidents.dart';
 import 'parcours.dart';
 import 'presence_tag.dart';
@@ -28,6 +29,7 @@ import 'signalisation.dart';
 import 'sim_engine.dart';
 import 'suivi_trains.dart';
 
+part 'sim_garage.dart';
 part 'sim_missions.dart';
 part 'sim_pilotage.dart';
 
@@ -264,7 +266,7 @@ class SimSession extends ChangeNotifier {
   /// Ce que reçoit réellement la section (rien si l'anti-collision la retient).
   Alim alimSection(String? id) {
     final s = id == null ? null : (moteur?.sections ?? _sections)[id];
-    return s == null ? const Alim(0, true) : Alim(retenue(id!) ? 0 : s.pct, s.avant);
+    return s == null ? const Alim(0, true) : Alim(_sortie(id!, s.pct), s.avant);
   }
 
   void avancerTrains() {
@@ -273,6 +275,7 @@ class SimSession extends ChangeNotifier {
     _dernierTrains = now;
     c.suivi.reel = liaison.prete; // V5.4 : carnet d'entretien
     if (c.suivi.actifs(c.layout).isEmpty) {
+      _majGarages();
       _surveillerTrains(); // plus de train : les incidents liés se referment
       return;
     }
@@ -281,6 +284,7 @@ class SimSession extends ChangeNotifier {
       _trainsDeplaces = true;
       c.trainsChange.value++;
     }
+    _majGarages();
     _surveillerTrains();
   }
 
@@ -477,6 +481,13 @@ class SimSession extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ------------------------------------------------------------ voies de garage (V6.8)
+  final Map<String, ArretGarage> _arretsGarage = {};
+  final Set<String> _garagesFinis = {};
+  final Map<String, int> _garagesEnvoyes = {};
+  Timer? _horlogeGarage;
+  bool _enGarage = false;
+
   // ------------------------------------------------------------ anti-collision
   final Set<String> _retenues = {};
 
@@ -497,7 +508,8 @@ class SimSession extends ChangeNotifier {
       _retenues.remove(id);
     }
     final s = section(id);
-    final pct = retenue(id) ? 0 : s.pct.round();
+    final pct = _sortie(id, s.pct).round();
+    _garagesEnvoyes[id] = pct;
     if (pct > 0 && _relaisSection(id)) _libererRelais(sec: id);
     liaison.envoyer(cmdSection(id, pct, s.avant));
   }
@@ -815,6 +827,10 @@ class SimSession extends ChangeNotifier {
     }
     _vuSec.clear();
     _retenues.clear();
+    _arretsGarage.clear();
+    _garagesFinis.clear();
+    _horlogeGarage?.cancel();
+    _horlogeGarage = null;
     _annulerItineraire();
     avancerTrains();
     if (envoyer) liaison.envoyer('STOP');
@@ -1413,6 +1429,7 @@ class SimSession extends ChangeNotifier {
     _horlogeTrains?.cancel();
     _horlogeAuto?.cancel();
     _horlogeRampe?.cancel();
+    _horlogeGarage?.cancel();
     _horlogePassages?.cancel();
     c.passagesFermes.clear();
     sonneur.dispose();

@@ -73,7 +73,7 @@ class EditorController extends ChangeNotifier {
   /// V2 : polarité des files de chaque segment alimenté.
   late Courant courant;
   /// V2 : affiche le sens du courant (+ / −) sur les rails alimentés.
-  bool afficherCourant = true;
+  bool afficherCourant = false; // V6.8 : masqué par défaut
   final Map<String, TrackDef> _defs = {};
   VoidCallback? onModifie;
   int versionCatalogue = 0;

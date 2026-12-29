@@ -470,6 +470,9 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('int tete = 0, queue = 0;');
   w('int enCoursAig = -1, enCoursEtat = 0;');
   w('unsigned long finImpulsion = 0, finRepos = 0;');
+  // V6.8 : carte principale, une seule bobine à la fois sur l'ensemble des cartes.
+  final arbitre = estMaitre && (liensUart.isNotEmpty || liensI2c.isNotEmpty);
+  if (arbitre) w('unsigned long debutDistant = 0, dureeDistant = 0;   // bobine d\'une extension en cours');
   w('bool demanderAiguillage(int aig, int etat) {');
   w('  int suivant = (queue + 1) % FILE_MAX;');
   w('  if (suivant == tete) return false;');
@@ -485,7 +488,7 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('      envoyer(String("ETAT AIG ") + ID_AIG[enCoursAig] + " " + enCoursEtat);');
   w('      enCoursAig = -1; finRepos = t;');
   w('    }');
-  w('  } else if (tete != queue && t - finRepos >= REPOS_MS) {');
+  w('  } else if (tete != queue && t - finRepos >= REPOS_MS${arbitre ? ' && t - debutDistant >= dureeDistant' : ''}) {');
   w('    int a = fileAig[tete], e = fileEtat[tete]; tete = (tete + 1) % FILE_MAX;');
   if (bobinesRelais) w('    libererRelais(0, -1);   // un seul relais à la fois');
   w('    if (bobine(a, e, true)) {');
@@ -1094,11 +1097,36 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('  } else { envoyer(${estMaitre ? '"OK"' : '"ERR:element inconnu"'}); return; }');
   w('  envoyer("OK");');
   w('}');
+  final relaie = estMaitre && (liensUart.isNotEmpty || liensI2c.isNotEmpty);
+  if (relaie) {
+    w('// Commandes d\'aiguillage en attente : transmises une par une, toutes cartes confondues.');
+    w('const int NB_ATT = 12;');
+    w('char attAig[NB_ATT][64];');
+    w('int attTete = 0, attQueue = 0;');
+    w('void recevoir(char* ligne) {');
+    w('  if (!strncmp(ligne, "AIG ", 4)) {');
+    w('    int suivant = (attQueue + 1) % NB_ATT;');
+    w('    if (suivant == attTete) { envoyer("ERR:file pleine"); return; }');
+    w('    strncpy(attAig[attQueue], ligne, 63); attAig[attQueue][63] = 0; attQueue = suivant;');
+    w('    dernierMessage = millis();');
+    w('    return;');
+    w('  }');
+    w('  if (!strncmp(ligne, "STOP", 4)) attTete = attQueue;');
+    w('  relayer(ligne); executer(ligne);');
+    w('}');
+    w('void gererAttenteAig() {');
+    w('  if (attTete == attQueue || enCoursAig >= 0 || tete != queue) return;');
+    w('  if (millis() - finRepos < REPOS_MS || millis() - debutDistant < dureeDistant) return;');
+    w('  char* ligne = attAig[attTete]; attTete = (attTete + 1) % NB_ATT;');
+    w('  relayer(ligne);');
+    w('  executer(ligne);');
+    w('  if (tete == queue) { debutDistant = millis(); dureeDistant = IMPULSION_MS + REPOS_MS + 30; }   // bobine ailleurs');
+    w('}');
+  }
   w('void lire(Stream& flux, Tampon& tp) {');
   w('  while (flux.available()) {');
   w('    char ch = flux.read();');
-  final relaie = estMaitre && (liensUart.isNotEmpty || liensI2c.isNotEmpty);
-  w('    if (ch == \'\\n\') { tp.t[tp.n] = 0; tp.n = 0; ${relaie ? 'relayer(tp.t); ' : ''}executer(tp.t); }');
+  w('    if (ch == \'\\n\') { tp.t[tp.n] = 0; tp.n = 0; ${relaie ? 'recevoir(tp.t)' : 'executer(tp.t)'}; }');
   w('    else if (ch != \'\\r\' && tp.n < 63) tp.t[tp.n++] = ch;');
   w('  }');
   w('}');
@@ -1239,6 +1267,7 @@ CodeArduino genererFirmware(Layout l, DefResolver def, Topologie topo,
   w('    envoyer("ERR:application muette, traction coupee");');
   w('  }');
   w('  gererAiguillages();');
+  if (relaie) w('  gererAttenteAig();');
   w('  gererPlaques();');
   if (pns.isNotEmpty) w('  gererPassages();');
   w('  gererBoutons();');

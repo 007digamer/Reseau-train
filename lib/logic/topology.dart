@@ -57,6 +57,11 @@ class Topologie {
   final List<String> avertissements = [];
   final List<Alerte> alertes = [];
   final Map<String, List<String>> avertissementsSection = {};
+
+  /// V6.8 : connecteurs (de, vers) de chaque chemin, et sections des segments
+  /// qui touchent chaque connecteur.
+  final Map<String, (int, int)> extremites = {};
+  final Map<String, Set<String>> sectionsAuConnecteur = {};
 }
 
 class _PtConn {
@@ -230,6 +235,7 @@ Topologie calculerTopologie(Layout layout, DefResolver def) {
       final ch = d.chemins[pi];
       final len = ch.geom.length;
       final kc = cleChemin(r.id, pi);
+      t.extremites[kc] = (ch.de, ch.vers);
       final ts = (t.coupuresParChemin[kc] ?? const <double>[])
           .where((x) => x > 0.5 && x < len - 0.5)
           .toList()
@@ -355,6 +361,18 @@ Topologie calculerTopologie(Layout layout, DefResolver def) {
       t.sectionParAlim[a.id] = sec.id;
     }
     if (alims.isNotEmpty) t.sectionsAlimentees.add(sec.id);
+  }
+  for (final x in t.segments.values) {
+    final kc = cleChemin(x.rail, x.chemin);
+    final section = t.sectionParSegment[x.cle];
+    final bouts = t.extremites[kc];
+    if (section == null || bouts == null) continue;
+    void au(int conn) {
+      if (conn >= 0) t.sectionsAuConnecteur.putIfAbsent(cleConn(x.rail, conn), () => {}).add(section);
+    }
+
+    if (x.index == 0) au(bouts.$1);
+    if (x.index == (t.coupuresParChemin[kc]?.length ?? 0)) au(bouts.$2);
   }
   nouvelles.sort((a, b) => compareIds(a.id, b.id));
   layout.sections

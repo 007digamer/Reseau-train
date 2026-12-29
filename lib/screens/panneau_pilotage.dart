@@ -372,6 +372,9 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
     final bloc = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (s.retenue(id))
         Text('Arrêtée : canton suivant occupé', style: TextStyle(fontSize: 12, color: p.attention)),
+      if (s.arretGarage(id) != null)
+        Text(s.garageArrete(id) ? 'Voie de garage : train arrêté. Inverse le sens pour sortir.' : 'Voie de garage : arrêt en douceur…',
+            key: ValueKey('garage-etat-$id'), style: TextStyle(fontSize: 12, color: p.attention)),
       Row(children: [
         Expanded(
             child: InkWell(
@@ -405,6 +408,14 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
         ),
         _presets(p, id),
       ],
+      if (!widget.invite)
+        FilterChip(
+          key: ValueKey('garage-$id'),
+          label: const Text('Voie de garage', style: TextStyle(fontSize: 12)),
+          visualDensity: VisualDensity.compact,
+          selected: s.voieDeGarage(id),
+          onSelected: (v) => setState(() => s.reglerVoieDeGarage(id, v)),
+        ),
     ]);
     // V4 : les autres lignes sont estompées mais restent commandables.
     return Opacity(opacity: isolee == null || isolee == id ? 1 : 0.4, child: bloc);
