@@ -649,9 +649,9 @@ class LayoutPainter extends CustomPainter {
       if (r == null || !faits.add(r.id)) continue;
       final mesures = [for (final ch in cheminsDe(c.def(r.defId)).centres) ...ch.computeMetrics()];
       if (mesures.isEmpty) continue;
-      final milieu = mesures.first.getTangentForOffset(mesures.first.length / 2)?.position;
+      final milieu = mesures.first.getTangentForOffset(mesures.first.length / 2);
       if (milieu == null) continue;
-      final o = rotateOffset(milieu, r.cap) + Offset(r.x, r.y);
+      final o = rotateOffset(milieu.position, r.cap) + Offset(r.x, r.y);
       final tp = TextPainter(
         text: TextSpan(
             text: ' ${l.vers > k.altitude ? '↑' : '↓'} ${l.vers.toStringAsFixed(0)} mm ',
@@ -662,7 +662,12 @@ class LayoutPainter extends CustomPainter {
                 backgroundColor: p.etiquetteFond)),
         textDirection: TextDirection.ltr,
       )..layout();
-      tp.paint(canvas, o - Offset(tp.width / 2, tp.height / 2));
+      // À côté du rail (au-dessus ou à droite), pour laisser voir le pointillé.
+      final v = rotateOffset(milieu.vector, r.cap);
+      var n = Offset(-v.dy, v.dx);
+      if (n.dy > 0.1 || (n.dy.abs() <= 0.1 && n.dx < 0)) n = -n;
+      final ecart = 20 + 4 * px + (n.dx.abs() * tp.width + n.dy.abs() * tp.height) / 2;
+      tp.paint(canvas, o + n * ecart - Offset(tp.width / 2, tp.height / 2));
       tp.dispose();
     }
   }
