@@ -1,10 +1,11 @@
 // Version de l'application et du format de fichier.
 // À incrémenter à chaque livraison (V1.2, V1.3, V2…), avec « version » dans
-// pubspec.yaml (versionName Android = 6.6.0).
+// pubspec.yaml (versionName Android = 6.7.0).
 const String kNomApp = 'Réseaux';
-const String kVersionApp = 'V6.6';
+const String kVersionApp = 'V6.7';
 
 /// Version du format JSON des projets et des catalogues.
+/// 6.7 : zones « auto » créées par le rangement du câblage.
 /// 6.6 : aucun champ nouveau (niveaux séparés).
 /// 6.5.3 : aucun champ nouveau (blocs : éléments situés sur le plan).
 /// 6.5 : aucun champ nouveau (routage des fils, étiquettes, zones déplaçables).

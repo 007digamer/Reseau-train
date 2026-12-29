@@ -107,7 +107,8 @@ const Color _kPlus = Color(0xFFD93A2B);
 const Color _kMoins = Color(0xFF2B6FD9);
 
 class LayoutPainter extends CustomPainter {
-  LayoutPainter(this.c, {this.lectureSeule = false, this.couche}) : super(repaint: Listenable.merge([c, selectionLignes]));
+  LayoutPainter(this.c, {this.lectureSeule = false, this.couche, this.cadrage})
+      : super(repaint: Listenable.merge([c, selectionLignes]));
   final EditorController c;
 
   /// Vue de la simulation : pas de sélection, de poignée ni d'extrémités.
@@ -116,12 +117,20 @@ class LayoutPainter extends CustomPainter {
   /// V6.6 : niveaux séparés — ne dessiner que ce niveau (rampes estompées).
   final CoucheNiveau? couche;
 
+  /// V6.7 : cadrage propre à ce dessin.
+  final Cadrage? cadrage;
+
   bool _montre(String rail) => couche?.pleins.contains(rail) ?? true;
 
   Pal get p => c.pal;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final k = cadrage;
+    k == null ? _peindre(canvas, size) : c.avecCadrage(k, () => _peindre(canvas, size));
+  }
+
+  void _peindre(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = p.canvas);
     final px = 1 / c.scale; // 1 pixel écran en mm
     final vue = Rect.fromPoints(
@@ -144,9 +153,24 @@ class LayoutPainter extends CustomPainter {
     }
     final details = c.scale >= 0.6;
     final marge = kLargeurBallast + 20 * px;
+    bool dansLaVue(RailInstance r) =>
+        vue.inflate(c.def(r.defId).rayonEnglobant + marge).contains(Offset(r.x, r.y));
+    // V6.7 : le reste des rampes est à peine visible, le rail suivant en pointillé.
+    final suivants = k?.suivants ?? const <String>{};
+    if (k != null) {
+      canvas.saveLayer(null, Paint()..color = const Color(0x26000000));
+      for (final r in rails) {
+        if (k.pales.contains(r.id) && !suivants.contains(r.id) && dansLaVue(r)) _rail(canvas, r, px, false);
+      }
+      canvas.restore();
+      for (final r in rails) {
+        if (suivants.contains(r.id)) _pointille(canvas, r, px);
+      }
+      rails.removeWhere((r) => k.pales.contains(r.id));
+    }
     for (final r in rails) {
       // Rail entièrement hors de l'écran : rien à dessiner.
-      if (!vue.inflate(c.def(r.defId).rayonEnglobant + marge).contains(Offset(r.x, r.y))) continue;
+      if (!dansLaVue(r)) continue;
       _rail(canvas, r, px, details);
     }
     if (!lectureSeule) {
@@ -595,22 +619,39 @@ class LayoutPainter extends CustomPainter {
     }
   }
 
-  /// V6.6 : là où une rampe quitte le niveau, flèche et altitude d'arrivée.
+  /// V6.7 : le rail qui quitte le niveau, en pointillé.
+  void _pointille(Canvas canvas, RailInstance r, double px) {
+    final trait = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(9.0, 2.5 * px)
+      ..color = p.accent;
+    final plein = math.max(18.0, 6 * px), vide = math.max(12.0, 4 * px);
+    canvas.save();
+    canvas.translate(r.x, r.y);
+    canvas.rotate(r.cap * kDegToRad);
+    for (final chemin in cheminsDe(c.def(r.defId)).centres) {
+      for (final m in chemin.computeMetrics()) {
+        for (var d = 0.0; d < m.length; d += plein + vide) {
+          canvas.drawPath(m.extractPath(d, math.min(m.length, d + plein)), trait);
+        }
+      }
+    }
+    canvas.restore();
+  }
+
+  /// V6.7 : sur le rail en pointillé, flèche et altitude du niveau atteint.
   void _liaisons(Canvas canvas, double px) {
     final k = couche;
     if (k == null) return;
+    final faits = <String>{};
     for (final l in k.liaisons) {
-      final r = c.rail(l.rail);
-      if (r == null) continue;
-      final o = c.def(r.defId).connecteurs[l.connecteur].pose.toWorld(r.pose).offset;
-      final rayon = math.max(14.0, 7 * px);
-      canvas.drawCircle(
-          o,
-          rayon,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = math.max(3.0, 2 * px)
-            ..color = p.accent);
+      final r = c.rail(l.suivant);
+      if (r == null || !faits.add(r.id)) continue;
+      final mesures = [for (final ch in cheminsDe(c.def(r.defId)).centres) ...ch.computeMetrics()];
+      if (mesures.isEmpty) continue;
+      final milieu = mesures.first.getTangentForOffset(mesures.first.length / 2)?.position;
+      if (milieu == null) continue;
+      final o = rotateOffset(milieu, r.cap) + Offset(r.x, r.y);
       final tp = TextPainter(
         text: TextSpan(
             text: ' ${l.vers > k.altitude ? '↑' : '↓'} ${l.vers.toStringAsFixed(0)} mm ',
@@ -621,7 +662,7 @@ class LayoutPainter extends CustomPainter {
                 backgroundColor: p.etiquetteFond)),
         textDirection: TextDirection.ltr,
       )..layout();
-      tp.paint(canvas, o + Offset(-tp.width / 2, rayon + 2 * px));
+      tp.paint(canvas, o - Offset(tp.width / 2, tp.height / 2));
       tp.dispose();
     }
   }

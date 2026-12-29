@@ -402,7 +402,7 @@ final Chapitre kGuide = Chapitre('racine', 'Guide complet', enfants: [
     chemin('Simulation (hors plein écran) › icône « Programmes par blocs »'),
     puces([
       '**Créer un programme**, renommer, supprimer ; choisir la **carte cible**.',
-      '**Palette** : toucher un bloc l\'insère à l\'emplacement « + » ; maintenir pour le glisser dans un script.',
+      '**Palette** : glisser un bloc dans un script ; le ramener sur la palette le supprime.',
       '**Événements** (catégorie jaune) : un script commence par un événement de départ (sinon il est ignoré).',
       '**Exécuter / Arrêter** ; **Code Arduino** pour le voir, le copier ou l\'enregistrer.',
       '**Simulation** : une zone indique le temps, la vitesse (×), les détecteurs à toucher, l\'état des sections, aiguillages, relais, lumières, variables et un journal.',

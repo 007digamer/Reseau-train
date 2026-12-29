@@ -211,8 +211,12 @@ class ZoneCablage {
   /// Sections (cantons) du plan desservies par cette zone : leurs aiguillages,
   /// détecteurs, feux et passages sont câblés sur les cartes de la zone.
   final Set<String> sections;
+
+  /// V6.7 : créée par « Ranger » (recréée au rangement suivant tant qu'on ne
+  /// l'a ni modifiée ni déplacée).
+  bool auto;
   ZoneCablage(this.id, this.nom, this.x, this.y, this.largeur, this.hauteur,
-      {this.couleur = 0xFF2E86C1, Set<String>? sections})
+      {this.couleur = 0xFF2E86C1, Set<String>? sections, this.auto = false})
       : sections = sections ?? {};
 
   Rect get rect => Rect.fromLTWH(x, y, largeur, hauteur);
@@ -227,6 +231,7 @@ class ZoneCablage {
         'hauteur': hauteur,
         'couleur': couleur,
         if (sections.isNotEmpty) 'sections': sections.toList()..sort(),
+        if (auto) 'auto': true,
       };
   factory ZoneCablage.fromJson(Map<String, dynamic> j) => ZoneCablage(
         '${j['id']}',
@@ -237,6 +242,7 @@ class ZoneCablage {
         _d(j['hauteur'], 150),
         couleur: j['couleur'] is num ? (j['couleur'] as num).toInt() : 0xFF2E86C1,
         sections: {for (final e in _l(j['sections'])) '$e'},
+        auto: j['auto'] == true,
       );
 }
 

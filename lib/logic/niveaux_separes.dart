@@ -10,9 +10,12 @@ const double _kTol = 0.5; // mm
 
 /// Raccord entre une voie du niveau et une voie de liaison (rampe).
 class Liaison {
-  const Liaison(this.rail, this.connecteur, this.vers);
+  const Liaison(this.rail, this.connecteur, this.vers, this.suivant);
   final String rail;
   final int connecteur;
+
+  /// V6.7 : premier rail de la liaison, dessiné en pointillé.
+  final String suivant;
 
   /// Altitude atteinte en suivant la liaison (mm).
   final double vers;
@@ -29,6 +32,9 @@ class CoucheNiveau {
   /// Rampes qui partent de ce niveau ou y arrivent : dessinées estompées.
   final Set<String> pales = {};
   final List<Liaison> liaisons = [];
+
+  /// Rails de liaison raccordés directement au niveau.
+  Set<String> get suivants => {for (final l in liaisons) l.suivant};
 }
 
 List<CoucheNiveau> separerNiveaux(Layout l, DefResolver def, Topologie topo) {
@@ -116,7 +122,7 @@ List<CoucheNiveau> separerNiveaux(Layout l, DefResolver def, Topologie topo) {
       for (final id in k.pleins) {
         for (final c in def(rails[id]!.defId).connecteurs) {
           final p = topo.partenaire[cleConn(id, c.id)];
-          if (p != null && dans.contains(p.rail)) k.liaisons.add(Liaison(id, c.id, vers));
+          if (p != null && dans.contains(p.rail)) k.liaisons.add(Liaison(id, c.id, vers, p.rail));
         }
       }
     }

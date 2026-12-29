@@ -194,13 +194,61 @@ List<Offset> deplacerSegment(List<Offset> trace, int index, Offset delta) {
   }
   final a = pts[i], b = pts[i + 1];
   final horizontal = _horizontal(b - a);
-  final reperes = [trace.first, trace.last];
-  final v = horizontal
-      ? aimanterValeur(a.dy + delta.dy, reperes.map((e) => e.dy))
-      : aimanterValeur(a.dx + delta.dx, reperes.map((e) => e.dx));
+  final v = cibleSegment(trace, index, delta);
   pts[i] = horizontal ? Offset(a.dx, v) : Offset(v, a.dy);
   pts[i + 1] = horizontal ? Offset(b.dx, v) : Offset(v, b.dy);
   return pts.sublist(1, pts.length - 1);
+}
+
+/// Coordonnée (Y si horizontal, X sinon) où arrive le segment [index] glissé
+/// de [delta].
+double cibleSegment(List<Offset> trace, int index, Offset delta) {
+  final a = trace[index], b = trace[index + 1];
+  return _horizontal(b - a)
+      ? aimanterValeur(a.dy + delta.dy, [trace.first.dy, trace.last.dy])
+      : aimanterValeur(a.dx + delta.dx, [trace.first.dx, trace.last.dx]);
+}
+
+/// V6.7 : index du premier segment de [trace] confondu avec le segment a–b
+/// (fils d'un même tronc, dessinés l'un sur l'autre), sinon -1.
+int segmentConfondu(List<Offset> trace, Offset a, Offset b) {
+  final h = _horizontal(b - a);
+  double fixe(Offset o) => h ? o.dy : o.dx;
+  double long(Offset o) => h ? o.dx : o.dy;
+  final de = math.min(long(a), long(b)), jusqua = math.max(long(a), long(b));
+  for (var i = 0; i + 1 < trace.length; i++) {
+    final p = trace[i], q = trace[i + 1];
+    if ((fixe(p) - fixe(a)).abs() > 0.5 || (fixe(q) - fixe(a)).abs() > 0.5) continue;
+    final commun = math.min(jusqua, math.max(long(p), long(q))) - math.max(de, math.min(long(p), long(q)));
+    if (commun > 1) return i;
+  }
+  return -1;
+}
+
+/// V6.7 : [trace] suit le tronc a–b déplacé à la coordonnée [v]. Retourne ses
+/// nouveaux coudes.
+List<Offset> suivreTronc(List<Offset> trace, Offset a, Offset b, double v) {
+  var t = List<Offset>.of(trace);
+  final h = _horizontal(b - a);
+  if ((v - (h ? a.dy : a.dx)).abs() > 0.01) {
+    for (var n = 0; n < 4; n++) {
+      final i = segmentConfondu(t, a, b);
+      if (i < 0) break;
+      final d = h ? Offset(0, v - t[i].dy) : Offset(v - t[i].dx, 0);
+      final brut = deplacerSegment(t, i, d);
+      // Même coordonnée que le fil glissé, sans nouvel aimantage.
+      final ancien = h ? t[i].dy + d.dy : t[i].dx + d.dx;
+      t = [
+        t.first,
+        for (final p in brut)
+          h
+              ? ((p.dy - ancien).abs() <= kGrilleFil ? Offset(p.dx, v) : p)
+              : ((p.dx - ancien).abs() <= kGrilleFil ? Offset(v, p.dy) : p),
+        t.last,
+      ];
+    }
+  }
+  return t.sublist(1, t.length - 1);
 }
 
 /// Nettoie les coudes après un déplacement de segment.

@@ -1,6 +1,9 @@
 // V2 — Programmation par blocs (style Scratch) : palette par catégories,
-// scripts empilés, glisser-déposer (appui long) ou toucher un emplacement « + »
-// puis un bloc de la palette. Exécution dans la simulation et export Arduino.
+// scripts empilés. V6.7 : tout se fait au glisser-déposer (palette → script,
+// déplacement, palette = corbeille). Exécution simulée et export Arduino.
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -27,10 +30,16 @@ const Map<String, Color> _couleursCategories = {
 
 Color _couleurDe(BlocDef? d) => _couleursCategories[d?.categorie] ?? Colors.grey;
 
+/// Ce qu'on glisse : un bloc et l'endroit d'où il vient.
 class _Charge {
   final Bloc bloc;
-  final List<Bloc>? origine;
-  const _Charge(this.bloc, this.origine);
+  final List<Bloc>? origine; // liste d'un script
+  final Bloc? porteur; // bloc dont c'est la condition
+  final Script? script; // chapeau : tout le script
+  const _Charge(this.bloc, {this.origine, this.porteur, this.script});
+  bool get neuf => origine == null && porteur == null && script == null;
+  bool get chapeau => bloc.def?.forme == FormeBloc.chapeau;
+  bool get condition => bloc.def?.forme == FormeBloc.condition;
 }
 
 class _Slot {
@@ -38,6 +47,56 @@ class _Slot {
   final int index;
   const _Slot(this.liste, this.index);
   bool egal(_Slot? o) => o != null && identical(o.liste, liste) && o.index == index;
+}
+
+/// Glisser immédiat (sans appui long) : il démarre après quelques pixels, un
+/// simple toucher reste un toucher. [horizontal] : au doigt, seul un geste vers
+/// le côté glisse (la palette défile toujours de haut en bas).
+class _Glissable extends Draggable<_Charge> {
+  const _Glissable({
+    required _Charge charge,
+    required super.child,
+    required super.feedback,
+    super.childWhenDragging,
+    super.onDragStarted,
+    super.onDragUpdate,
+    super.onDragCompleted,
+    super.onDraggableCanceled,
+    this.horizontal = false,
+  }) : super(data: charge, dragAnchorStrategy: pointerDragAnchorStrategy, maxSimultaneousDrags: 1);
+  final bool horizontal;
+
+  @override
+  MultiDragGestureRecognizer createRecognizer(GestureMultiDragStartCallback onStart) =>
+      _Reconnaisseur(horizontal)..onStart = onStart;
+}
+
+class _Reconnaisseur extends MultiDragGestureRecognizer {
+  _Reconnaisseur(this.horizontal) : super(debugOwner: null, allowedButtonsFilter: (b) => b == kPrimaryButton);
+  final bool horizontal;
+
+  @override
+  MultiDragPointerState createNewPointerState(PointerDownEvent event) =>
+      _EtatGlisser(event.position, event.kind, gestureSettings, horizontal);
+
+  @override
+  String get debugDescription => 'glisser un bloc';
+}
+
+class _EtatGlisser extends MultiDragPointerState {
+  _EtatGlisser(super.initialPosition, super.kind, super.gestureSettings, this.horizontal);
+  final bool horizontal;
+
+  @override
+  void checkForResolutionAfterMove() {
+    final d = pendingDelta!;
+    if (d.distance <= 6) return;
+    if (horizontal && kind != PointerDeviceKind.mouse && d.dx.abs() <= d.dy.abs()) return;
+    resolve(GestureDisposition.accepted);
+  }
+
+  @override
+  void accepted(GestureMultiDragStartCallback starter) => starter(initialPosition);
 }
 
 class BlocsView extends StatefulWidget {
@@ -51,8 +110,14 @@ class BlocsView extends StatefulWidget {
 
 class _BlocsViewState extends State<BlocsView> {
   String? _progId;
-  _Slot? _slot;
+  _Slot? _survol; // où tombera le bloc glissé
+  Bloc? _fantome; // le bloc glissé, montré à sa future place
+  bool _enGlisse = false;
   Bloc? _sel;
+  final ScrollController _scrollScripts = ScrollController();
+  final GlobalKey _zoneScripts = GlobalKey();
+  Timer? _defilement;
+  Offset _pointeur = Offset.zero;
   final ScrollController _scrollPalette = ScrollController();
 
   EditorController get c => widget.c;
@@ -78,6 +143,8 @@ class _BlocsViewState extends State<BlocsView> {
     c.removeListener(_maj);
     widget.session.removeListener(_maj);
     _scrollPalette.dispose();
+    _scrollScripts.dispose();
+    _defilement?.cancel();
     super.dispose();
   }
 
@@ -97,7 +164,6 @@ class _BlocsViewState extends State<BlocsView> {
     c.appliquer(() => c.layout.programmes.add(Programme(id: id, nom: nom.trim())));
     setState(() {
       _progId = id;
-      _slot = null;
       _sel = null;
     });
   }
@@ -113,16 +179,11 @@ class _BlocsViewState extends State<BlocsView> {
     c.appliquer(() => c.layout.programmes.removeWhere((x) => x.id == p.id));
     setState(() {
       _progId = null;
-      _slot = null;
       _sel = null;
     });
   }
 
-  // ------------------------------------------------------------ insertion
-  void _inserer(List<Bloc> liste, int index, Bloc b) {
-    c.appliquer(() => liste.insert(index.clamp(0, liste.length).toInt(), b));
-  }
-
+  // ------------------------------------------------------------ glisser-déposer
   bool _contient(Bloc b, List<Bloc> liste) {
     for (final x in b.tous()) {
       if (identical(x.corps, liste) || identical(x.sinon, liste)) return true;
@@ -130,11 +191,25 @@ class _BlocsViewState extends State<BlocsView> {
     return false;
   }
 
+  /// Le bloc glissé peut-il entrer dans cette liste ?
+  bool _entre(_Charge ch, List<Bloc> liste) => !ch.chapeau && !ch.condition && !_contient(ch.bloc, liste);
+
+  void _survoler(_Charge ch, List<Bloc> liste, int index) {
+    final s = _Slot(liste, index);
+    if (s.egal(_survol)) return;
+    setState(() {
+      _survol = s;
+      _fantome = ch.bloc;
+    });
+  }
+
+  void _quitter(List<Bloc> liste, int index) {
+    if (_Slot(liste, index).egal(_survol)) setState(() => _survol = null);
+  }
+
   void _deposer(_Charge ch, List<Bloc> liste, int index) {
+    if (!_entre(ch, liste)) return;
     final b = ch.bloc;
-    final hat = b.def?.forme == FormeBloc.chapeau;
-    if (hat || b.def?.forme == FormeBloc.condition) return;
-    if (_contient(b, liste)) return;
     c.appliquer(() {
       var i = index;
       final o = ch.origine;
@@ -145,36 +220,149 @@ class _BlocsViewState extends State<BlocsView> {
           if (identical(o, liste) && k < i) i--;
         }
       }
-      liste.insert(i.clamp(0, liste.length).toInt(), ch.origine == null ? b.copie() : b);
+      liste.insert(i.clamp(0, liste.length).toInt(), ch.neuf ? b.copie() : b);
     });
-    setState(() => _slot = null);
   }
 
-  void _toucherPalette(BlocDef d, Programme p) {
-    if (d.forme == FormeBloc.chapeau) {
-      final s = Script(blocs: [Bloc.nouveau(d.type)]);
-      c.appliquer(() => p.scripts.add(s));
-      setState(() => _slot = _Slot(s.blocs, 1));
-      return;
-    }
-    if (d.forme == FormeBloc.condition) {
-      final cible = _sel;
-      if (cible != null && kBlocsAvecCondition.contains(cible.type)) {
-        c.appliquer(() => cible.cond = Bloc.nouveau(d.type));
-      } else {
-        _message('Sélectionnez d\'abord un bloc « Si / Attendre jusqu\'à / Répéter jusqu\'à » (toucher son libellé), ou touchez « condition ».');
-      }
-      return;
-    }
-    final s = _slot;
-    if (s == null) {
-      _message('Touchez un emplacement « + » dans un script, ou maintenez le bloc pour le glisser.');
-      return;
-    }
-    final b = Bloc.nouveau(d.type);
-    _inserer(s.liste, s.index, b);
-    setState(() => _slot = _Slot(s.liste, s.index + 1));
+  void _deposerCondition(_Charge ch, Bloc cible) {
+    if (identical(ch.porteur, cible)) return;
+    c.appliquer(() {
+      cible.cond = ch.neuf ? ch.bloc.copie() : ch.bloc;
+      ch.porteur?.cond = null;
+    });
   }
+
+  /// Chapeau : nouveau script, ou script existant déplacé avant [avant].
+  void _deposerScript(_Charge ch, Programme p, {Script? avant}) {
+    if (identical(ch.script, avant) && avant != null) return;
+    c.appliquer(() {
+      final s = ch.script ?? Script(blocs: [ch.bloc.copie()]);
+      p.scripts.remove(s);
+      final i = avant == null ? -1 : p.scripts.indexOf(avant);
+      i < 0 ? p.scripts.add(s) : p.scripts.insert(i, s);
+    });
+  }
+
+  void _supprimerCharge(_Charge ch, Programme p) {
+    c.appliquer(() {
+      if (ch.script != null) p.scripts.remove(ch.script);
+      ch.porteur?.cond = null;
+      ch.origine?.removeWhere((x) => identical(x, ch.bloc));
+    });
+    if (identical(_sel, ch.bloc)) setState(() => _sel = null);
+  }
+
+  void _debutGlisser(_Charge ch) {
+    setState(() {
+      _enGlisse = true;
+      _fantome = ch.bloc;
+      _survol = null;
+    });
+    // Défile quand le bloc approche du haut ou du bas.
+    _pointeur = Offset.zero;
+    _defilement?.cancel();
+    _defilement = Timer.periodic(const Duration(milliseconds: 30), (_) {
+      final box = _zoneScripts.currentContext?.findRenderObject() as RenderBox?;
+      if (box == null || !_scrollScripts.hasClients || _pointeur == Offset.zero) return;
+      final p = box.globalToLocal(_pointeur);
+      if (p.dx < 0 || p.dx > box.size.width) return;
+      final v = p.dy < 48 ? -14.0 : (p.dy > box.size.height - 48 ? 14.0 : 0.0);
+      if (v == 0) return;
+      final pos = _scrollScripts.position;
+      _scrollScripts.jumpTo((pos.pixels + v).clamp(pos.minScrollExtent, pos.maxScrollExtent).toDouble());
+    });
+  }
+
+  void _finGlisser() {
+    _defilement?.cancel();
+    if (mounted) {
+      setState(() {
+        _enGlisse = false;
+        _survol = null;
+        _fantome = null;
+      });
+    }
+  }
+
+  Widget _apercu(Bloc b) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(color: _couleurDe(b.def), borderRadius: BorderRadius.circular(6)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: _libelle(b)),
+      );
+
+  Widget _glissable(_Charge ch, Widget enfant, {Widget? pendant, bool horizontal = false}) => _Glissable(
+        charge: ch,
+        horizontal: horizontal,
+        onDragStarted: () => _debutGlisser(ch),
+        onDragUpdate: (d) => _pointeur = d.globalPosition,
+        // Ces deux rappels restent appelés même si le bloc d'origine a disparu.
+        onDragCompleted: _finGlisser,
+        onDraggableCanceled: (_, __) => _finGlisser(),
+        childWhenDragging: pendant,
+        feedback: Transform.translate(
+          offset: const Offset(-14, -16),
+          child: Material(
+            color: Colors.transparent,
+            child: Opacity(opacity: 0.9, child: _apercu(ch.bloc)),
+          ),
+        ),
+        child: enfant,
+      );
+
+  /// Un bloc entier sert de cible : moitié haute = avant, moitié basse = après
+  /// (ou au début du corps pour une boucle / un « si »).
+  Widget _cibleBloc(Widget enfant, Bloc b, List<Bloc> parent) {
+    final forme = b.def?.forme;
+    (List<Bloc>, int) place(BuildContext ctx, Offset global) {
+      final box = ctx.findRenderObject() as RenderBox;
+      final bas = box.globalToLocal(global).dy > box.size.height / 2;
+      final i = parent.indexWhere((x) => identical(x, b));
+      if (!bas && forme != FormeBloc.chapeau) return (parent, i);
+      if (forme == FormeBloc.c || forme == FormeBloc.cSinon) return (b.corps, 0);
+      return (parent, i + 1);
+    }
+
+    return Builder(
+      builder: (ctx) => DragTarget<_Charge>(
+        onWillAcceptWithDetails: (d) => d.data.condition
+            ? kBlocsAvecCondition.contains(b.type) && !identical(d.data.porteur, b)
+            : !identical(d.data.bloc, b) && _entre(d.data, parent),
+        onMove: (d) {
+          if (d.data.condition) return;
+          final (l, i) = place(ctx, d.offset);
+          if (_entre(d.data, l)) _survoler(d.data, l, i);
+        },
+        onLeave: (_) {
+          if (_survol != null) setState(() => _survol = null);
+        },
+        onAcceptWithDetails: (d) {
+          if (d.data.condition) {
+            _deposerCondition(d.data, b);
+          } else {
+            final (l, i) = place(ctx, d.offset);
+            _deposer(d.data, l, i);
+          }
+        },
+        builder: (_, cand, __) => DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(6),
+            border: cand.isNotEmpty && cand.first!.condition ? Border.all(color: Colors.white, width: 3) : null,
+          ),
+          child: enfant,
+        ),
+      ),
+    );
+  }
+
+  /// Zone qui ajoute à la fin d'une liste (corps d'une boucle, fin d'un script).
+  Widget _cibleFin(Widget enfant, List<Bloc> liste) => DragTarget<_Charge>(
+        onWillAcceptWithDetails: (d) => _entre(d.data, liste),
+        onMove: (d) => _survoler(d.data, liste, liste.length),
+        onLeave: (d) => _quitter(liste, liste.length),
+        onAcceptWithDetails: (d) => _deposer(d.data, liste, liste.length),
+        builder: (_, __, ___) => enfant,
+      );
 
   void _message(String t) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t), duration: const Duration(seconds: 4)));
@@ -404,14 +592,17 @@ class _BlocsViewState extends State<BlocsView> {
       return GestureDetector(
         onTap: () => _choisirCondition(b),
         child: DragTarget<_Charge>(
-          onWillAcceptWithDetails: (d) => d.data.bloc.def?.forme == FormeBloc.condition,
-          onAcceptWithDetails: (d) => c.appliquer(() => b.cond = d.data.bloc.copie()),
+          onWillAcceptWithDetails: (d) => d.data.condition,
+          onAcceptWithDetails: (d) => _deposerCondition(d.data, b),
           builder: (ctx, cand, _) => Container(
             margin: const EdgeInsets.symmetric(horizontal: 4),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
             decoration: BoxDecoration(
-              color: Colors.black.withAlpha(cand.isNotEmpty ? 0x55 : 0x33),
+              color: Colors.black.withAlpha(cand.isNotEmpty ? 0x66 : 0x33),
               borderRadius: BorderRadius.circular(12),
+              border: _enGlisse && _fantome?.def?.forme == FormeBloc.condition
+                  ? Border.all(color: Colors.white, width: 2)
+                  : null,
             ),
             child: const Text('condition ?', style: TextStyle(color: Colors.white70, fontSize: 13)),
           ),
@@ -419,66 +610,71 @@ class _BlocsViewState extends State<BlocsView> {
       );
     }
     final col = _couleurDe(cond.def);
-    return GestureDetector(
-      onLongPress: () => c.appliquer(() => b.cond = null),
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 4),
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(color: col, borderRadius: BorderRadius.circular(14)),
-        child: Row(mainAxisSize: MainAxisSize.min, children: _libelle(cond)),
-      ),
-    );
+    Widget pastille() => Container(
+          margin: const EdgeInsets.symmetric(horizontal: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(color: col, borderRadius: BorderRadius.circular(14)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: _libelle(cond)),
+        );
+    return _glissable(_Charge(cond, porteur: b), pastille(), pendant: Opacity(opacity: 0.3, child: pastille()));
   }
 
   Widget _slotW(List<Bloc> liste, int index) {
     final p = Pal.of(context);
-    final actif = _slot != null && _slot!.egal(_Slot(liste, index));
+    final actif = _Slot(liste, index).egal(_survol);
+    final f = _fantome;
     return DragTarget<_Charge>(
-      onWillAcceptWithDetails: (d) =>
-          d.data.bloc.def?.forme != FormeBloc.chapeau &&
-          d.data.bloc.def?.forme != FormeBloc.condition &&
-          !_contient(d.data.bloc, liste),
+      key: ValueKey('slot-${identityHashCode(liste)}-$index'),
+      onWillAcceptWithDetails: (d) => _entre(d.data, liste),
+      onMove: (d) => _survoler(d.data, liste, index),
+      onLeave: (d) => _quitter(liste, index),
       onAcceptWithDetails: (d) => _deposer(d.data, liste, index),
-      builder: (ctx, cand, _) => GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => setState(() => _slot = actif ? null : _Slot(liste, index)),
-        child: Container(
-          height: cand.isNotEmpty ? 26 : (actif ? 22 : 14),
-          margin: const EdgeInsets.symmetric(vertical: 1),
-          alignment: Alignment.centerLeft,
-          child: Container(
-            height: cand.isNotEmpty || actif ? 6 : 2,
-            width: cand.isNotEmpty || actif ? 120 : 28,
-            decoration: BoxDecoration(
-              color: cand.isNotEmpty || actif ? p.accent : p.bordure,
-              borderRadius: BorderRadius.circular(3),
-            ),
-          ),
-        ),
+      builder: (ctx, cand, _) => ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 14, minWidth: 180),
+        child: actif && f != null
+            ? Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Opacity(opacity: 0.45, child: IgnorePointer(child: _apercu(f))),
+              )
+            : Align(
+                alignment: Alignment.centerLeft,
+                widthFactor: 1,
+                heightFactor: 1,
+                child: Container(
+                  margin: const EdgeInsets.symmetric(vertical: 5),
+                  height: 4,
+                  width: _enGlisse ? 160 : 28,
+                  decoration: BoxDecoration(
+                    color: _enGlisse ? p.accent.withAlpha(0x55) : p.bordure,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+              ),
       ),
     );
   }
 
-  Widget _liste(List<Bloc> blocs, {bool racineScript = false}) {
+  Widget _liste(List<Bloc> blocs, {Script? script}) {
     final enfants = <Widget>[];
-    final debut = racineScript && blocs.isNotEmpty && blocs.first.def?.forme == FormeBloc.chapeau ? 1 : 0;
+    final debut = script != null && blocs.isNotEmpty && blocs.first.def?.forme == FormeBloc.chapeau ? 1 : 0;
     for (var i = 0; i < blocs.length; i++) {
       if (i >= debut) enfants.add(_slotW(blocs, i));
-      enfants.add(_blocW(blocs[i], blocs));
+      enfants.add(_blocW(blocs[i], blocs, script: i < debut ? script : null));
     }
     enfants.add(_slotW(blocs, blocs.length));
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: enfants);
   }
 
-  Widget _blocW(Bloc b, List<Bloc> parent) {
+  /// [script] : ce bloc est le chapeau de ce script.
+  Widget _blocW(Bloc b, List<Bloc> parent, {Script? script}) {
     final d = b.def;
     final col = _couleurDe(d);
     final sel = identical(_sel, b);
     final forme = d?.forme ?? FormeBloc.instruction;
-    Widget tete({bool cond = false}) => GestureDetector(
+    Widget tete() => GestureDetector(
           onTap: () => setState(() => _sel = sel ? null : b),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
             decoration: BoxDecoration(
               color: col,
               borderRadius: forme == FormeBloc.chapeau
@@ -495,18 +691,24 @@ class _BlocsViewState extends State<BlocsView> {
           ),
         );
 
-    Widget contenu;
-    if (forme == FormeBloc.c || forme == FormeBloc.cSinon) {
-      contenu = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        tete(),
-        Padding(
+    Widget corps(List<Bloc> l) => Padding(
           padding: const EdgeInsets.only(left: 14),
-          child: Container(
-            padding: const EdgeInsets.only(left: 8),
-            decoration: BoxDecoration(border: Border(left: BorderSide(color: col, width: 6))),
-            child: _liste(b.corps),
+          child: _cibleFin(
+            Container(
+              padding: const EdgeInsets.only(left: 8),
+              decoration: BoxDecoration(border: Border(left: BorderSide(color: col, width: 6))),
+              child: _liste(l),
+            ),
+            l,
           ),
-        ),
+        );
+
+    Widget contenu() {
+      final entete = _cibleBloc(tete(), b, parent);
+      if (forme != FormeBloc.c && forme != FormeBloc.cSinon) return entete;
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        entete,
+        corps(b.corps),
         if (forme == FormeBloc.cSinon) ...[
           Container(
             margin: const EdgeInsets.only(top: 2),
@@ -514,40 +716,20 @@ class _BlocsViewState extends State<BlocsView> {
             decoration: BoxDecoration(color: col, borderRadius: BorderRadius.circular(6)),
             child: _t('sinon'),
           ),
-          Padding(
-            padding: const EdgeInsets.only(left: 14),
-            child: Container(
-              padding: const EdgeInsets.only(left: 8),
-              decoration: BoxDecoration(border: Border(left: BorderSide(color: col, width: 6))),
-              child: _liste(b.sinon),
-            ),
-          ),
+          corps(b.sinon),
         ],
         Container(
           width: 60,
-          height: 8,
+          height: 10,
           decoration: BoxDecoration(color: col, borderRadius: const BorderRadius.vertical(bottom: Radius.circular(6))),
         ),
       ]);
-    } else {
-      contenu = tete();
     }
-    if (forme == FormeBloc.chapeau) return contenu;
-    return LongPressDraggable<_Charge>(
-      data: _Charge(b, parent),
-      feedback: Material(
-        color: Colors.transparent,
-        child: Opacity(
-          opacity: 0.85,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(color: col, borderRadius: BorderRadius.circular(6)),
-            child: Row(mainAxisSize: MainAxisSize.min, children: _libelle(b)),
-          ),
-        ),
-      ),
-      childWhenDragging: Opacity(opacity: 0.3, child: contenu),
-      child: contenu,
+
+    return _glissable(
+      _Charge(b, origine: script == null ? parent : null, script: script),
+      contenu(),
+      pendant: IgnorePointer(child: Opacity(opacity: 0.3, child: contenu())),
     );
   }
 
@@ -557,7 +739,7 @@ class _BlocsViewState extends State<BlocsView> {
     final defs = [
       for (final k in kCategoriesBlocs) ...kBlocs.where((d) => d.categorie == k),
     ];
-    return Container(
+    final contenu = Container(
       width: 220,
       decoration: BoxDecoration(color: pal.surface, border: Border(right: BorderSide(color: pal.bordure))),
       child: Column(children: [
@@ -585,10 +767,10 @@ class _BlocsViewState extends State<BlocsView> {
                 controller: _scrollPalette,
                 padding: const EdgeInsets.all(8),
                 children: [
-                  for (final d in defs) _blocPalette(d, p),
+                  for (final d in defs) _blocPalette(d),
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
-                    child: Text('Toucher : insérer à l\'emplacement « + ».\nMaintenir : glisser dans un script.',
+                    child: Text('Glisser un bloc dans un script.\nLe ramener ici le supprime.',
                         style: TextStyle(fontSize: 11, color: pal.texteFaible)),
                   ),
                 ]),
@@ -598,39 +780,45 @@ class _BlocsViewState extends State<BlocsView> {
     );
   }
 
-  Widget _blocPalette(BlocDef d, Programme p) {
+  Widget _corbeille(Programme p, Pal pal, Widget contenu) => DragTarget<_Charge>(
+        onWillAcceptWithDetails: (d) => !d.data.neuf,
+        onAcceptWithDetails: (d) => _supprimerCharge(d.data, p),
+        builder: (_, cand, __) => Stack(children: [
+          contenu,
+          if (cand.isNotEmpty)
+            Positioned.fill(
+              child: ColoredBox(
+                color: pal.danger.withAlpha(0xD0),
+                child: const Center(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.delete_outline, color: Colors.white, size: 40),
+                    Text('Lâcher pour supprimer', style: TextStyle(color: Colors.white)),
+                  ]),
+                ),
+              ),
+            ),
+        ]),
+      );
+
+  Widget _blocPalette(BlocDef d) {
     final texte = d.libelle.replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) => '…');
+    final forme = Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: _couleurDe(d),
+        borderRadius: d.forme == FormeBloc.chapeau
+            ? const BorderRadius.vertical(top: Radius.circular(14), bottom: Radius.circular(5))
+            : (d.forme == FormeBloc.condition ? BorderRadius.circular(14) : BorderRadius.circular(5)),
+      ),
+      child: Text(texte, style: const TextStyle(color: Colors.white, fontSize: 13)),
+    );
     return Padding(
+      key: ValueKey('palette-${d.type}'),
       padding: const EdgeInsets.only(bottom: 6),
       child: Tooltip(
         message: d.aide,
-        child: LongPressDraggable<_Charge>(
-          data: _Charge(Bloc.nouveau(d.type), null),
-          feedback: Material(
-            color: Colors.transparent,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(color: _couleurDe(d), borderRadius: BorderRadius.circular(6)),
-              child: Text(texte, style: const TextStyle(color: Colors.white)),
-            ),
-          ),
-          child: GestureDetector(
-            onTap: () => _toucherPalette(d, p),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              decoration: BoxDecoration(
-                color: _couleurDe(d),
-                borderRadius: d.forme == FormeBloc.chapeau
-                    ? const BorderRadius.vertical(top: Radius.circular(14), bottom: Radius.circular(5))
-                    : (d.forme == FormeBloc.condition
-                        ? BorderRadius.circular(14)
-                        : BorderRadius.circular(5)),
-              ),
-              child: Text(texte, style: const TextStyle(color: Colors.white, fontSize: 13)),
-            ),
-          ),
-        ),
+        child: _glissable(_Charge(Bloc.nouveau(d.type)), forme, horizontal: true),
       ),
     );
   }
@@ -781,8 +969,7 @@ class _BlocsViewState extends State<BlocsView> {
               items: [for (final x in c.layout.programmes) DropdownMenuItem(value: x.id, child: Text(x.nom))],
               onChanged: (v) => setState(() {
                 _progId = v;
-                _slot = null;
-                _sel = null;
+                          _sel = null;
               }),
             ),
           IconButton(tooltip: 'Nouveau programme', onPressed: _nouveauProgramme, icon: const IconeFine(Ic.plus)),
@@ -825,25 +1012,41 @@ class _BlocsViewState extends State<BlocsView> {
             ? Center(
                 child: FilledButton(onPressed: _nouveauProgramme, child: const Text('Créer un programme')))
             : Row(children: [
-                _palette(p, pal),
+                _corbeille(p, pal, _palette(p, pal)),
                 Expanded(
+                  key: _zoneScripts,
                   child: Stack(children: [
                     Positioned.fill(
-                      child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 90), children: [
-                        for (var i = 0; i < p.scripts.length; i++)
+                        // Un chapeau lâché dans le vide crée un script.
+                        child: DragTarget<_Charge>(
+                      onWillAcceptWithDetails: (d) => d.data.chapeau,
+                      onAcceptWithDetails: (d) => _deposerScript(d.data, p),
+                      builder: (_, __, ___) =>
+                          ListView(controller: _scrollScripts, padding: const EdgeInsets.fromLTRB(16, 12, 16, 160), children: [
+                        for (final (i, script) in p.scripts.indexed)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 18),
-                            child: Container(
+                            child: DragTarget<_Charge>(
+                              onWillAcceptWithDetails: (d) =>
+                                  d.data.chapeau || _entre(d.data, script.blocs),
+                              onMove: (d) {
+                                if (!d.data.chapeau) _survoler(d.data, script.blocs, script.blocs.length);
+                              },
+                              onLeave: (_) => _quitter(script.blocs, script.blocs.length),
+                              onAcceptWithDetails: (d) => d.data.chapeau
+                                  ? _deposerScript(d.data, p, avant: script)
+                                  : _deposer(d.data, script.blocs, script.blocs.length),
+                              builder: (_, __, ___) => Container(
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
                                 color: pal.surface,
                                 borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: p.scripts[i].executable ? pal.bordure : pal.attention),
+                                border: Border.all(color: script.executable ? pal.bordure : pal.attention),
                               ),
                               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                                 Row(children: [
                                   Text('Script ${i + 1}', style: TextStyle(fontSize: 11, color: pal.texteFaible)),
-                                  if (!p.scripts[i].executable)
+                                  if (!script.executable)
                                     Text('  — sans événement de départ : ignoré',
                                         style: TextStyle(fontSize: 11, color: pal.attention)),
                                   const Spacer(),
@@ -854,18 +1057,19 @@ class _BlocsViewState extends State<BlocsView> {
                                         child: IconeFine(Ic.poubelle, taille: 16, couleur: pal.danger)),
                                   ),
                                 ]),
-                                _liste(p.scripts[i].blocs, racineScript: true),
+                                _liste(script.blocs, script: script),
                               ]),
+                            ),
                             ),
                           ),
                         if (p.scripts.isEmpty)
                           Padding(
                             padding: const EdgeInsets.all(24),
-                            child: Text('Choisissez un événement (catégorie jaune) dans la palette pour commencer un script.',
+                            child: Text('Glissez ici un événement (jaune) de la palette pour commencer un script.',
                                 style: TextStyle(color: pal.texteDoux)),
                           ),
                       ]),
-                    ),
+                    )),
                     if (_sel != null)
                       Positioned(
                         left: 0,
@@ -929,9 +1133,6 @@ class _BlocsViewState extends State<BlocsView> {
     final l = _parentDe(b, p);
     if (l == null) return;
     c.appliquer(() => l.removeWhere((x) => identical(x, b)));
-    setState(() {
-      _sel = null;
-      _slot = null;
-    });
+    setState(() => _sel = null);
   }
 }

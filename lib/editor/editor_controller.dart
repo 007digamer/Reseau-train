@@ -9,6 +9,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
 import '../logic/signalisation.dart';
+import '../logic/routage.dart';
+import '../model/cablage.dart';
 import '../services/reglages.dart';
 import '../logic/alertes.dart';
 import '../logic/courant.dart';
@@ -47,6 +49,13 @@ class PositionSel {
   const PositionSel(this.x, this.y, this.angle, this.centre);
 }
 
+/// Zoom et décalage d'une vue du plan.
+class Cadrage {
+  Cadrage(this.echelle, this.pan);
+  double echelle;
+  Offset pan;
+}
+
 class EditorController extends ChangeNotifier {
   EditorController({
     required Catalogue catalogue,
@@ -70,6 +79,26 @@ class EditorController extends ChangeNotifier {
   int versionCatalogue = 0;
 
   // --- Vue : écran = monde * scale + pan ---
+  // V6.7 : niveaux séparés — altitudes (mm) masquées et déplacement lié.
+  final Set<int> niveauxCaches = {};
+  bool niveauxSynchro = true;
+
+  /// Exécute [f] avec le cadrage [k] à la place de celui de la vue principale
+  /// (dessins des niveaux séparés), et y reporte les changements.
+  T avecCadrage<T>(Cadrage k, T Function() f) {
+    final s = scale, p = pan;
+    scale = k.echelle;
+    pan = k.pan;
+    try {
+      return f();
+    } finally {
+      k.echelle = scale;
+      k.pan = pan;
+      scale = s;
+      pan = p;
+    }
+  }
+
   double scale = 0.4; // pixels par mm
   Offset pan = const Offset(40, 40);
   Size taille = Size.zero;
@@ -194,11 +223,61 @@ class EditorController extends ChangeNotifier {
         fusion == _cleFusion &&
         maintenant.difference(_tFusion) < const Duration(milliseconds: 1500);
     final avant = fusionner ? null : _encoder();
+    _memoriserAncrages();
     modification();
     if (avant != null) _hist.push(avant);
     _cleFusion = fusion;
     _tFusion = maintenant;
     _apresModification();
+  }
+
+  // V6.7 : les coudes posés à la main suivent leur rail ou leur alimentation.
+  final Map<String, Offset> _ancrages = {};
+
+  Offset? _positionSurPlan(Borne b) {
+    switch (b.genre) {
+      case GenreBorne.composant:
+        return null;
+      case GenreBorne.rail:
+        final r = rail(b.element);
+        final pt = r == null ? null : def(r.defId).pointElectrique(b.broche);
+        return r == null || pt == null
+            ? null
+            : rotateOffset(Offset(pt.x, pt.y), r.cap) + Offset(r.x, r.y);
+      case GenreBorne.alimentation:
+        for (final a in layout.alimentations) {
+          if (a.id != b.element) continue;
+          final pose = poseEmplacement(a.pos);
+          return pose == null ? null : pose.offset + pose.normaleGauche * (b.broche == 'g' ? 9 : -9);
+        }
+        return null;
+    }
+  }
+
+  void _memoriserAncrages() {
+    _ancrages.clear();
+    for (final f in layout.cablage.fils) {
+      if (f.points.isEmpty) continue;
+      for (final b in [f.a, f.b]) {
+        final p = _positionSurPlan(b);
+        if (p != null) _ancrages[b.cle] = p;
+      }
+    }
+  }
+
+  void _suivreAncrages() {
+    if (_ancrages.isEmpty) return;
+    for (final f in layout.cablage.fils) {
+      if (f.points.isEmpty) continue;
+      for (final (debut, b) in [(true, f.a), (false, f.b)]) {
+        final avant = _ancrages[b.cle], apres = _positionSurPlan(b);
+        if (avant == null || apres == null || (avant - apres).distance < 0.01) continue;
+        f.points = debut
+            ? suivreBroche(f.points, avant, apres)
+            : suivreBroche(f.points.reversed.toList(), avant, apres).reversed.toList();
+      }
+    }
+    _ancrages.clear();
   }
 
   /// Incrémenté à chaque modification du plan : sert à invalider les caches
@@ -355,6 +434,7 @@ class EditorController extends ChangeNotifier {
     layout.modifie = DateTime.now();
     topo = calculerTopologie(layout, def);
     courant = calculerCourant(layout, def, topo);
+    _suivreAncrages();
     revision++;
     _materiel = null;
     if (ligneIsolee != null && !topo.sectionsAlimentees.contains(ligneIsolee)) ligneIsolee = null;
@@ -994,6 +1074,7 @@ class EditorController extends ChangeNotifier {
       final r = railSous(monde);
       if (mode == ModeEdition.selection && r != null && selection.contains(r.id)) {
         _snapshotGeste = _encoder();
+      _memoriserAncrages();
         _preparerTransformation(Set.of(selection), centreSelection());
         _geste = _Geste.rotationDoigts;
       } else {
@@ -1009,6 +1090,7 @@ class EditorController extends ChangeNotifier {
       final h = positionPoignee();
       if (h != null && (h - ecran).distance < 28) {
         _snapshotGeste = _encoder();
+      _memoriserAncrages();
         _preparerTransformation(Set.of(selection), centreSelection());
         _angleDepart = _angleEcran(ecran);
         _geste = _Geste.rotation;
@@ -1022,6 +1104,7 @@ class EditorController extends ChangeNotifier {
         }
         marqueurSelectionne = null;
         _snapshotGeste = _encoder();
+      _memoriserAncrages();
         _preparerTransformation(Set.of(selection), centreSelection());
         _departMonde = monde;
         _geste = _Geste.deplacement;
@@ -1045,6 +1128,7 @@ class EditorController extends ChangeNotifier {
     if (m != null) {
       marqueurSelectionne = m;
       _snapshotGeste = _encoder();
+      _memoriserAncrages();
       _geste = _Geste.marqueur;
       notifyListeners();
       return;

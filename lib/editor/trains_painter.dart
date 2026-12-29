@@ -10,14 +10,20 @@ import 'editor_controller.dart';
 import 'etiquettes.dart';
 
 class TrainsPainter extends CustomPainter {
-  TrainsPainter(this.c, {this.couche}) : super(repaint: Listenable.merge([c, c.trainsChange]));
+  TrainsPainter(this.c, {this.couche, this.cadrage}) : super(repaint: Listenable.merge([c, c.trainsChange]));
   final EditorController c;
 
   /// V6.6 : niveaux séparés — seuls les trains de ce niveau (ou de ses rampes).
   final CoucheNiveau? couche;
+  final Cadrage? cadrage;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final k = cadrage;
+    k == null ? _peindre(canvas, size) : c.avecCadrage(k, () => _peindre(canvas, size));
+  }
+
+  void _peindre(Canvas canvas, Size size) {
     final trains = c.suivi.actifs(c.layout);
     if (trains.isEmpty) return;
     final voie = c.planVoie;

@@ -1,0 +1,132 @@
+// V6.7 — Lecture du texte d'une image.
+//  - hors ligne (par défaut) : ML Kit sur Android, OCR de Windows sur PC ;
+//  - en ligne (facultatif) : API Claude avec la clé de l'utilisateur.
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/services.dart';
+import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:path_provider/path_provider.dart';
+
+import 'storage.dart';
+
+const String kModeleParDefaut = 'claude-sonnet-5-6';
+
+class ErreurTranscription implements Exception {
+  ErreurTranscription(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+Future<String> lireHorsLigne(String chemin) async {
+  if (Platform.isAndroid) {
+    final r = TextRecognizer(script: TextRecognitionScript.latin);
+    try {
+      return (await r.processImage(InputImage.fromFilePath(chemin))).text;
+    } finally {
+      await r.close();
+    }
+  }
+  if (Platform.isWindows) {
+    final script = File('${(await getTemporaryDirectory()).path}\\reseaux_ocr.ps1');
+    await script.writeAsString(await rootBundle.loadString('assets/ocr/ocr_windows.ps1'), flush: true);
+    final r = await Process.run(
+      'powershell',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script.path],
+      environment: {'RESEAUX_IMAGE': chemin},
+      stdoutEncoding: utf8,
+      stderrEncoding: utf8,
+    );
+    if (r.exitCode != 0) {
+      throw ErreurTranscription('${r.stderr}'.contains('AUCUNE_LANGUE_OCR')
+          ? 'Windows n\'a aucune langue d\'OCR installée (Paramètres > Langue > options de la langue).'
+          : 'L\'OCR de Windows a échoué : ${'${r.stderr}'.trim().split('\n').first}');
+    }
+    return '${r.stdout}'.replaceAll('\r', '').trim();
+  }
+  throw ErreurTranscription('Lecture hors ligne disponible sur Android et Windows seulement.');
+}
+
+Future<({String cle, String modele})> reglagesEnLigne() async {
+  final p = await Storage.lireParametres();
+  final m = '${p['ocr_modele'] ?? ''}'.trim();
+  return (cle: '${p['ocr_cle'] ?? ''}'.trim(), modele: m.isEmpty ? kModeleParDefaut : m);
+}
+
+Future<void> sauverReglagesEnLigne(String cle, String modele) async {
+  final p = await Storage.lireParametres();
+  p['ocr_cle'] = cle.trim();
+  p['ocr_modele'] = modele.trim();
+  await Storage.sauverParametres(p);
+}
+
+String typeImage(List<int> o) {
+  if (o.length > 3 && o[0] == 0x89 && o[1] == 0x50) return 'image/png';
+  if (o.length > 3 && o[0] == 0x47 && o[1] == 0x49) return 'image/gif';
+  if (o.length > 11 && o[0] == 0x52 && o[1] == 0x49 && o[8] == 0x57) return 'image/webp';
+  return 'image/jpeg';
+}
+
+/// Image réduite à 1600 px : l'envoi coûte moins et reste lisible.
+Future<Uint8List> _reduire(Uint8List octets) async {
+  final tampon = await ui.ImmutableBuffer.fromUint8List(octets);
+  final d = await ui.ImageDescriptor.encoded(tampon);
+  if (math.max(d.width, d.height) <= 1600 && octets.length < 3500000) return octets;
+  final large = d.width >= d.height;
+  final codec = await d.instantiateCodec(targetWidth: large ? 1600 : null, targetHeight: large ? null : 1600);
+  final image = (await codec.getNextFrame()).image;
+  final png = await image.toByteData(format: ui.ImageByteFormat.png);
+  return png!.buffer.asUint8List();
+}
+
+Future<String> lireEnLigne(String chemin, {required String cle, required String modele}) async {
+  if (cle.isEmpty) throw ErreurTranscription('Aucune clé API renseignée.');
+  final octets = await _reduire(await File(chemin).readAsBytes());
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+  try {
+    final req = await client.postUrl(Uri.parse('https://api.anthropic.com/v1/messages'));
+    req.headers
+      ..set('content-type', 'application/json')
+      ..set('x-api-key', cle)
+      ..set('anthropic-version', '2023-06-01');
+    req.add(utf8.encode(jsonEncode({
+      'model': modele,
+      'max_tokens': 4000,
+      'messages': [
+        {
+          'role': 'user',
+          'content': [
+            {
+              'type': 'image',
+              'source': {'type': 'base64', 'media_type': typeImage(octets), 'data': base64Encode(octets)}
+            },
+            {
+              'type': 'text',
+              'text': 'Transcris fidèlement tout le texte de cette page de notice, dans sa langue. '
+                  'Pour chaque schéma, ajoute entre crochets une courte description des repères et des '
+                  'branchements. Réponds uniquement avec la transcription.'
+            },
+          ]
+        }
+      ],
+    })));
+    final rep = await req.close().timeout(const Duration(seconds: 120));
+    final corps = await rep.transform(utf8.decoder).join().timeout(const Duration(seconds: 120));
+    final j = jsonDecode(corps) as Map<String, dynamic>;
+    if (rep.statusCode != 200) {
+      throw ErreurTranscription('Lecture en ligne refusée (${rep.statusCode}) : ${(j['error'] as Map?)?['message']}');
+    }
+    return [
+      for (final b in j['content'] as List)
+        if ((b as Map)['type'] == 'text') '${b['text']}'
+    ].join('\n').trim();
+  } on SocketException {
+    throw ErreurTranscription('Pas de connexion internet.');
+  } finally {
+    client.close(force: true);
+  }
+}

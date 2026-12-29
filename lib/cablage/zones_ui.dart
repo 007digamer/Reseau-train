@@ -10,6 +10,7 @@ import '../logic/extensions.dart';
 import '../model/cablage.dart';
 import '../theme/theme.dart';
 import '../widgets/num_field.dart';
+import 'champ_nom.dart';
 
 const List<int> kCouleursZones = [0xFF2E86C1, 0xFF27AE60, 0xFFE67E22, 0xFF8E44AD, 0xFFC0392B, 0xFF16A085];
 
@@ -62,8 +63,12 @@ class _DialogueZonesState extends State<_DialogueZones> {
   EditorController get c => widget.c;
   Cablage get cab => c.layout.cablage;
 
-  void _maj(void Function() f) {
-    c.appliquer(f);
+  /// [z] : zone modifiée à la main, « Ranger » la garde.
+  void _maj(void Function() f, [ZoneCablage? z]) {
+    c.appliquer(() {
+      z?.auto = false;
+      f();
+    });
     if (mounted) setState(() {});
   }
 
@@ -110,7 +115,7 @@ class _DialogueZonesState extends State<_DialogueZones> {
       z.y = r.top;
       z.largeur = r.width;
       z.hauteur = r.height;
-    });
+    }, z);
   }
 
   Widget _zone(Pal p, ZoneCablage z) {
@@ -126,12 +131,12 @@ class _DialogueZonesState extends State<_DialogueZones> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Expanded(
-              child: TextFormField(
-                key: ValueKey('zone-nom-${z.id}-${z.nom}'),
-                initialValue: z.nom,
-                decoration: decoChamp(context, label: 'Nom de la zone'),
-                onFieldSubmitted: (v) {
-                  if (v.trim().isNotEmpty && v.trim() != z.nom) _maj(() => z.nom = v.trim());
+              child: ChampNom(
+                key: ValueKey('zone-nom-${z.id}'),
+                valeur: z.nom,
+                label: 'Nom de la zone',
+                valider: (v) {
+                  if (v != z.nom && cab.zones.any((e) => identical(e, z))) _maj(() => z.nom = v, z);
                 },
               ),
             ),
@@ -145,7 +150,7 @@ class _DialogueZonesState extends State<_DialogueZones> {
           Wrap(spacing: 8, children: [
             for (final col in kCouleursZones)
               InkWell(
-                onTap: () => _maj(() => z.couleur = col),
+                onTap: () => _maj(() => z.couleur = col, z),
                 child: Container(
                   width: 26,
                   height: 26,
@@ -173,7 +178,7 @@ class _DialogueZonesState extends State<_DialogueZones> {
                 largeur: 100,
                 value: val,
                 onChanged: (v) {
-                  if (v != null && v.roundToDouble() != val.roundToDouble()) _maj(() => set(v));
+                  if (v != null && v.roundToDouble() != val.roundToDouble()) _maj(() => set(v), z);
                 },
               ),
           ]),
@@ -205,7 +210,7 @@ class _DialogueZonesState extends State<_DialogueZones> {
                   key: ValueKey('zone-section-${z.id}-${s.id}'),
                   label: Text(s.nom.isEmpty ? s.id : s.nom, style: const TextStyle(fontSize: 12)),
                   selected: z.sections.contains(s.id),
-                  onSelected: (v) => _maj(() => v ? z.sections.add(s.id) : z.sections.remove(s.id)),
+                  onSelected: (v) => _maj(() => v ? z.sections.add(s.id) : z.sections.remove(s.id), z),
                 ),
             ]),
           const SizedBox(height: 6),

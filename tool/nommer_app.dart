@@ -42,6 +42,18 @@ void main() {
     remplacer(manifeste.path, RegExp(r'<application'),
         '<queries><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent></queries>\n    <application');
   }
+  // V6.7 : ML Kit (lecture de texte) ne livre que l'écriture latine ; sans ces
+  // règles, la réduction du code s'arrête sur les autres classes absentes.
+  final regles = File('android/app/proguard-rules.pro');
+  if (regles.parent.existsSync()) {
+    final avant = regles.existsSync() ? regles.readAsStringSync() : '';
+    if (!avant.contains('com.google.mlkit.vision.text')) {
+      regles.writeAsStringSync('$avant\n${[
+        for (final e in ['chinese', 'devanagari', 'japanese', 'korean'])
+          '-dontwarn com.google.mlkit.vision.text.$e.**'
+      ].join('\n')}\n');
+    }
+  }
   // Windows : titre de la fenêtre (échappement é pour le source C++).
   remplacer('windows/runner/main.cpp', RegExp(r'L"reseaux"'), r'L"Réseaux"');
   // Windows : description du fichier .exe.

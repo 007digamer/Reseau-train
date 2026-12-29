@@ -23,6 +23,7 @@ import '../logic/alertes.dart';
 import '../logic/alertes_collecte.dart';
 import '../logic/cablage_validation.dart';
 import '../logic/extensions.dart';
+import '../logic/rangement.dart';
 import '../logic/sim_session.dart';
 import '../screens/alertes_ui.dart';
 import '../logic/reseau_electrique.dart';
@@ -40,6 +41,8 @@ import '../widgets/num_field.dart';
 import 'assistant_perso.dart';
 import 'autocablage_ui.dart';
 import 'montage_ui.dart';
+import 'champ_nom.dart';
+import 'rangement_ui.dart';
 import 'zones_ui.dart';
 
 part 'cablage_painter.dart';
@@ -126,6 +129,10 @@ class _CablageViewState extends State<CablageView> {
   Offset _origineComp = Offset.zero;
   Map<String, List<Offset>> _origineFils = {};
   List<Offset> _traceOrigine = const [];
+  // V6.7 : fils à retracer pendant le glissement (réseaux touchés) et fils du
+  // même tronc qui suivent le fil glissé.
+  final Set<String> _mobiles = {};
+  final Map<String, List<Offset>> _suiveurs = {};
 
   EditorController get c => widget.c;
   Cablage get cab => c.layout.cablage;
@@ -219,7 +226,7 @@ class _CablageViewState extends State<CablageView> {
   List<Offset>? _trace(Fil f) {
     // Pendant un glissement, les fils concernés suivent en tracé simple ; le
     // routage d'ensemble reprend au relâchement.
-    if (!(_enGlisse && _origineFils.containsKey(f.id))) {
+    if (!(_enGlisse && _mobiles.contains(f.id))) {
       final t = _routes[f.id];
       if (t != null) return t;
     }
@@ -235,6 +242,7 @@ class _CablageViewState extends State<CablageView> {
       if (a != null && b != null) fils.add(FilARouter(f.id, a, b, f.a.cle, f.b.cle, f.points, f.couleur));
     }
     final obstacles = [for (final k in cab.composants) if (k.def != null) k.emprise];
+    _passerParLaGaine(fils);
     final s = '${[for (final f in fils) '${f.id}${f.a.p}${f.a.dir}${f.b.p}${f.b.dir}${f.points}${f.couleur}${f.cleA}${f.cleB}']}$obstacles';
     if (s == _signature) return;
     _signature = s;
@@ -242,11 +250,42 @@ class _CablageViewState extends State<CablageView> {
     _reseaux = reseauxDeFils(fils);
   }
 
-  /// Fil montré en deux étiquettes : long, automatique et non sélectionné.
+  /// V6.7 : un fil automatique entre un module posé à côté de la table et un
+  /// point du plan passe autour de la table, avec les autres de son réseau.
+  void _passerParLaGaine(List<FilARouter> fils) {
+    final table = tableDe(c.layout, c.def);
+    if (table == null) return;
+    var voie = 0;
+    final parId = {for (var i = 0; i < fils.length; i++) fils[i].id: i};
+    for (final groupe in reseauxDeFils(fils)) {
+      var prise = false;
+      for (final id in groupe) {
+        final i = parId[id]!;
+        final r = fils[i];
+        final f = _fil(id)!;
+        if (r.points.isNotEmpty) continue;
+        final aPlan = f.a.genre != GenreBorne.composant, bPlan = f.b.genre != GenreBorne.composant;
+        if (aPlan == bPlan) continue;
+        final k = cab.composant(aPlan ? f.b.element : f.a.element);
+        if (k == null || k.centre.dx <= table.right) continue;
+        final points = cheminGaine(aPlan ? r.b.p : r.a.p, aPlan ? r.a.p : r.b.p, table, voie);
+        fils[i] = FilARouter(
+            r.id, r.a, r.b, r.cleA, r.cleB, aPlan ? points.reversed.toList() : points, r.couleur);
+        prise = true;
+      }
+      if (prise) voie++;
+    }
+  }
+
+  /// Fil montré en deux étiquettes : long (ou traversant le plan), automatique
+  /// et non sélectionné.
   bool _enEtiquettes(Fil f) {
     if (!_etiqueter || f.points.isNotEmpty || f.id == _filSel) return false;
+    if (_enGlisse && _mobiles.contains(f.id)) return false;
     final a = _bout(f.a), b = _bout(f.b);
-    return a != null && b != null && distanceEquerre(a.p, b.p) > kLongueurEtiquette;
+    if (a == null || b == null) return false;
+    final versPlan = f.a.genre != GenreBorne.composant || f.b.genre != GenreBorne.composant;
+    return distanceEquerre(a.p, b.p) > (versPlan ? kLongueurEtiquettePlan : kLongueurEtiquette);
   }
 
   void _actualiserEtiquettes() {
@@ -391,18 +430,22 @@ class _CablageViewState extends State<CablageView> {
   }
 
   Future<void> _ranger() async {
-    final n = cab.fils.where((f) => f.points.isNotEmpty).length;
-    if (n == 0) {
-      _message('Aucun fil placé à la main : tous sont déjà rangés.');
+    if (cab.composants.isEmpty && cab.fils.isEmpty) {
+      _message('Rien à ranger.');
       return;
     }
-    if (await demanderRetracer(context, n) != true || !mounted) return;
-    c.appliquer(() {
-      for (final f in cab.fils) {
-        f.points = [];
-      }
+    _annulerFil();
+    final choix = await dialogueRangement(context, cab.fils.where((f) => f.points.isNotEmpty).length);
+    if (choix == null || !mounted) return;
+    c.appliquer(() => rangerCablage(c.layout, c.def, _positionBorne,
+        composants: choix.composants, zones: choix.zones));
+    setState(() {
+      _etiqueter = true;
+      _coudeSel = null;
+      _compSel = null;
+      _filSel = null;
     });
-    setState(() => _coudeSel = null);
+    _ajusterVue();
   }
 
   void _supprimerComposant(String id) {
@@ -697,12 +740,27 @@ class _CablageViewState extends State<CablageView> {
           for (var i = 0; i < f.points.length; i++)
             if (i != _prise.index) f.points[i]
         ];
-        final cible = aimanter(_origineFils[f.id]![_prise.index] + delta, reperes);
-        setState(() => f.points = [...f.points]..[_prise.index] = cible);
+        final depart = _origineFils[f.id]![_prise.index];
+        final cible = aimanter(depart + delta, reperes);
+        setState(() {
+          f.points = [...f.points]..[_prise.index] = cible;
+          for (final e in _suiveurs.entries) {
+            _fil(e.key)?.points = [
+              for (final p in e.value.sublist(1, e.value.length - 1)) (p - depart).distance < 0.5 ? cible : p
+            ];
+          }
+        });
       case _Geste.segment:
         final f = _fil(_filSel);
         if (f == null) return;
-        setState(() => f.points = deplacerSegment(_traceOrigine, _prise.index, delta));
+        final a = _traceOrigine[_prise.index], b = _traceOrigine[_prise.index + 1];
+        final v = cibleSegment(_traceOrigine, _prise.index, delta);
+        setState(() {
+          f.points = deplacerSegment(_traceOrigine, _prise.index, delta);
+          for (final e in _suiveurs.entries) {
+            _fil(e.key)?.points = suivreTronc(e.value, a, b, v);
+          }
+        });
       case _Geste.aucun || _Geste.attente || _Geste.pincement || _Geste.fini:
         break;
     }
@@ -719,6 +777,8 @@ class _CablageViewState extends State<CablageView> {
     _origineFils = {};
     _origineComps = {};
     _zoneGlissee = null;
+    _mobiles.clear();
+    _suiveurs.clear();
     final geste = _prise.geste;
     if (geste == _Geste.composant || geste == _Geste.zone) {
       final ids = <String>{};
@@ -743,13 +803,45 @@ class _CablageViewState extends State<CablageView> {
       for (final f in cab.fils) {
         if (ids.any((id) => _touche(f.a, id) || _touche(f.b, id))) _origineFils[f.id] = [...f.points];
       }
+      // Tout le réseau d'un fil déplacé est retracé, sinon le tronc resterait en l'air.
+      _mobiles.addAll(_origineFils.keys);
+      for (final g in _reseaux) {
+        if (g.any(_origineFils.containsKey)) _mobiles.addAll(g);
+      }
     } else if (geste == _Geste.coude || geste == _Geste.segment) {
       final f = _fil(_filSel)!;
       _traceOrigine = _trace(f)!; // avant de quitter le tracé d'ensemble
       _origineFils[f.id] = [...f.points];
+      _figerTronc(f, geste);
       setState(() => _coudeSel = geste == _Geste.coude ? _prise.index : null);
     }
     _geste = geste;
+  }
+
+  /// V6.7 : les fils du même réseau superposés à la partie saisie suivent, pour
+  /// que le tronc se déplace d'un bloc.
+  void _figerTronc(Fil f, _Geste geste) {
+    for (final g in _reseaux) {
+      if (!g.contains(f.id)) continue;
+      for (final id in g) {
+        final o = _fil(id);
+        if (id == f.id || o == null) continue;
+        final t = _trace(o);
+        if (t == null) continue;
+        final suit = geste == _Geste.segment
+            ? segmentConfondu(t, _traceOrigine[_prise.index], _traceOrigine[_prise.index + 1]) >= 0
+            : _prise.index < f.points.length && t.any((p) => (p - f.points[_prise.index]).distance < 0.5);
+        if (!suit) continue;
+        _suiveurs[id] = t;
+        _origineFils[id] = [...o.points];
+      }
+    }
+    _mobiles
+      ..add(f.id)
+      ..addAll(_suiveurs.keys);
+    for (final e in _suiveurs.entries) {
+      _fil(e.key)!.points = e.value.sublist(1, e.value.length - 1);
+    }
   }
 
   bool _touche(Borne b, String comp) => b.genre == GenreBorne.composant && b.element == comp;
@@ -840,7 +932,8 @@ class _CablageViewState extends State<CablageView> {
     final posZone = z == null ? null : Offset(z.x, z.y);
     final inchange = (posZone == null || posZone == _origineZone) &&
         comps.entries.every((e) => e.value == _origineComps[e.key]) &&
-        fils.entries.every((e) => _memes(e.value, _origineFils[e.key]!));
+        fils.entries
+            .every((e) => _suiveurs.containsKey(e.key) || _memes(e.value, _origineFils[e.key]!));
     _abandonner();
     if (inchange) return;
     c.appliquer(() {
@@ -852,6 +945,7 @@ class _CablageViewState extends State<CablageView> {
       if (z != null) {
         z.x = posZone!.dx;
         z.y = posZone.dy;
+        z.auto = false; // placée à la main : « Ranger » la garde
       }
       for (final e in fils.entries) {
         _fil(e.key)?.points = e.value;
@@ -1147,7 +1241,7 @@ class _CablageViewState extends State<CablageView> {
                     couleur: c.peutRetablir ? null : p.texteFaible),
                 _outil(p, Ic.ajuster, 'Ajuster la vue', _ajusterVue),
                 Tooltip(
-                  message: 'Ranger les fils placés à la main',
+                  message: 'Ranger le câblage',
                   child: IconButton(
                       key: const ValueKey('cablage-ranger'),
                       onPressed: _ranger,
@@ -1302,12 +1396,12 @@ class _CablageViewState extends State<CablageView> {
   List<Widget> _panneauComposant(Pal p, ComposantInstance k) => [
         Text(k.def?.nom ?? k.type, style: TextStyle(fontSize: 12, color: p.texteFaible)),
         const SizedBox(height: 6),
-        TextFormField(
-          key: ValueKey('nom|${k.id}|${k.nom}'),
-          initialValue: k.nom,
-          decoration: decoChamp(context, label: 'Nom'),
-          onFieldSubmitted: (v) {
-            if (v.trim().isNotEmpty && v != k.nom) c.appliquer(() => k.nom = v.trim());
+        ChampNom(
+          key: ValueKey('nom|${k.id}'),
+          valeur: k.nom,
+          label: 'Nom',
+          valider: (v) {
+            if (v != k.nom && identical(cab.composant(k.id), k)) c.appliquer(() => k.nom = v);
           },
         ),
         if (k.def?.categorie == 'relais')

@@ -16,6 +16,7 @@ import '../theme/icones.dart';
 import '../theme/theme.dart';
 import '../tutoriel/ancres.dart';
 import 'carnet_ui.dart';
+import 'documents_screen.dart';
 import 'fiche_page.dart';
 import 'nfc_avance.dart';
 
@@ -325,7 +326,17 @@ class _NfcViewState extends State<NfcView> {
             AncreTuto('trains-reglages', child: _reglages(p)),
             const SizedBox(height: 16),
             AncreTuto('trains-lecteur', child: _lecteur(p)),
-            const SizedBox(height: 20),
+            const SizedBox(height: 12),
+            ListTile(
+              key: const ValueKey('trains-documents'),
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.description_outlined, color: p.texteDoux),
+              title: const Text('Documents'),
+              subtitle: const Text('Notices en images, avec recherche dans le texte'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const DocumentsScreen())),
+            ),
+            const SizedBox(height: 12),
             if (widget.c.layout.trains.isNotEmpty) ...[
               Text('Carnet d\'entretien', style: Theme.of(context).textTheme.titleMedium),
               for (final t in widget.c.layout.trains)

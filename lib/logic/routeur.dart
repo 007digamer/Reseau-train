@@ -12,6 +12,9 @@ const double kVoie = 7;
 /// Au-delà de cette distance (mm, en équerre), un fil peut être étiqueté.
 const double kLongueurEtiquette = 1200;
 
+/// V6.7 : seuil pour un fil qui va d'un module à un point du plan.
+const double kLongueurEtiquettePlan = 300;
+
 /// V6.5.1 : part de la longueur « offerte » quand un fil suit le tronc de son réseau.
 const double kRemiseTronc = 0.6;
 
