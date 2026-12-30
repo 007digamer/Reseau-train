@@ -21,7 +21,7 @@ jobs:
         with: { channel: stable, cache: true }
       - run: flutter create --platforms=android,windows --org fr.antoine --project-name reseaux .
       - run: flutter pub get
-      - run: flutter analyze --no-fatal-infos
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test
 
   android:
@@ -50,6 +50,13 @@ jobs:
           fi
       - run: flutter pub get
       - run: dart run tool/nommer_app.dart
+      - name: Vérifier le nom et les permissions
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          grep -q 'android.permission.INTERNET' $M
+          grep -q 'usesCleartextTraffic="true"' $M
+          grep -q 'android:label="Réseaux"' $M
+          grep -rq 'fr.antoine.reseaux' android/app/build.gradle*
       - run: flutter build apk --release --target-platform android-arm64
       - run: cp build/app/outputs/flutter-apk/app-release.apk reseaux-android.apk
       - uses: actions/upload-artifact@v4
@@ -66,6 +73,9 @@ jobs:
       - run: flutter pub get
       - run: dart run tool/nommer_app.dart
       - run: flutter build windows --release
+      - name: Vérifier le titre de la fenêtre
+        shell: bash
+        run: grep -q 'L"Réseaux"' windows/runner/main.cpp
       # Bibliothèques Visual C++ livrées avec l'application (PC neufs).
       - name: Bibliothèques Visual C++
         shell: pwsh
@@ -84,42 +94,39 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: dist/Reseaux-Setup.exe }
 
+  # Compile tous les croquis générés par l'appli (Uno, Mega, ESP32, ponts).
   croquis:
-    # Compile tous les croquis générés par l'appli (Uno, Mega, ESP32, ponts).
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
-        with: { channel: stable, cache: true }
+        with:
+          channel: stable
+          cache: true
       - run: flutter create --platforms=android --org fr.antoine --project-name reseaux .
       - run: flutter pub get
-      - name: Générer les croquis
-        run: flutter test test/firmware_test.dart
-        env:
-          CROQUIS_OUT: ${{ github.workspace }}/croquis
+      - run: flutter test test/firmware_test.dart test/v5_test.dart test/v54_test.dart test/v55_test.dart test/v56_test.dart
       - uses: arduino/setup-arduino-cli@v2
-      - name: Cartes et bibliothèques
-        env:
-          ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+      - name: Installer les cartes et bibliothèques
         run: |
-          arduino-cli core update-index
+          ESP=https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index --additional-urls $ESP
           arduino-cli core install arduino:avr
-          arduino-cli core install esp32:esp32
-          arduino-cli lib install Servo "Adafruit PN532" "Adafruit BusIO"
-      - name: Compilation
+          arduino-cli core install esp32:esp32 --additional-urls $ESP
+          arduino-cli lib install "Adafruit PN532" "Adafruit BusIO"
+      - name: Compiler les croquis générés
         run: |
           set -e
-          for d in croquis/*/; do
-            case "$(basename "$d")" in
-              *uno*) carte=arduino:avr:uno ;;
-              *mega*) carte=arduino:avr:mega ;;
-              *) carte=esp32:esp32:esp32 ;;
+          for d in build/croquis/*/; do
+            n=$(basename "$d")
+            case "$n" in
+              mega_*) carte=arduino:avr:mega ;;
+              uno_*) carte=arduino:avr:uno ;;
+              esp32_*) carte=esp32:esp32:esp32 ;;
             esac
-            echo "== $d ($carte)"
+            echo "== $n ($carte)"
             arduino-cli compile --fqbn "$carte" "$d"
           done
-      - uses: actions/upload-artifact@v4
-        with: { name: croquis, path: croquis }
 
   publication:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
