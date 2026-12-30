@@ -1,6 +1,6 @@
 # Versions
 
-Les états antérieurs à la V7 sont conservés sous les étiquettes `archive/vX`.
+Les états antérieurs à la V7 restent dans l’historique git de `main`.
 
 ## 7.0.0 (V7)
 - Installeur Windows sans droits administrateur et mise à jour en un clic, sans désinstaller.
