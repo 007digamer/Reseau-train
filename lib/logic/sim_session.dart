@@ -42,6 +42,7 @@ class SimSession extends ChangeNotifier {
     _abo = this.liaison.messages.listen(_surMessage);
     _etaitPrete = this.liaison.prete;
     c.addListener(_majAutomatismes);
+    addListener(_majSens);
     // Sans notification : la session est créée pendant la construction de l'écran.
     _majAutomatismes(notifier: false);
     // Carte déjà connectée : redemander l'état des détecteurs et des feux.
@@ -55,6 +56,15 @@ class SimSession extends ChangeNotifier {
 
   final DateTime Function() horloge;
   final Sonneur sonneur;
+
+  /// V6.9 : signale au plan les sections en marche arrière (rouge / bleu).
+  void _majSens() {
+    final ids = [
+      for (final e in (moteur?.sections ?? _sections).entries)
+        if (!e.value.avant) e.key
+    ]..sort();
+    c.sectionsInversees.value = ids.join(',');
+  }
 
   // ------------------------------------------------------------ mode auto
   PiloteAuto? pilote;
@@ -1442,6 +1452,7 @@ class SimSession extends ChangeNotifier {
       t.cancel();
     }
     c.removeListener(_majAutomatismes);
+    c.sectionsInversees.value = '';
     c.ligneIsolee = null; // la mise en avant ne survit pas à la simulation
     liaison.removeListener(_surLiaison);
     super.dispose();

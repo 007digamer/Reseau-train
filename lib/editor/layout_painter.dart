@@ -108,7 +108,7 @@ const Color _kMoins = Color(0xFF2B6FD9);
 
 class LayoutPainter extends CustomPainter {
   LayoutPainter(this.c, {this.lectureSeule = false, this.couche, this.cadrage})
-      : super(repaint: Listenable.merge([c, selectionLignes]));
+      : super(repaint: Listenable.merge([c, selectionLignes, c.sectionsInversees]));
   final EditorController c;
 
   /// Vue de la simulation : pas de sélection, de poignée ni d'extrémités.
@@ -432,7 +432,8 @@ class LayoutPainter extends CustomPainter {
       final bornes = <double>[0, ...ts, g.length];
       for (var k = 0; k < bornes.length - 1; k++) {
         final ks = cleSegment(r.id, pi, k);
-        final gs = c.courant.gauche[ks], ds = c.courant.droite[ks];
+        final courant = lectureSeule ? c.courantSimule : c.courant;
+        final gs = courant.gauche[ks], ds = courant.droite[ks];
         if (gs == null && ds == null) continue;
         if (lectureSeule && c.segmentEstompe(ks)) continue;
         final tr = _troncon(d, pi, bornes[k], bornes[k + 1]);

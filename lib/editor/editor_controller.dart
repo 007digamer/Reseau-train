@@ -74,6 +74,25 @@ class EditorController extends ChangeNotifier {
   late Courant courant;
   /// V2 : affiche le sens du courant (+ / −) sur les rails alimentés.
   bool afficherCourant = false; // V6.8 : masqué par défaut
+
+  /// V6.9 : sections en marche arrière pendant la simulation (« S1,S3 »).
+  final ValueNotifier<String> sectionsInversees = ValueNotifier('');
+  (Courant, String, Courant)? _courantInverse;
+
+  /// V6.9 : polarité réellement appliquée aux rails en simulation.
+  Courant get courantSimule {
+    final cle = sectionsInversees.value;
+    if (cle.isEmpty) return courant;
+    final cache = _courantInverse;
+    if (cache != null && identical(cache.$1, courant) && cache.$2 == cle) return cache.$3;
+    final ids = cle.split(',').toSet();
+    final res = calculerCourant(layout, def, topo, inversees: {
+      for (final a in layout.alimentations)
+        if (ids.contains(topo.sectionParAlim[a.id])) a.id
+    });
+    _courantInverse = (courant, cle, res);
+    return res;
+  }
   final Map<String, TrackDef> _defs = {};
   VoidCallback? onModifie;
   int versionCatalogue = 0;

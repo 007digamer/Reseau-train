@@ -164,7 +164,8 @@ FileId? _fileGauche(Layout l, DefResolver def, _Parite p, Emplacement e) {
   return (cleSegment(r.id, pi, idx), cleSegment(r.id, pi, idx + 1));
 }
 
-Courant calculerCourant(Layout l, DefResolver def, Topologie t) {
+/// [inversees] : alimentations en marche arrière (V6.9), + et − échangés.
+Courant calculerCourant(Layout l, DefResolver def, Topologie t, {Set<String> inversees = const {}}) {
   final res = Courant();
   final p = _calculerParite(l, def, t);
 
@@ -330,7 +331,7 @@ Courant calculerCourant(Layout l, DefResolver def, Topologie t) {
   for (final a in l.alimentations) {
     final ks = segmentDe(a.pos);
     if (ks == null) continue;
-    final gauchePlus = a.polarite != 'd';
+    final gauchePlus = (a.polarite != 'd') != inversees.contains(a.id);
     final xg = n(ks, 0), xd = n(ks, 1);
     if (xg == null || xd == null) continue;
     if (racine(xg) == racine(xd)) {
