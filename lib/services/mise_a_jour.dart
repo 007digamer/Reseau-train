@@ -12,7 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../version.dart';
 
-const String kDepot = '007digamer/reseau-train';
+const String kDepot = '007digamer/Reseau-train';
 const String kFichierWindows = 'Reseaux-Setup.exe';
 const String kFichierAndroid = 'reseaux-android.apk';
 

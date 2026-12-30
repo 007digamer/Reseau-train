@@ -1,0 +1,43 @@
+# Versions
+
+Les états antérieurs à la V7 sont conservés sous les étiquettes `archive/vX`.
+
+## 7.0.0 (V7)
+- Installeur Windows sans droits administrateur et mise à jour en un clic, sans désinstaller.
+- Voie de garage sur relais : coupée au repos, activée à la main dans le pilotage. Câblage existant : « Tout recâbler », et couper au moins une file à l’entrée du garage. Non essayé sur matériel.
+- Android : APK arm64, à signature stable (une dernière désinstallation après export des plans).
+- Sécurité : fenêtre de 10 minutes pour mettre à jour le Mega par Wi-Fi (recharger le croquis du pont), alerte sur le mot de passe par défaut, taille de synchronisation contrôlée.
+- Optimisations de la simulation et de l’éditeur.
+- Dépôt réorganisé, licence PolyForm Noncommercial.
+
+## 6.x
+- 6.9 : en marche arrière, le courant change de côté en simulation.
+- 6.8 : voie de garage, clé Gemini gratuite, sauvegarde cloud, mise à jour du Mega par Wi-Fi.
+- 6.7 : blocs au glisser-déposer, niveaux au choix, rangement du câblage.
+- 6.6 : niveaux séparés.
+- 6.5 : routage des fils, zones déplaçables, 3D plus fluide, tension de démarrage.
+- 6.4 : un seul relais collé à la fois.
+- 6.3 : fermeture des boucles.
+- 6.2 : jeu des raccords réglable.
+- 6.1 : noms suivant le zoom, mètre ruban.
+- 6.0 : rails à l’échelle 1:1, courbes par la mesure.
+
+## 5.x
+- 5.9 : itinéraires de gare à gare, pilotage par train, extensions de câblage.
+- 5.8 : incidents, mode invité, sauvegardes, synchronisation.
+- 5.7 : tutoriels interactifs.
+- 5.6 : réglages du croquis, lecteur NFC sur le pont ESP32.
+- 5.5 : menu plein écran, sons, trains et feux en 3D.
+- 5.4 : passage à niveau, carnet d’entretien.
+- 5.3 : voie étroite HOe.
+- 5.2 : mode auto, sons.
+- 5.1 : détecteur à effet Hall.
+- 5.0 : ILS, calibrage des vitesses, suivi des trains.
+
+## 1 à 4
+- 4.6 : assistant de montage, test matériel, itinéraires, feux, cantons.
+- 4.5 : câblage automatique.
+- 4.0 : mise en avant d’une ligne, débogage de la liaison.
+- 3.x : vue 3D en volume, plaque tournante.
+- 2 : câblage, polarité, simulation, NFC.
+- 1 : éditeur de plan.

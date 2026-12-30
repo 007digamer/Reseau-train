@@ -1,0 +1,10 @@
+.dart_tool/
+build/
+dist/
+.flutter-plugins*
+*.keystore
+*.jks
+*.pfx
+parametres.json
+/android/
+/windows/
