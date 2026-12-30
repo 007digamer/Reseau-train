@@ -59,7 +59,10 @@ class SimSession extends ChangeNotifier {
   final DateTime Function() horloge;
   final Sonneur sonneur;
 
-  void _oublierLignes() => _lignes.clear();
+  void _oublierLignes() {
+    _lignes.clear();
+    _sensGarages.clear();
+  }
 
   /// V6.9 : signale au plan les sections en marche arrière (rouge / bleu).
   void _majSens() {
@@ -513,6 +516,7 @@ class SimSession extends ChangeNotifier {
 
   // ------------------------------------------------------------ voies de garage (V7)
   final Map<String, String?> _lignes = {}; // garage -> ligne (cache par topologie)
+  final Map<String, bool> _sensGarages = {};
   Object? _lignesTopo;
 
   // ------------------------------------------------------------ anti-collision

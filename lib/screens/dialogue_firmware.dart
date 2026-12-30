@@ -309,6 +309,9 @@ class _DialogueCroquisState extends State<_DialogueCroquis> {
                 verif: (v) => v.isEmpty || v.length > 32 ? '1 à 32 caractères' : null),
             _texte('cle', 'Mot de passe', op.cle, (v) => op.cle = v,
                 verif: (v) => v.length < 8 || v.length > 63 ? '8 à 63 caractères' : null),
+            if (op.cle == OptionsCroquis().cle)
+              Text('Mot de passe par défaut, public sur GitHub : change-le puis re-téléverse le croquis.',
+                  key: const ValueKey('alerte-cle'), style: TextStyle(fontSize: 12, color: Pal.of(context).attention)),
             _nombre('port', 'Port TCP', op.port, kPlagesCroquis['port']!.$1, kPlagesCroquis['port']!.$2, (n) => op.port = n),
             if (op.station) ...[
               _texte('ipFixe', 'IP fixe (facultatif)', op.ipFixe, (v) => op.ipFixe = v,

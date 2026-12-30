@@ -196,11 +196,20 @@ class EditorController extends ChangeNotifier {
   /// Palette courante (fixée par le canvas à chaque construction).
   Pal pal = Pal.clair;
 
+  /// V7 : position de chaque rail, vérifiée à chaque lecture (donc jamais
+  /// périmée) : [rail] est appelé très souvent pendant le roulage.
+  final Map<String, int> _indexRails = {};
+
   RailInstance? rail(String id) {
-    for (final r in layout.rails) {
-      if (r.id == id) return r;
+    final rails = layout.rails;
+    var i = _indexRails[id];
+    if (i != null && i < rails.length && rails[i].id == id) return rails[i];
+    _indexRails.clear();
+    for (var k = 0; k < rails.length; k++) {
+      _indexRails[rails[k].id] = k;
     }
-    return null;
+    i = _indexRails[id];
+    return i == null ? null : rails[i];
   }
 
   Offset versMonde(Offset ecran) => (ecran - pan) / scale;

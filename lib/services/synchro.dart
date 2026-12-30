@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'sauvegardes.dart';
 import 'storage.dart';
@@ -261,7 +262,13 @@ class ServeurSynchro {
         }
         if (r.method == 'PUT') {
           if (r.contentLength > kTailleMax) return await _fin(r.response, 413, '{"erreur":"trop gros"}');
-          final corps = await utf8.decoder.bind(r).join();
+          // La taille annoncée peut manquer : on compte ce qui arrive vraiment.
+          final octets = BytesBuilder(copy: false);
+          await for (final bloc in r) {
+            octets.add(bloc);
+            if (octets.length > kTailleMax) return await _fin(r.response, 413, '{"erreur":"trop gros"}');
+          }
+          final corps = utf8.decode(octets.takeBytes());
           final j = jsonDecode(corps);
           if (j is! Map || j['id'] != id) return await _fin(r.response, 400, '{"erreur":"fichier invalide"}');
           final ancien = await Storage.lireProjet(id);

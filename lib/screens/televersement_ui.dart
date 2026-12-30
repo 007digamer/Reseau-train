@@ -17,6 +17,7 @@ const List<String> _etapes = [
   '2. Sur le PC, dans l\'IDE Arduino : ouvre le croquis de l\'Arduino, carte « Mega 2560 », puis '
       '« Croquis › Exporter les binaires compilés ».',
   '3. Prends le fichier « .ino.hex » (pas celui « with_bootloader ») du dossier « build ».',
+  'Le pont n\'accepte une mise à jour que dans les 10 minutes après son allumage : débranche et rebranche l\'ESP32 juste avant.',
   '4. Coupe l\'alimentation de la voie et des bobines : pendant le redémarrage, les sorties du Mega flottent.',
 ];
 

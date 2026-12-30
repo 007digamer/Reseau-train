@@ -19,7 +19,7 @@ extension GaragesSession on SimSession {
         g[section] = garage;
       }
     });
-    _lignes.clear();
+    _oublierLignes();
     rafraichir();
   }
 
@@ -27,7 +27,7 @@ extension GaragesSession on SimSession {
   /// (ou garage encore câblé sur sa propre sortie L298N).
   String? ligneRelais(String id) {
     if (!identical(_lignesTopo, c.topo)) {
-      _lignes.clear();
+      _oublierLignes();
       _lignesTopo = c.topo;
     }
     final ligne = _lignes.putIfAbsent(id, () => ligneDeGarage(c.layout, c.topo, id));
@@ -36,12 +36,12 @@ extension GaragesSession on SimSession {
   }
 
   /// Vrai si la polarité dessinée du garage est celle de sa ligne.
-  bool _memeSens(String id, String ligne) {
+  bool _memeSens(String id, String ligne) => _sensGarages.putIfAbsent(id, () {
     Alimentation? premiere(String s) =>
         c.layout.alimentations.where((a) => c.topo.sectionParAlim[a.id] == s).firstOrNull;
     final a = premiere(id), b = premiere(ligne);
     return a == null || b == null || memePolarite(c.layout, c.def, c.topo, a, b);
-  }
+  });
 
   /// Sens d'une section du garage exprimé dans celui de la ligne, et inversement.
   bool _convertir(String id, String ligne, bool avant) => _memeSens(id, ligne) ? avant : !avant;

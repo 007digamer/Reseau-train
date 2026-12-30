@@ -1381,7 +1381,11 @@ String croquisPontEsp32({String? ssid, String? motDePasse, OptionsCroquis? opt, 
     w('');
     w('// --- Mise à jour du Mega : redémarrage puis relais brut des octets ---');
     w('WiFiServer serveurMaj(${op.port + 1});');
+    w('// Sécurité : sans mot de passe propre à ce port, il n\'accepte une mise à jour');
+    w('// que dans les 10 minutes qui suivent l\'allumage de l\'ESP32.');
+    w('const unsigned long FENETRE_MAJ_MS = 10UL * 60UL * 1000UL;');
     w('void mettreAJourMega(WiFiClient& m) {');
+    w('  if (millis() > FENETRE_MAJ_MS) { m.stop(); return; }');
     w('  Serial2.println("STOP");   // coupe la traction avant le redémarrage');
     w('  Serial2.flush();');
     w('  delay(100);');

@@ -4,12 +4,9 @@ name: Rendu3D
 # pas de build Android/Windows.
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'lib/**'
-      - 'test/**'
-      - 'assets/**'
-      - '.github/workflows/rendu3d.yml'
+
+permissions:
+  contents: read
 
 jobs:
   rendu:

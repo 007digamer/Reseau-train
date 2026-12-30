@@ -18,6 +18,7 @@ import '../tutoriel/visites_contenu.dart';
 import '../version.dart';
 import 'catalogue_editor_screen.dart';
 import 'cloud_ui.dart';
+import 'mise_a_jour_ui.dart';
 import 'projet_screen.dart';
 import 'sauvegardes_ui.dart';
 import 'synchro_ui.dart';
@@ -200,6 +201,7 @@ class _ProjetsScreenState extends State<ProjetsScreen> {
                     ),
                   ),
                 ]),
+                const BandeauMiseAJour(),
                 const SizedBox(height: 4),
                 Text('Plans de réseaux Jouef HO', style: TextStyle(color: p.texteDoux)),
                 const SizedBox(height: 24),
