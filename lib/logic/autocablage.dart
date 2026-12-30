@@ -6,6 +6,8 @@
 // Règles : un élément déjà commandé n'est pas touché ; un câblage manuel
 // partiel est complété quand il suit le montage attendu, sinon laissé tel quel
 // et signalé ; un élément n'est jamais câblé à moitié faute de broches.
+import 'courant.dart';
+import 'garage.dart';
 import 'dart:math' as math;
 import 'dart:ui' show Rect;
 
@@ -478,7 +480,13 @@ class _Autocableur {
     Borne plus(Alimentation a) => Borne.alimentation(a.id, a.polarite == 'd' ? 'd' : 'g');
     Borne moins(Alimentation a) => Borne.alimentation(a.id, a.polarite == 'd' ? 'g' : 'd');
 
+    // Les lignes d'abord : les voies de garage se branchent dessus.
+    final garages = <String, String>{
+      for (final sid in parSection.keys)
+        if (ligneDeGarage(l, topo, sid) case final String ligne) sid: ligne
+    };
     for (final e in parSection.entries) {
+      if (garages.containsKey(e.key)) continue;
       final alims = [...e.value];
       final i = alims.indexWhere((a) => !libre(plus(a)) || !libre(moins(a)));
       if (i > 0) alims.insert(0, alims.removeAt(i));
@@ -502,9 +510,48 @@ class _Autocableur {
         if (relie) cables.add('Point d\'alimentation ${a.id} : en parallèle sur ${premiere.id}');
       }
     }
+    _relaisAttendus = garages.keys.where((sid) => materiel.sections[sid] == null).length;
+    for (final e in garages.entries) {
+      voieDeGarage(e.key, e.value, parSection[e.key]!);
+    }
     if (!_ext && l.alimentations.isEmpty && l.rails.isNotEmpty) {
       impossibles.add('Voies : aucun point d\'alimentation sur le plan (à poser dans Conception)');
     }
+  }
+
+  /// V7 : voie de garage. Une file passe par le contact NO d'un relais (voie
+  /// morte au repos), l'autre est reliée directement à la ligne [ligne].
+  void voieDeGarage(String sid, String ligne, List<Alimentation> alims) {
+    final quoi = 'Voie de garage $sid (relais depuis $ligne)';
+    final deja = materiel.sections[sid];
+    if (deja != null) {
+      if (deja.type == TypeSortie.l298n) {
+        remarques.add('$sid est encore câblée sur sa propre sortie L298N : « Tout recâbler » pour la passer sur relais.');
+      }
+      return;
+    }
+    final source = l.alimentations.where((a) => topo.sectionParAlim[a.id] == ligne).firstOrNull;
+    if (source == null) return;
+    /// Borne de la ligne : de préférence directement sur la sortie du module.
+    Borne surLigne(String cote) {
+      final b = Borne.alimentation(source.id, cote);
+      final module = surNoeud(b, (k, x) => k.type == 'l298n' && x.startsWith('OUT'));
+      return module == null ? b : Borne.composant(module.$1.id, module.$2);
+    }
+
+    final plusLigne = source.polarite == 'd' ? 'd' : 'g', moinsLigne = plusLigne == 'g' ? 'd' : 'g';
+    final coupees = <Borne>[], communes = <Borne>[];
+    for (final a in alims) {
+      final meme = memePolarite(l, def, topo, a, source);
+      final plus = a.polarite == 'd' ? 'd' : 'g', moins = plus == 'g' ? 'd' : 'g';
+      coupees.add(Borne.alimentation(a.id, meme ? plus : moins));
+      communes.add(Borne.alimentation(a.id, meme ? moins : plus));
+    }
+    if (!cablerRelais(quoi, coupees, () => surLigne(plusLigne), _marron)) return;
+    for (final b in communes) {
+      if (libre(b)) fil(b, surLigne(moinsLigne), _noir);
+    }
+    remarques.add('Voie de garage : couper au moins une file à l\'entrée (coupure) ; le relais (contact NO) rétablit cette file.');
   }
 
   // ------------------------------------------------------------ relais

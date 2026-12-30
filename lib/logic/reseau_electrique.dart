@@ -390,7 +390,10 @@ class _Ctx {
       if (sid == null || m.sections.containsKey(sid)) continue;
       final plus = Borne.alimentation(a.id, a.polarite == 'd' ? 'd' : 'g');
       final moins = Borne.alimentation(a.id, a.polarite == 'd' ? 'g' : 'd');
-      final cl = canalL298(plus, moins);
+      // V7 : une file passant par un contact de relais l'emporte (voie de garage :
+      // l'autre file est en parallèle de la ligne, donc sur le L298N).
+      final cm = [plus, moins].map(commandeDuNet).where((x) => x?.type == TypeSortie.relais).firstOrNull;
+      final cl = cm == null ? canalL298(plus, moins) : null;
       if (cl != null) {
         if (cl.in1 == null || cl.in2 == null) {
           m.problemes.add('Alimentation ${a.id} : IN1/IN2 du L298N non reliées à la carte');
@@ -401,8 +404,7 @@ class _Ctx {
             tensionAlim: cl.tension);
         continue;
       }
-      final cm = commandeDuNet(plus);
-      if (cm != null && cm.type == TypeSortie.relais) {
+      if (cm != null) {
         m.sections[sid] = SourceSection(sid, a.id, TypeSortie.relais,
             relais: cm.pin, relaisActifBas: cm.actifBas);
       }

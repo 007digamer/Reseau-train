@@ -367,14 +367,22 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
 
   Widget _traction(Pal p, String id, String nom, SourceSection? source) {
     final etat = s.section(id);
-    final toutOuRien = source?.type == TypeSortie.relais;
+    final ligne = s.ligneRelais(id);
+    final toutOuRien = ligne != null || source?.type == TypeSortie.relais;
+    // Garage : la tension est celle de la ligne.
+    final origine = ligne == null ? source : materielDe(s.c).sections[ligne];
+    final pct = ligne == null ? etat.pct : s.alimSection(id).pct;
     final isolee = s.c.ligneIsolee;
     final bloc = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (s.retenue(id))
         Text('Arrêtée : canton suivant occupé', style: TextStyle(fontSize: 12, color: p.attention)),
-      if (s.arretGarage(id) != null)
-        Text(s.garageArrete(id) ? 'Voie de garage : train arrêté. Inverse le sens pour sortir.' : 'Voie de garage : arrêt en douceur…',
-            key: ValueKey('garage-etat-$id'), style: TextStyle(fontSize: 12, color: p.attention)),
+      if (ligne != null)
+        Text(
+            etat.pct > 0
+                ? 'Garage alimenté par la section ${s.c.section(ligne)?.nom ?? ligne}'
+                : 'Garage coupé (relais au repos)',
+            key: ValueKey('garage-etat-$id'),
+            style: TextStyle(fontSize: 12, color: etat.pct > 0 ? p.attention : p.texteDoux)),
       Row(children: [
         Expanded(
             child: InkWell(
@@ -384,9 +392,12 @@ class _PanneauPilotageState extends State<PanneauPilotage> {
                     padding: const EdgeInsets.symmetric(vertical: 6),
                     child: _nom(p, 'Section $nom', source != null)))),
         if (toutOuRien) ...[
-          Text('${tensionRailV(source, etat.pct, railMax: s.c.layout.tensionRailMaxV, demarrage: s.c.layout.tensionDemarrageV).toStringAsFixed(1).replaceAll('.', ',')} V',
+          Text('${tensionRailV(origine, pct, railMax: s.c.layout.tensionRailMaxV, demarrage: s.c.layout.tensionDemarrageV).toStringAsFixed(1).replaceAll('.', ',')} V',
               key: ValueKey('traction-$id'), style: TextStyle(fontSize: 12, color: p.texteDoux)),
-          Switch(value: etat.pct > 0, onChanged: (v) => s.commanderSection(id, pct: v ? 100 : 0)),
+          Switch(
+              key: ValueKey('relais-$id'),
+              value: etat.pct > 0,
+              onChanged: (v) => s.commanderSection(id, pct: v ? 100 : 0)),
         ]
         else ...[
           Text(

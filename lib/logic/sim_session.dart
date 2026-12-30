@@ -14,9 +14,10 @@ import '../model/trains.dart';
 import '../services/liaison.dart';
 import '../services/sons.dart';
 import '../view3d/projection.dart';
-import '../model/layout.dart' show Emplacement, RailInstance;
+import '../model/layout.dart' show Alimentation, Emplacement, RailInstance;
 import 'auto_trains.dart';
 import 'conduite.dart';
+import 'courant.dart';
 import 'garage.dart';
 import 'incidents.dart';
 import 'parcours.dart';
@@ -41,6 +42,7 @@ class SimSession extends ChangeNotifier {
     this.liaison.addListener(_surLiaison);
     _abo = this.liaison.messages.listen(_surMessage);
     _etaitPrete = this.liaison.prete;
+    c.addListener(_oublierLignes);
     c.addListener(_majAutomatismes);
     addListener(_majSens);
     // Sans notification : la session est créée pendant la construction de l'écran.
@@ -57,11 +59,16 @@ class SimSession extends ChangeNotifier {
   final DateTime Function() horloge;
   final Sonneur sonneur;
 
+  void _oublierLignes() => _lignes.clear();
+
   /// V6.9 : signale au plan les sections en marche arrière (rouge / bleu).
   void _majSens() {
     final ids = [
-      for (final e in (moteur?.sections ?? _sections).entries)
-        if (!e.value.avant) e.key
+      for (final s in c.layout.sections)
+        if (!(ligneRelais(s.id) != null
+            ? tensionDe(s.id).avant
+            : ((moteur?.sections ?? _sections)[s.id]?.avant ?? true)))
+          s.id
     ]..sort();
     c.sectionsInversees.value = ids.join(',');
   }
@@ -152,7 +159,7 @@ class SimSession extends ChangeNotifier {
       if (!mission) missions.promenade(t, q, dt);
       final sid = c.planVoie.section(q);
       if (sid == null) continue;
-      p.etat(t.id, puissanceActuelle: section(sid).pct);
+      p.etat(t.id, puissanceActuelle: tensionDe(sid).pct);
       final ev = p.avancer(t.id, dt,
           gares: [for (final g in gares) GareVue(g.id, avecDetecteur: g.detecteur != null)],
           distance: (id) {
@@ -174,6 +181,11 @@ class SimSession extends ChangeNotifier {
       if (ev != null) _annoncer(t.id, ev == 'arrivee' ? e.gare : e.ignore, depart: ev == 'depart');
       if (ev == 'arrivee') missions.arrivee(t.id, e.gare);
     }
+    // Un train demandé dans un garage : la vitesse vient de la ligne.
+    for (final d in demandes.entries.toList()) {
+      final ligne = ligneRelais(d.key);
+      if (ligne != null && d.value > 0) demandes.putIfAbsent(ligne, () => d.value);
+    }
     for (final d in demandes.entries) {
       _alimenter(d.key, d.value);
     }
@@ -187,7 +199,9 @@ class SimSession extends ChangeNotifier {
     _consignes.remove(sid); // le mode auto reprend la main sur la rampe
     _sensVoulu.remove(sid);
     final s = section(sid);
-    if (s.pct == pct && (avant == null || s.avant == avant)) return;
+    final relais = ligneRelais(sid) != null;
+    final voulu = relais ? (pct > 0 ? 100.0 : 0.0) : pct;
+    if (s.pct == voulu && (relais || avant == null || s.avant == avant)) return;
     commanderSection(sid, pct: pct, avant: avant, auto: true);
   }
 
@@ -275,8 +289,15 @@ class SimSession extends ChangeNotifier {
 
   /// Ce que reçoit réellement la section (rien si l'anti-collision la retient).
   Alim alimSection(String? id) {
-    final s = id == null ? null : (moteur?.sections ?? _sections)[id];
-    return s == null ? const Alim(0, true) : Alim(_sortie(id!, s.pct), s.avant);
+    if (id == null) return const Alim(0, true);
+    final ligne = ligneRelais(id);
+    if (ligne != null) {
+      final ferme = ((moteur?.sections ?? _sections)[id]?.pct ?? 0) > 0 && !retenue(id);
+      final l = alimSection(ligne);
+      return Alim(ferme ? l.pct : 0, _convertir(id, ligne, l.avant));
+    }
+    final s = (moteur?.sections ?? _sections)[id];
+    return s == null ? const Alim(0, true) : Alim(_sortie(id, s.pct), s.avant);
   }
 
   void avancerTrains() {
@@ -285,7 +306,6 @@ class SimSession extends ChangeNotifier {
     _dernierTrains = now;
     c.suivi.reel = liaison.prete; // V5.4 : carnet d'entretien
     if (c.suivi.actifs(c.layout).isEmpty) {
-      _majGarages();
       _surveillerTrains(); // plus de train : les incidents liés se referment
       return;
     }
@@ -294,7 +314,6 @@ class SimSession extends ChangeNotifier {
       _trainsDeplaces = true;
       c.trainsChange.value++;
     }
-    _majGarages();
     _surveillerTrains();
   }
 
@@ -482,8 +501,9 @@ class SimSession extends ChangeNotifier {
     if (!auto) _reprendreEnMain(id);
     avancerTrains(); // jusqu'ici avec l'ancienne puissance
     final s = section(id);
-    if (pct != null) s.pct = pct.clamp(0, 100).toDouble();
-    if (avant != null) s.avant = avant;
+    final relais = ligneRelais(id) != null;
+    if (pct != null) s.pct = relais ? (pct > 0 ? 100 : 0) : pct.clamp(0, 100).toDouble();
+    if (avant != null && !relais) s.avant = avant;
     _vuSec[id] = '${s.pct.round()}/${s.avant}';
     _majRetenues(sauf: id);
     _envoyerSection(id);
@@ -491,12 +511,9 @@ class SimSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ------------------------------------------------------------ voies de garage (V6.8)
-  final Map<String, ArretGarage> _arretsGarage = {};
-  final Set<String> _garagesFinis = {};
-  final Map<String, int> _garagesEnvoyes = {};
-  Timer? _horlogeGarage;
-  bool _enGarage = false;
+  // ------------------------------------------------------------ voies de garage (V7)
+  final Map<String, String?> _lignes = {}; // garage -> ligne (cache par topologie)
+  Object? _lignesTopo;
 
   // ------------------------------------------------------------ anti-collision
   final Set<String> _retenues = {};
@@ -519,7 +536,6 @@ class SimSession extends ChangeNotifier {
     }
     final s = section(id);
     final pct = _sortie(id, s.pct).round();
-    _garagesEnvoyes[id] = pct;
     if (pct > 0 && _relaisSection(id)) _libererRelais(sec: id);
     liaison.envoyer(cmdSection(id, pct, s.avant));
   }
@@ -837,10 +853,6 @@ class SimSession extends ChangeNotifier {
     }
     _vuSec.clear();
     _retenues.clear();
-    _arretsGarage.clear();
-    _garagesFinis.clear();
-    _horlogeGarage?.cancel();
-    _horlogeGarage = null;
     _annulerItineraire();
     avancerTrains();
     if (envoyer) liaison.envoyer('STOP');
@@ -1053,7 +1065,7 @@ class SimSession extends ChangeNotifier {
     if (sid != null && sid == c.ligneIsolee) return base.withAlpha(255);
     final sections = moteur?.sections ?? _sections;
     if (moteur == null && !sections.values.any((s) => s.pct > 0)) return Color.lerp(neutre, base, 0.55)!;
-    final pct = (sid == null ? null : sections[sid]?.pct) ?? 0;
+    final pct = sid == null ? 0 : (ligneRelais(sid) != null ? alimSection(sid).pct : sections[sid]?.pct ?? 0);
     if (pct <= 0) return Color.lerp(neutre, base, 0.2)!;
     return base.withAlpha(255);
   }
@@ -1113,10 +1125,18 @@ class SimSession extends ChangeNotifier {
   ReglagesConduite get conduite => c.layout.automatismes.conduite;
 
   /// Puissance voulue d'une section (ce que montre le curseur).
-  double consigne(String id) => _consignes[id] ?? section(id).pct;
+  double consigne(String id) {
+    final ligne = ligneRelais(id);
+    if (ligne != null) return section(id).pct > 0 ? consigne(ligne) : 0;
+    return _consignes[id] ?? section(id).pct;
+  }
 
   /// Sens voulu : celui de la section, ou celui demandé en attendant l'arrêt.
-  bool sensVoulu(String id) => _sensVoulu[id] ?? section(id).avant;
+  bool sensVoulu(String id) {
+    final ligne = ligneRelais(id);
+    if (ligne != null) return _convertir(id, ligne, sensVoulu(ligne));
+    return _sensVoulu[id] ?? section(id).avant;
+  }
 
   /// Train posé dans la section (le premier), pour ses préréglages.
   TrainSimple? trainDeSection(String id) {
@@ -1129,6 +1149,18 @@ class SimSession extends ChangeNotifier {
   /// Commande de conduite : progressive si le réglage est actif ; changer de
   /// sens à pleine vitesse ralentit d'abord jusqu'à l'arrêt, puis inverse la polarité.
   void piloterSection(String id, {double? pct, bool? avant}) {
+    final ligne = ligneRelais(id);
+    if (ligne != null) {
+      // Voie de garage : le curseur colle ou ouvre le relais, la ligne donne la
+      // vitesse. « Stop » n'arrête que le garage, pas la ligne.
+      if (pct != null) commanderSection(id, pct: pct);
+      final vitesse = pct != null && pct > 0 ? pct : null;
+      if (vitesse != null || avant != null) {
+        piloterSection(ligne, pct: vitesse, avant: avant == null ? null : _convertir(id, ligne, avant));
+      }
+      notifyListeners();
+      return;
+    }
     if (!conduite.progressive) {
       _consignes.remove(id);
       _sensVoulu.remove(id);
@@ -1272,7 +1304,7 @@ class SimSession extends ChangeNotifier {
         final arreter = r.arretSiIncertain &&
             sid != null &&
             maintenant - depuis >= r.delaiIncertainS &&
-            section(sid).pct > 0 &&
+            tensionDe(sid).pct > 0 &&
             !_incertainArrete.contains(t.id);
         if (!registre.contient(cle) && !_ecartes.contains(cle)) {
           signaler(_incidentIncertain(t, sid, false));
@@ -1298,7 +1330,7 @@ class SimSession extends ChangeNotifier {
         final cle = 'double:${e.key}';
         if (registre.contient(cle) || _ecartes.contains(cle)) continue;
         final inconnu = e.value.any(SuiviTrains.estInconnu);
-        if ((inconnu || c.layout.automatismes.antiCollision) && section(e.key).pct > 0) {
+        if ((inconnu || c.layout.automatismes.antiCollision) && tensionDe(e.key).pct > 0) {
           _consignes.remove(e.key);
           commanderSection(e.key, pct: 0);
         }
@@ -1329,7 +1361,7 @@ class SimSession extends ChangeNotifier {
           : '$ils n\'a pas répondu à temps. Le plan garde le train devant lui en attendant ; ${conduite.arretSiIncertain ? 'la section s\'arrêtera si ça dure' : 'rien ne s\'arrête'}.',
       actions: [
         ActionIncident('Le replacer', () => c.placement.value = t.id),
-        if (sid != null && section(sid).pct > 0)
+        if (sid != null && tensionDe(sid).pct > 0)
           ActionIncident('Arrêter', () {
             _consignes.remove(sid);
             commanderSection(sid, pct: 0);
@@ -1400,7 +1432,7 @@ class SimSession extends ChangeNotifier {
   /// ailleurs sur le plan (deux tags identiques, lecture au mauvais endroit).
   void _tagLuPour(TrainSimple t) {
     final sid = t.position == null ? null : _sectionDe(t);
-    if (sid != null && section(sid).pct > 0) {
+    if (sid != null && tensionDe(sid).pct > 0) {
       signaler(Incident(
         cle: 'tag-marche:${t.id}',
         gravite: GraviteIncident.attention,
@@ -1439,7 +1471,6 @@ class SimSession extends ChangeNotifier {
     _horlogeTrains?.cancel();
     _horlogeAuto?.cancel();
     _horlogeRampe?.cancel();
-    _horlogeGarage?.cancel();
     _horlogePassages?.cancel();
     c.passagesFermes.clear();
     sonneur.dispose();
@@ -1451,6 +1482,7 @@ class SimSession extends ChangeNotifier {
     for (final t in _envois) {
       t.cancel();
     }
+    c.removeListener(_oublierLignes);
     c.removeListener(_majAutomatismes);
     c.sectionsInversees.value = '';
     c.ligneIsolee = null; // la mise en avant ne survit pas à la simulation

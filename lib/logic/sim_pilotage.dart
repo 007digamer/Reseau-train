@@ -163,20 +163,37 @@ class PilotageTrains {
             alim.add(devant);
           }
         }
+        // Un garage sur relais vit du courant de sa ligne : ne pas la couper.
+        for (final sec in alim.toList()) {
+          final ligne = s.ligneRelais(sec);
+          if (ligne != null) alim.add(ligne);
+        }
         final partagees = [for (final sec in mien) if (autres.containsKey(sec)) autres[sec]!];
         if (partagees.isNotEmpty) {
           avert = 'Même section que ${partagees.first} : ils roulent ensemble (un train par section)';
         }
         // Tête : commande douce (rampe) ; les autres sections recopient la puissance réelle de la tête.
         final sensTete = c.avant != null && s.sensVoulu(tete) != c.avant;
-        if (s.consigne(tete) != c.pct || sensTete) s.piloterSection(tete, pct: c.pct, avant: c.avant);
-        final reel = s.section(tete);
+        final ligne = s.ligneRelais(tete);
+        if (ligne != null && autres.containsKey(ligne)) {
+          // La ligne est prise : on ne touche qu'au relais.
+          avert = 'Garage alimenté par la ligne où roule ${autres[ligne]} : il suit sa vitesse';
+          if ((s.section(tete).pct > 0) != (c.pct > 0)) s.commanderSection(tete, pct: c.pct, auto: true);
+        } else if (s.consigne(tete) != c.pct || sensTete) {
+          s.piloterSection(tete, pct: c.pct, avant: c.avant);
+        }
+        final source = ligne ?? tete;
+        final reel = s.section(source);
         for (final sec in alim) {
-          if (sec == tete || !s.c.topo.sectionsAlimentees.contains(sec)) continue;
+          if (sec == tete || sec == source || !s.c.topo.sectionsAlimentees.contains(sec)) continue;
           s._consignes.remove(sec);
           s._sensVoulu.remove(sec);
           s._rampe.remove(sec);
           final x = s.section(sec);
+          if (s.ligneRelais(sec) != null) {
+            if ((x.pct > 0) != (reel.pct > 0)) s.commanderSection(sec, pct: reel.pct, auto: true);
+            continue;
+          }
           if (x.pct != reel.pct || x.avant != reel.avant) s.commanderSection(sec, pct: reel.pct, avant: reel.avant, auto: true);
         }
         // Sections quittées : coupées.

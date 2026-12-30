@@ -118,6 +118,19 @@ FileId? _fileGauche(Layout l, DefResolver def, _Parite p, Emplacement e) {
   return FileId(c, 1 - b);
 }
 
+/// Les files « + » de deux alimentations sont-elles la même file électrique ?
+/// Vrai aussi quand on ne peut pas les comparer (voies non reliées).
+bool memePolarite(Layout l, DefResolver def, Topologie t, Alimentation a, Alimentation b) {
+  final p = _calculerParite(l, def, t);
+  FileId? plus(Alimentation x) {
+    final g = _fileGauche(l, def, p, x.pos);
+    return x.polarite == 'd' ? g?.autre : g;
+  }
+
+  final fa = plus(a), fb = plus(b);
+  return fa == null || fb == null || fa.comp != fb.comp || fa.bit == fb.bit;
+}
+
 /// Segments de part et d'autre d'une coupure : (avant, après).
 (String?, String?) _segmentsAutour(
     Layout l, DefResolver def, Topologie t, Emplacement e) {
