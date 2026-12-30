@@ -148,7 +148,12 @@ jobs:
           fichiers=(fichiers/windows/Reseaux-Setup.exe)
           [ "$APK_SIGNE" = oui ] && fichiers+=(fichiers/android/reseaux-android.apk)
           if gh release view "v$version" >/dev/null 2>&1; then
-            echo "v$version déjà publiée : rien à faire."
+            # APK ajouté après coup (clé Android configurée plus tard).
+            if [ "$APK_SIGNE" = oui ] && ! gh release view "v$version" --json assets --jq '.assets[].name' | grep -qx reseaux-android.apk; then
+              gh release upload "v$version" fichiers/android/reseaux-android.apk
+            else
+              echo "v$version déjà publiée : rien à faire."
+            fi
             exit 0
           fi
           awk -v v="## $version" 'index($0, v)==1 {f=1; next} /^## / {f=0} f' CHANGELOG.md > notes.md

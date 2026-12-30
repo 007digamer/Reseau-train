@@ -16,4 +16,4 @@ Android n’installe une mise à jour que si elle est signée par la même clé.
 3. Dépôt → *Settings → Secrets and variables → Actions* → secret `ANDROID_KEYSTORE_B64`.
 4. Garder une copie privée. Ne jamais la mettre dans le dépôt.
 
-Sans ce secret, l’APK n’est pas joint à la publication.
+Sans ce secret, l’APK n’est pas joint à la publication. Si le secret est ajouté après coup : *Actions → Build → Run workflow* sur `main`, l’APK est ajouté à la publication existante.
