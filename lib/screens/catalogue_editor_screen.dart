@@ -12,6 +12,7 @@ import '../logic/geometrie_rail.dart';
 import '../model/catalogue.dart';
 import '../model/electrique.dart';
 import '../model/geometry.dart';
+import '../model/prompt_rails.dart';
 import '../model/track_def.dart';
 import '../services/storage.dart';
 import '../theme/icones.dart';
@@ -19,6 +20,7 @@ import '../theme/theme.dart';
 import '../widgets/num_field.dart';
 import 'assistant_courbe.dart';
 import 'echelle_reelle_screen.dart';
+import 'prompt_rails_dialog.dart';
 
 /// Valeurs de départ d'un nouveau type (gabarits) : simples gabarits de
 /// saisie, pas des cotes commerciales — le type est créé « à vérifier ».
@@ -386,10 +388,42 @@ class _CatalogueEditorScreenState extends State<CatalogueEditorScreen> {
   Future<void> _importer() async {
     final contenu = await Storage.importer();
     if (contenu == null) return;
+    await _importerContenu(contenu);
+  }
+
+  /// V7.1.5 : rails préparés par une IA (texte collé).
+  Future<void> _avecIa() async {
+    if (!await _abandonOk() || !mounted) return;
+    final reponse = await dialoguePromptRails(context);
+    if (reponse == null) return;
+    final String contenu;
+    try {
+      contenu = extraireJson(reponse);
+      final remplaces = _cat.idsRemplaces(contenu);
+      if (remplaces.isNotEmpty) {
+        if (!mounted ||
+            !await confirmer(context, 'Remplacer les types existants : ${remplaces.join(', ')} ?')) {
+          return;
+        }
+      }
+    } catch (e) {
+      if (mounted) _message('Import impossible : $e');
+      return;
+    }
+    await _importerContenu(contenu);
+  }
+
+  Future<void> _importerContenu(String contenu) async {
     try {
       final (c, n, erreurs) = await _cat.importer(contenu);
       _maj(c);
       if (!mounted) return;
+      setState(() {
+        _selId = null;
+        _json = null;
+        _sale = false;
+        _nouveau = false;
+      });
       if (erreurs.isNotEmpty) {
         afficherListe(context, '$n type(s) importé(s), ${erreurs.length} ignoré(s)', erreurs);
       } else {
@@ -498,11 +532,13 @@ class _CatalogueEditorScreenState extends State<CatalogueEditorScreen> {
         const Spacer(),
         PopupMenuButton<String>(
           tooltip: 'Nouveau type',
-          onSelected: _nouveauType,
+          onSelected: (v) => v == 'ia' ? _avecIa() : _nouveauType(v),
           itemBuilder: (_) => const [
             PopupMenuItem(value: 'droit', child: Text('Rail droit')),
             PopupMenuItem(value: 'courbe', child: Text('Courbe (assistant)')),
             PopupMenuItem(value: 'aiguillage', child: Text('Aiguillage')),
+            PopupMenuDivider(),
+            PopupMenuItem(value: 'ia', child: Text('Avec une IA…')),
           ],
           child: const Padding(
             padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),

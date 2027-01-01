@@ -26,7 +26,7 @@ void taille(WidgetTester t, Size s) {
 void main() {
   group('contenu', () {
     test('version', () {
-      expect(kVersionApp, 'V7.1');
+      expect(kVersionApp, 'V7.1.5');
       expect(kVersionFormat, '7.0');
     });
 
