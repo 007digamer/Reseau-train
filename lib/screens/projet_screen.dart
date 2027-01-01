@@ -8,6 +8,7 @@ import '../editor/editor_controller.dart';
 import '../logic/alertes.dart';
 import '../model/catalogue.dart';
 import '../model/layout.dart';
+import '../model/options_croquis.dart';
 import '../services/plein_ecran.dart';
 import '../services/reglages.dart';
 import '../services/cloud/cloud.dart';
@@ -211,8 +212,16 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
       case 'exporter':
         await _sauver();
         try {
-          final chemin =
-              await Storage.exporter(Storage.nomFichier(c.layout.nom), c.documentComplet());
+          var doc = c.documentComplet();
+          // V7.1 : un mot de passe Wi-Fi personnel ne part pas sans accord.
+          if (c.layout.croquis.cle != OptionsCroquis().cle) {
+            if (!mounted) return;
+            if (!await confirmer(context,
+                'Inclure le mot de passe Wi-Fi du croquis dans le fichier ? (Annuler : exporter sans)')) {
+              doc = sansMotDePasseWifi(doc);
+            }
+          }
+          final chemin = await Storage.exporter(Storage.nomFichier(c.layout.nom), doc);
           if (chemin != null) _message('Exporté : $chemin');
         } catch (e) {
           _message('Export impossible : $e');

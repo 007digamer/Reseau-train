@@ -53,6 +53,28 @@ Future<Reponse> requeteHttp(String methode, Uri url, {Map<String, String> enTete
 
 enum Service { google, microsoft }
 
+// V7.1 : identifiants fournis à la construction (secrets GitHub, voir
+// docs/PUBLIER.md) : l'utilisateur n'a plus qu'à saisir le code.
+const Map<Service, String> kClientIntegre = {
+  Service.google: String.fromEnvironment('GOOGLE_CLIENT_ID'),
+  Service.microsoft: String.fromEnvironment('MICROSOFT_CLIENT_ID'),
+};
+const String kSecretGoogleIntegre = String.fromEnvironment('GOOGLE_CLIENT_SECRET');
+
+/// Identifiants lus dans le fichier JSON téléchargé de la console Google ; null
+/// si ce n'en est pas un.
+({String client, String secret})? lireJsonGoogle(String contenu) {
+  try {
+    var j = jsonDecode(contenu) as Map;
+    final bloc = j['installed'] ?? j['web'];
+    if (bloc is Map) j = bloc;
+    final client = '${j['client_id'] ?? ''}', secret = '${j['client_secret'] ?? ''}';
+    return client.isEmpty ? null : (client: client, secret: secret);
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Identifiants d'application (créés une fois, voir les étapes dans l'écran Cloud).
 class Compte {
   Compte(this.service, {this.client = '', this.secret = '', this.jeton = ''});
@@ -62,6 +84,10 @@ class Compte {
   /// Jeton de rafraîchissement ; vide : non connecté.
   String jeton;
   bool get connecte => jeton.isNotEmpty;
+
+  /// Identifiant saisi par l'utilisateur, sinon celui de la construction.
+  String get idClient => client.isNotEmpty ? client : kClientIntegre[service]!;
+  String get codeSecret => client.isNotEmpty ? secret : kSecretGoogleIntegre;
 
   Map<String, dynamic> toJson() => {'client': client, 'secret': secret, 'jeton': jeton};
   factory Compte.fromJson(Service s, dynamic j) => j is Map
@@ -90,10 +116,10 @@ String _refus(Reponse r) {
 }
 
 Future<CodeAppareil> demanderCode(Compte c, {Requete requete = requeteHttp}) async {
-  if (c.client.isEmpty) throw ErreurCloud('Identifiant client manquant.');
+  if (c.idClient.isEmpty) throw ErreurCloud('Identifiant client manquant.');
   final g = c.service == Service.google;
   final r = await _formulaire(requete, g ? 'https://oauth2.googleapis.com/device/code' : '$_msBase/devicecode',
-      {'client_id': c.client, 'scope': g ? _gDroits : _msDroits});
+      {'client_id': c.idClient, 'scope': g ? _gDroits : _msDroits});
   if (!r.ok) throw ErreurCloud('Connexion refusée : ${_refus(r)}');
   final j = r.json;
   return CodeAppareil('${j['user_code']}', '${j['verification_url'] ?? j['verification_uri']}', '${j['device_code']}',
@@ -113,8 +139,8 @@ Future<void> attendreValidation(Compte c, CodeAppareil code,
     ecoule += intervalle;
     if (annule?.call() ?? false) return;
     final r = await _formulaire(requete, g ? 'https://oauth2.googleapis.com/token' : '$_msBase/token', {
-      'client_id': c.client,
-      if (g) 'client_secret': c.secret,
+      'client_id': c.idClient,
+      if (g) 'client_secret': c.codeSecret,
       'device_code': code.appareil,
       'grant_type': 'urn:ietf:params:oauth:grant-type:device_code',
     });
@@ -148,8 +174,8 @@ abstract class _DepotEnLigne extends DepotCloud {
     if (_acces != null) return _acces!;
     final g = compte.service == Service.google;
     final r = await _formulaire(requete, g ? 'https://oauth2.googleapis.com/token' : '$_msBase/token', {
-      'client_id': compte.client,
-      if (g && compte.secret.isNotEmpty) 'client_secret': compte.secret,
+      'client_id': compte.idClient,
+      if (g && compte.codeSecret.isNotEmpty) 'client_secret': compte.codeSecret,
       if (!g) 'scope': _msDroits,
       'refresh_token': compte.jeton,
       'grant_type': 'refresh_token',

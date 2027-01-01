@@ -55,14 +55,47 @@ class DepotDossier extends DepotCloud {
   }
 }
 
-/// Dossier OneDrive de l'ordinateur, s'il y en a un.
-Directory? dossierOneDrive([Map<String, String>? env]) {
+/// V7.1 : dossier d'un service de synchronisation déjà installé sur le PC.
+class DossierSync {
+  const DossierSync(this.nom, this.chemin);
+  final String nom, chemin;
+}
+
+const String kSousDossier = 'Reseaux-sauvegarde';
+
+/// Dossiers OneDrive et Google Drive (pour ordinateur) trouvés sur ce PC.
+List<DossierSync> dossiersSynchronises(
+    {Map<String, String>? env, bool Function(String)? existe, bool? windows, String? sep}) {
+  if (!(windows ?? Platform.isWindows)) return const [];
   final e = env ?? Platform.environment;
-  for (final k in const ['OneDrive', 'OneDriveConsumer', 'OneDriveCommercial']) {
-    final v = e[k];
-    if (v != null && v.isNotEmpty && Directory(v).existsSync()) {
-      return Directory('$v${Platform.pathSeparator}Reseaux-sauvegarde');
+  final s = sep ?? Platform.pathSeparator;
+  final la = existe ?? (String d) {
+    try {
+      return Directory(d).existsSync();
+    } catch (_) {
+      return false; // lecteur sans support, accès refusé
     }
+  };
+  final res = <DossierSync>[];
+  final vus = <String>{};
+  void ajouter(String nom, String? racine) {
+    if (racine == null || racine.isEmpty || !la(racine) || !vus.add(racine.toLowerCase())) return;
+    res.add(DossierSync(nom, '$racine$s$kSousDossier'));
   }
-  return null;
+
+  ajouter('OneDrive', e['OneDriveConsumer']);
+  ajouter('OneDrive', e['OneDrive']);
+  ajouter('OneDrive (travail ou école)', e['OneDriveCommercial']);
+  // Google Drive : lecteur virtuel (G:\Mon Drive) ou dossier du profil.
+  final profil = e['USERPROFILE'];
+  final bases = [
+    for (final l in 'DEFGHIJKLMNOPQRSTUVWXYZ'.split('')) '$l:$s',
+    if (profil != null) '$profil$s',
+  ];
+  for (final b in bases) {
+    ajouter('Google Drive', '${b}Mon Drive');
+    ajouter('Google Drive', '${b}My Drive');
+  }
+  if (profil != null) ajouter('Google Drive', '$profil${s}Google Drive');
+  return res;
 }

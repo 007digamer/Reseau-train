@@ -17,3 +17,14 @@ Android n’installe une mise à jour que si elle est signée par la même clé.
 4. Garder une copie privée. Ne jamais la mettre dans le dépôt.
 
 Sans ce secret, l’APK n’est pas joint à la publication. Si le secret est ajouté après coup : *Actions → Build → Run workflow* sur `main`, l’APK est ajouté à la publication existante.
+
+## Identifiants cloud intégrés (facultatif, une seule fois)
+
+Avec ces secrets (*Settings → Secrets and variables → Actions*), le bouton « Connecter » de l’application demande seulement un code :
+
+| Secret | Valeur |
+|---|---|
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | client Google « TV et appareils à saisie limitée » |
+| `MICROSOFT_CLIENT_ID` | ID d’application Entra (flux clients publics autorisés) |
+
+Puis publier une nouvelle version. **Ces valeurs se retrouvent dans les fichiers publiés** : n’importe qui peut les extraire et consommer le quota de ton projet (jamais lire tes fichiers), et l’écran d’autorisation Google montre l’adresse d’assistance du projet.

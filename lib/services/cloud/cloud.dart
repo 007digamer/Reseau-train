@@ -10,6 +10,7 @@ import '../../theme/theme.dart';
 import '../documents.dart';
 import '../reglages.dart';
 import '../sauvegardes.dart';
+import '../secrets.dart';
 import '../storage.dart';
 import 'comptes.dart';
 import 'depot.dart';
@@ -23,11 +24,12 @@ class ConfigCloud {
     required this.idAppareil,
     Set<String>? parties,
     this.auto = true,
-    this.dossierActif = false,
-    this.dossier = '',
+    List<String>? dossiers,
+    this.dernierEnvoi,
     Compte? google,
     Compte? microsoft,
   })  : parties = parties ?? kParties.keys.toSet(),
+        dossiers = dossiers ?? [],
         google = google ?? Compte(Service.google),
         microsoft = microsoft ?? Compte(Service.microsoft);
 
@@ -35,19 +37,21 @@ class ConfigCloud {
   Set<String> parties;
   bool auto;
 
-  /// Copie dans un dossier du disque (dossier OneDrive sur PC).
-  bool dossierActif;
-  String dossier;
+  /// V7.1 : dossiers synchronisés qui reçoivent une copie (PC).
+  final List<String> dossiers;
+
+  /// Dernier envoi à la main vers Drive / OneDrive (tablette).
+  DateTime? dernierEnvoi;
   final Compte google, microsoft;
 
-  bool get aUneDestination => (dossierActif && dossier.isNotEmpty) || google.connecte || microsoft.connecte;
+  bool get aUneDestination => dossiers.isNotEmpty || google.connecte || microsoft.connecte;
 
   Map<String, dynamic> toJson() => {
         'appareil': idAppareil,
         'parties': parties.toList(),
         'auto': auto,
-        'dossier_actif': dossierActif,
-        'dossier': dossier,
+        'dossiers': dossiers,
+        if (dernierEnvoi != null) 'dernier_envoi': dernierEnvoi!.toIso8601String(),
         'google': google.toJson(),
         'microsoft': microsoft.toJson(),
       };
@@ -58,8 +62,14 @@ class ConfigCloud {
       idAppareil: id.isEmpty ? List.generate(8, (_) => math.Random.secure().nextInt(16).toRadixString(16)).join() : id,
       parties: j['parties'] is List ? {for (final e in j['parties'] as List) '$e'} : null,
       auto: j['auto'] != false,
-      dossierActif: j['dossier_actif'] == true,
-      dossier: '${j['dossier'] ?? ''}',
+      dossiers: [
+        if (j['dossiers'] is List)
+          for (final d in j['dossiers'] as List) '$d'
+        // V7.0 : un seul dossier.
+        else if (j['dossier_actif'] == true && '${j['dossier'] ?? ''}'.isNotEmpty)
+          '${j['dossier']}'
+      ],
+      dernierEnvoi: DateTime.tryParse('${j['dernier_envoi']}'),
       google: Compte.fromJson(Service.google, j['google']),
       microsoft: Compte.fromJson(Service.microsoft, j['microsoft']),
     );
@@ -76,7 +86,7 @@ class Cloud extends ChangeNotifier {
   String etat = '';
   DateTime? _dernierAuto;
 
-  Future<File> _fichier() async => File('${(await Storage.racine()).path}${Platform.pathSeparator}cloud.json');
+  Future<File> _fichier() => Secrets.fichier('cloud.json');
 
   Future<ConfigCloud> config() async {
     if (_config != null) return _config!;
@@ -99,9 +109,8 @@ class Cloud extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Destinations actives.
+  /// Comptes connectés (les dossiers reçoivent des zips, voir [sauvegarder]).
   List<DepotCloud> depots(ConfigCloud c) => [
-        if (c.dossierActif && c.dossier.isNotEmpty) DepotDossier(Directory(c.dossier)),
         if (c.google.connecte) DepotDrive(c.google, surJeton: enregistrer),
         if (c.microsoft.connecte) DepotOneDrive(c.microsoft, surJeton: enregistrer),
       ];
@@ -116,12 +125,20 @@ class Cloud extends ChangeNotifier {
     if (occupe) return 'Sauvegarde déjà en cours.';
     final c = await config();
     final liste = depots(c);
-    if (liste.isEmpty) return 'Aucune destination configurée.';
+    if (!c.aUneDestination) return 'Aucune destination configurée.';
     occupe = true;
     _dire('Sauvegarde en cours…');
     final res = <String>[];
     try {
       final fichiers = await collecter(await Storage.racine(), c.parties);
+      for (final d in c.dossiers) {
+        try {
+          final ecrit = await sauverZip(Directory(d), fichiers, idAppareil: c.idAppareil, appareil: nomAppareil());
+          res.add('$d : ${ecrit ? 'copie enregistrée' : 'déjà à jour'}');
+        } catch (e) {
+          res.add('$d : échec. $e');
+        }
+      }
       for (final d in liste) {
         try {
           final n = await sauvegarderVers(d, fichiers, idAppareil: c.idAppareil, appareil: nomAppareil());

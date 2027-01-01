@@ -10,6 +10,8 @@ import '../model/document.dart';
 import '../services/documents.dart';
 import '../services/transcription.dart';
 import '../theme/theme.dart';
+import 'modeles_screen.dart';
+import 'suivi_lecture.dart';
 
 Future<List<String>> _choisirImages() async {
   final r = await FilePicker.platform.pickFiles(type: FileType.image, allowMultiple: true);
@@ -73,8 +75,20 @@ Future<void> _reglages(BuildContext context) async {
                   decoration: decoChamp(ctx, label: 'Clé API')),
               const SizedBox(height: 10),
               TextField(controller: modele, decoration: decoChamp(ctx, label: 'Modèle')),
+              TextButton.icon(
+                  key: const ValueKey('ocr-modeles'),
+                  onPressed: () async {
+                    final m = await Navigator.push<String>(
+                        ctx,
+                        MaterialPageRoute(
+                            builder: (_) => ModelesScreen(
+                                fournisseur: fournisseur, cle: cle.text.trim(), actuel: modele.text.trim())));
+                    if (m != null) maj(() => modele.text = m);
+                  },
+                  icon: const Icon(Icons.speed, size: 16),
+                  label: const Text('Choisir et tester un modèle…')),
               const SizedBox(height: 8),
-              Text('La clé reste sur cet appareil, sans chiffrement ; elle n\'est pas mise dans le cloud.',
+              Text('La clé reste dans le dossier privé de l\'application, sur cet appareil, sans chiffrement.',
                   style: TextStyle(fontSize: 12, color: Pal.of(ctx).texteDoux)),
             ]),
           ),
@@ -153,7 +167,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Documents'), actions: [
         IconButton(
-            tooltip: 'Lecture en ligne : clé API gratuite',
+            tooltip: 'Lecture en ligne : clé et modèle',
             onPressed: () => _reglages(context),
             icon: const Icon(Icons.key_outlined)),
       ]),
@@ -218,6 +232,7 @@ class _PageDocumentScreenState extends State<PageDocumentScreen> {
   late int _page = widget.page;
   final TextEditingController _texte = TextEditingController();
   bool _occupe = false;
+  SuiviLecture? _suivi; // lecture en ligne en cours
 
   DocumentNotice get d => widget.document;
   DepotDocuments get depot => widget.depot;
@@ -233,6 +248,7 @@ class _PageDocumentScreenState extends State<PageDocumentScreen> {
   void dispose() {
     // Les corrections faites à la main sont gardées en quittant.
     if (depot.documents.contains(d)) depot.sauver();
+    _suivi?.annuler();
     _texte.dispose();
     super.dispose();
   }
@@ -253,18 +269,35 @@ class _PageDocumentScreenState extends State<PageDocumentScreen> {
       if (r.cle.isEmpty || !mounted) return;
     }
     if (p.texte.trim().isNotEmpty && !await confirmer(context, 'Remplacer le texte de cette page ?')) return;
-    setState(() => _occupe = true);
+    final suivi = enLigne ? SuiviLecture() : null;
+    final secours = enLigne && await secoursActif();
+    if (!mounted) return;
+    setState(() {
+      _occupe = true;
+      _suivi = suivi;
+    });
     try {
       final t = enLigne
-          ? await lireEnLigne(depot.chemin(p), fournisseur: r.fournisseur, cle: r.cle, modele: r.modele)
+          ? await lireEnLigne(depot.chemin(p),
+              fournisseur: r.fournisseur, cle: r.cle, modele: r.modele, secours: secours, suivi: suivi)
           : await lireHorsLigne(depot.chemin(p));
       p.texte = t;
       await depot.sauver();
       if (mounted && identical(p, page)) _texte.text = t;
+      if (mounted && suivi != null && suivi.modele != r.modele) {
+        _dire(context, '${r.modele} indisponible : lu avec ${suivi.modele}.');
+      }
     } catch (e) {
       if (mounted) _dire(context, '$e');
     }
-    if (mounted) setState(() => _occupe = false);
+    if (mounted) {
+      setState(() {
+        _occupe = false;
+        _suivi = null;
+      });
+    }
+    // Après la disparition du panneau, qui écoute encore le suivi.
+    if (suivi != null) WidgetsBinding.instance.addPostFrameCallback((_) => suivi.dispose());
   }
 
   Future<void> _ajouterPages() async {
@@ -327,8 +360,9 @@ class _PageDocumentScreenState extends State<PageDocumentScreen> {
           OutlinedButton(
               onPressed: _occupe || p == null ? null : () => _relire(enLigne: true),
               child: const Text('Relire en ligne (IA)')),
-          if (_occupe) const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+          if (_occupe && _suivi == null) const SizedBox(width: 120, child: LinearProgressIndicator()),
         ]),
+        if (_suivi != null) PanneauSuivi(_suivi!),
         const SizedBox(height: 8),
         Expanded(
           child: TextField(

@@ -42,6 +42,23 @@ void main() {
     remplacer(manifeste.path, RegExp(r'<application'),
         '<queries><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent></queries>\n    <application');
   }
+  // V7.1 : la sauvegarde automatique d'Android n'emporte ni les clés d'API ni
+  // les connexions aux comptes (dossier privé « files »).
+  if (manifeste.existsSync() && !manifeste.readAsStringSync().contains('fullBackupContent')) {
+    const exclusions = '<exclude domain="file" path="secrets.json"/><exclude domain="file" path="cloud.json"/>';
+    Directory('android/app/src/main/res/xml').createSync(recursive: true);
+    File('android/app/src/main/res/xml/regles_sauvegarde.xml')
+        .writeAsStringSync('<?xml version="1.0" encoding="utf-8"?>\n<full-backup-content>$exclusions</full-backup-content>\n');
+    File('android/app/src/main/res/xml/regles_extraction.xml').writeAsStringSync(
+        '<?xml version="1.0" encoding="utf-8"?>\n<data-extraction-rules>'
+        '<cloud-backup>$exclusions</cloud-backup><device-transfer>$exclusions</device-transfer>'
+        '</data-extraction-rules>\n');
+    remplacer(
+        manifeste.path,
+        RegExp(r'<application'),
+        '<application android:fullBackupContent="@xml/regles_sauvegarde" '
+        'android:dataExtractionRules="@xml/regles_extraction"');
+  }
   // V6.7 : ML Kit (lecture de texte) ne livre que l'écriture latine ; sans ces
   // règles, la réduction du code s'arrête sur les autres classes absentes.
   final regles = File('android/app/proguard-rules.pro');

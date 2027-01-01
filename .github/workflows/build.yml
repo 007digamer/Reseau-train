@@ -57,7 +57,17 @@ jobs:
           grep -q 'usesCleartextTraffic="true"' $M
           grep -q 'android:label="Réseaux"' $M
           grep -rq 'fr.antoine.reseaux' android/app/build.gradle*
-      - run: flutter build apk --release --target-platform android-arm64
+          grep -q 'dataExtractionRules' $M
+      # Identifiants cloud facultatifs (docs/PUBLIER.md) ; vides s'ils manquent.
+      - run: >-
+          flutter build apk --release --target-platform android-arm64
+          --dart-define=GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID"
+          --dart-define=GOOGLE_CLIENT_SECRET="$GOOGLE_CLIENT_SECRET"
+          --dart-define=MICROSOFT_CLIENT_ID="$MICROSOFT_CLIENT_ID"
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
       - run: cp build/app/outputs/flutter-apk/app-release.apk reseaux-android.apk
       - uses: actions/upload-artifact@v4
         with: { name: android, path: reseaux-android.apk }
@@ -72,7 +82,16 @@ jobs:
       - run: flutter create --platforms=windows --org fr.antoine --project-name reseaux .
       - run: flutter pub get
       - run: dart run tool/nommer_app.dart
-      - run: flutter build windows --release
+      - run: >-
+          flutter build windows --release
+          "--dart-define=GOOGLE_CLIENT_ID=$env:GOOGLE_CLIENT_ID"
+          "--dart-define=GOOGLE_CLIENT_SECRET=$env:GOOGLE_CLIENT_SECRET"
+          "--dart-define=MICROSOFT_CLIENT_ID=$env:MICROSOFT_CLIENT_ID"
+        shell: pwsh
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
       - name: Vérifier le titre de la fenêtre
         shell: bash
         run: grep -q 'L"Réseaux"' windows/runner/main.cpp

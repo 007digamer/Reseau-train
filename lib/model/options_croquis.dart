@@ -2,6 +2,8 @@
 // PN532). Les valeurs par défaut reproduisent exactement le croquis des
 // versions précédentes ; seules les valeurs modifiées sont enregistrées.
 
+import 'dart:convert';
+
 /// Plages admises (min, max) : mêmes bornes pour l'interface et pour la
 /// génération, afin qu'un croquis ne sorte jamais avec une valeur absurde.
 const Map<String, (int, int)> kPlagesCroquis = {
@@ -231,4 +233,12 @@ class OptionsCroquis {
       absences: n('nfc_absences', d.absences),
     );
   }
+}
+
+/// V7.1 : document de plan exporté sans le mot de passe Wi-Fi du croquis.
+String sansMotDePasseWifi(String document) {
+  final j = jsonDecode(document) as Map<String, dynamic>;
+  final electrique = j['electrique'];
+  if (electrique is Map && electrique['croquis'] is Map) (electrique['croquis'] as Map).remove('cle');
+  return const JsonEncoder.withIndent('  ').convert(j);
 }

@@ -9,6 +9,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
+
 import 'depot.dart';
 
 /// Parties sauvegardables : identifiant -> libellé.
@@ -267,4 +269,109 @@ Map<String, Uint8List> decoderFichier(Uint8List octets) {
   } on FormatException {
     throw ErreurCloud('Fichier de sauvegarde illisible.');
   }
+}
+
+// ------------------------------------------------------------ archive .zip (V7.1)
+//
+// Un zip ordinaire : on peut l'ouvrir sans l'application et y reprendre un
+// fichier. C'est le format des dossiers synchronisés, du partage et de
+// l'export ; l'ancien format « .bin » reste lu.
+
+const String _lisezMoi = 'LISEZMOI.txt';
+
+/// Copies gardées par appareil dans un dossier.
+const int kZipGardes = 10;
+
+String _description(Map<String, Uint8List> fichiers) {
+  final b = StringBuffer('Sauvegarde de l\'application « Réseaux ».\n'
+      'Pour tout remettre : Cloud > Restaurer un fichier.\n\n'
+      'projets/ : réseaux (un fichier .json chacun, importable avec « Importer »)\n'
+      'documents/ : notices ; fiches/ : trains ; sons/ : sons ajoutés\n\nRéseaux contenus :\n');
+  for (final e in fichiers.entries) {
+    if (e.key.startsWith('projets/')) b.writeln('  ${_objet(e.value)['nom'] ?? '?'}  →  ${e.key}');
+  }
+  return '$b';
+}
+
+Uint8List encoderZip(Map<String, Uint8List> fichiers) {
+  final a = Archive();
+  final notice = utf8.encode(_description(fichiers));
+  a.addFile(ArchiveFile(_lisezMoi, notice.length, notice));
+  for (final e in fichiers.entries) {
+    a.addFile(ArchiveFile(e.key, e.value.length, e.value));
+  }
+  final List<int>? z = ZipEncoder().encode(a);
+  return Uint8List.fromList(z!);
+}
+
+/// Contenu d'un zip, limité aux fichiers que l'application sait restaurer.
+Map<String, Uint8List> decoderZip(Uint8List octets) {
+  try {
+    final res = <String, Uint8List>{};
+    for (final f in ZipDecoder().decodeBytes(octets, verify: true).files) {
+      if (!f.isFile || !cheminSur(f.name) || partieDe(f.name) == null) continue;
+      res[f.name] = Uint8List.fromList(f.content as List<int>);
+    }
+    if (res.isEmpty) throw ErreurCloud('Ce zip ne contient rien de « Réseaux ».');
+    return res;
+  } on ErreurCloud {
+    rethrow;
+  } catch (_) {
+    throw ErreurCloud('Archive illisible ou abîmée.');
+  }
+}
+
+/// Zip, ou ancien fichier « .bin ».
+Map<String, Uint8List> decoderSauvegarde(Uint8List o) =>
+    o.length > 3 && o[0] == 0x50 && o[1] == 0x4B ? decoderZip(o) : decoderFichier(o);
+
+String nomZip(String appareil, String id, DateTime d, String marque) =>
+    'Reseaux_${appareil}_${id}_${d.year}${_2(d.month)}${_2(d.day)}-${_2(d.hour)}${_2(d.minute)}${_2(d.second)}'
+    '${marque.isEmpty ? '' : '_$marque'}.zip';
+
+final RegExp _reZip = RegExp(r'^Reseaux_([A-Za-z]+)_([A-Za-z0-9]+)_(\d{8}-\d{6})(?:_([0-9a-f]{16}))?\.zip$');
+
+/// (appareil, date) d'après le nom ; null si ce n'est pas une de nos archives.
+(String, DateTime)? lireNomZip(String nom) {
+  final r = _reZip.firstMatch(nom);
+  if (r == null) return null;
+  final d = r.group(3)!;
+  int n(int a, int b) => int.parse(d.substring(a, b));
+  return (r.group(1)!, DateTime(n(0, 4), n(4, 6), n(6, 8), n(9, 11), n(11, 13), n(13, 15)));
+}
+
+/// Archives d'un dossier, la plus récente d'abord.
+Future<List<File>> listerZips(Directory d) async {
+  if (!await d.exists()) return [];
+  final res = <File>[
+    await for (final f in d.list())
+      if (f is File && lireNomZip(f.uri.pathSegments.last) != null) f
+  ];
+  return res..sort((a, b) => lireNomZip(b.uri.pathSegments.last)!.$2.compareTo(lireNomZip(a.uri.pathSegments.last)!.$2));
+}
+
+/// Écrit une copie dans [d] si quelque chose a changé depuis la dernière de cet
+/// appareil ; ne garde que les [kZipGardes] plus récentes. Faux : rien écrit.
+Future<bool> sauverZip(Directory d, Map<String, Uint8List> fichiers,
+    {required String idAppareil, required String appareil, DateTime? maintenant}) async {
+  // Un appareil vierge (réglages seuls) n'écrase rien.
+  if (!fichiers.keys.any((c) => c != 'parametres.json')) return false;
+  final marque = empreinte(utf8.encode([
+    for (final c in fichiers.keys.toList()..sort()) '$c:${empreinte(fichiers[c]!)}'
+  ].join('\n')));
+  await d.create(recursive: true);
+  final miens = [
+    for (final f in await listerZips(d))
+      if (_reZip.firstMatch(f.uri.pathSegments.last)!.group(2) == idAppareil) f
+  ];
+  if (miens.isNotEmpty && _reZip.firstMatch(miens.first.uri.pathSegments.last)!.group(4) == marque) return false;
+  final chemin = '${d.path}${Platform.pathSeparator}'
+      '${nomZip(appareil, idAppareil, maintenant ?? DateTime.now(), marque)}';
+  final tmp = File('$chemin.tmp');
+  await tmp.writeAsBytes(encoderZip(fichiers), flush: true);
+  await tmp.rename(chemin);
+  for (final f in miens.skip(kZipGardes - 1)) {
+    if (f.path != chemin && await f.exists()) await f.delete();
+  }
+  return true;
 }

@@ -18,6 +18,7 @@ import '../tutoriel/visites_contenu.dart';
 import '../version.dart';
 import 'catalogue_editor_screen.dart';
 import 'cloud_ui.dart';
+import 'donnees_screen.dart';
 import 'mise_a_jour_ui.dart';
 import 'projet_screen.dart';
 import 'sauvegardes_ui.dart';
@@ -235,6 +236,12 @@ class _ProjetsScreenState extends State<ProjetsScreen> {
                       onPressed: pret ? _cloud : null,
                       icon: const Icon(Icons.cloud_upload_outlined, size: 16),
                       label: const Text('Cloud')),
+                  TextButton.icon(
+                      key: const ValueKey('accueil-donnees'),
+                      onPressed: () => Navigator.of(context)
+                          .push(MaterialPageRoute<void>(builder: (_) => const DonneesScreen())),
+                      icon: const Icon(Icons.folder_outlined, size: 16),
+                      label: const Text('Mes données')),
                   AncreTuto(
                     'accueil-catalogue',
                     child: TextButton.icon(

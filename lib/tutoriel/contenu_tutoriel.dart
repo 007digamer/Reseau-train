@@ -1,7 +1,7 @@
 // V5.7 : contenu des deux tutoriels (en français).
 //  - « Prise en main » : pas à pas, pour conduire le circuit (proches, amis).
 //  - « Guide complet » : arborescence de chapitres, fenêtre flottante
-//    (co-créateur, utilisation avancée).
+//    (utilisation avancée).
 // Les textes acceptent **gras** (voir `texteRiche` dans tutoriel_widgets.dart).
 
 // ======================================================================

@@ -2,6 +2,12 @@
 
 Les états antérieurs à la V7 restent dans l’historique git de `main`.
 
+## 7.1.0 (V7.1)
+- Cloud : dossiers OneDrive et Google Drive détectés sur PC, envoi en un geste sur tablette, sauvegardes en .zip ordinaire, inscription guidée avec import du fichier JSON de Google.
+- Lecture en ligne : barre de progression et journal, annulation, nouvel essai et modèles de secours quand un service est saturé, écran de choix et de test des modèles, image envoyée en JPEG sans métadonnées.
+- « Mes données » : où tout est rangé, export complet, ce qui quitte l'appareil.
+- Confidentialité : clés et connexions sorties de `Documents`, mot de passe Wi-Fi retiré des exports sauf accord, recherche de mise à jour désactivable. Voir `PRIVACY.md`.
+
 ## 7.0.0 (V7)
 - Installeur Windows sans droits administrateur et mise à jour en un clic, sans désinstaller.
 - Voie de garage sur relais : coupée au repos, activée à la main dans le pilotage. Câblage existant : « Tout recâbler », et couper au moins une file à l’entrée du garage. Non essayé sur matériel.

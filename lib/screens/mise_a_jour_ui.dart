@@ -4,10 +4,15 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../services/mise_a_jour.dart';
+import '../services/storage.dart';
 import '../theme/theme.dart';
 
 /// Une seule recherche automatique par lancement (jamais pendant les tests).
 Future<MiseAJour?>? _auLancement;
+
+/// V7.1 : désactivable dans « Mes données ».
+Future<MiseAJour?> _chercher() async =>
+    (await Storage.lireParametres())['verif_maj'] == false ? null : await chercherMiseAJour();
 
 class BandeauMiseAJour extends StatefulWidget {
   const BandeauMiseAJour({super.key});
@@ -23,7 +28,7 @@ class _BandeauMiseAJourState extends State<BandeauMiseAJour> {
   void initState() {
     super.initState();
     if (Platform.environment.containsKey('FLUTTER_TEST')) return;
-    (_auLancement ??= chercherMiseAJour()).then((m) {
+    (_auLancement ??= _chercher()).then((m) {
       if (mounted) setState(() => _maj = m);
     });
   }
