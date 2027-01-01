@@ -2,6 +2,9 @@
 
 Les états antérieurs à la V7 restent dans l’historique git de `main`.
 
+## 7.1.5 (V7.1.5)
+- Éditeur du catalogue > Nouveau > « Avec une IA » : prompt à copier dans l’IA de son choix pour créer ses propres rails, et champ pour coller la réponse.
+
 ## 7.1.0 (V7.1)
 - Cloud : dossiers OneDrive et Google Drive détectés sur PC, envoi en un geste sur tablette, sauvegardes en .zip ordinaire, inscription guidée avec import du fichier JSON de Google.
 - Lecture en ligne : barre de progression et journal, annulation, nouvel essai et modèles de secours quand un service est saturé, écran de choix et de test des modèles, image envoyée en JPEG sans métadonnées.

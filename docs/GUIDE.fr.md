@@ -20,7 +20,7 @@ Installation : voir le [README](../README.fr.md).
 - Sauvegarde automatique (2 s) ; menu ⋮ : export/import JSON, table, niveaux, interfaces, liste des pièces, éditeur du catalogue, thème clair/sombre.
 
 ## Corriger les cotes du catalogue
-Menu ⋮ > **Éditeur du catalogue** (ou bouton crayon du panneau Catalogue) : modifier un type, en dupliquer, en créer (formulaire ou JSON brut, aperçu en direct). Les changements sont enregistrés dans `catalogue_utilisateur.json`, séparé du catalogue par défaut embarqué ; « Réinitialiser » revient aux valeurs par défaut. Export / import du catalogue complet depuis l'éditeur.
+Menu ⋮ > **Éditeur du catalogue** (ou bouton crayon du panneau Catalogue) : modifier un type, en dupliquer, en créer (formulaire ou JSON brut, aperçu en direct). Les changements sont enregistrés dans `catalogue_utilisateur.json`, séparé du catalogue par défaut embarqué ; « Réinitialiser » revient aux valeurs par défaut. Export / import du catalogue complet depuis l'éditeur. **Nouveau > Avec une IA** : copier le prompt dans l'IA de son choix, puis coller sa réponse pour ajouter les rails.
 Champs : `id` (unique, figé après création), `marque`, `gamme`, `nom`, `reference` (vide si inconnue), `gabarit` + cotes, `coeur` (`isolant`/`metal`/`sans_objet`), `connecteur`, `capteur` (`contact`/`detection`), `alimentation`, `à_vérifier`, `note` (ce qui manque), `source`.
 
 Gabarits : `droit(longueur)`, `courbe(rayon, angle, cote)`, `aiguillage(longueur, rayon, angle, cote)`,

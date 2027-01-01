@@ -224,6 +224,13 @@ class Catalogue {
     return (await _ecrire(util), n, erreurs);
   }
 
+  /// Identifiants de [contenu] qui remplaceraient un type différent déjà présent.
+  List<String> idsRemplaces(String contenu) => [
+        for (final e in _entrees(contenu, 'Catalogue importé'))
+          if (parId[e['id']] != null && !memesDefinitions(parId[e['id']]!.json, e))
+            '${e['id']}'
+      ];
+
   /// Identifiant libre dérivé de [base] (pour dupliquer / créer).
   String idLibre(String base) {
     final b = base.replaceAll(RegExp(r'[^A-Za-z0-9_]+'), '_').toLowerCase();
