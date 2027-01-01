@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reseaux/addons/api.dart';
 import 'package:reseaux/addons/bibliotheque.dart';
@@ -92,6 +93,21 @@ void main() {
     expect(elementsPoses(c.layout.addons), hasLength(1));
     c.annuler();
     expect(elementsPoses(c.layout.addons), hasLength(2));
+  });
+
+  test('éditeur : un glissé déplace l\'élément et s\'annule', () {
+    final cat = Catalogue.construire(File(Catalogue.chemin).readAsStringSync(), null);
+    final c = EditorController(catalogue: cat, layout: Layout(id: 'a', nom: 'a'))..definirTaille(const Size(800, 600));
+    const a = _Essai();
+    c.ajouterElement(a, a.elements.first);
+    final depart = c.elementSelectionne!.position;
+    final ecran = c.versEcran(depart);
+    c.debutGeste(ecran, 1);
+    c.majGeste(ScaleUpdateDetails(localFocalPoint: ecran + const Offset(60, 0), focalPoint: ecran, pointerCount: 1));
+    c.finGeste();
+    expect(c.elementSelectionne!.x, greaterThan(depart.dx + 50));
+    c.annuler();
+    expect(elementsPoses(c.layout.addons).single.x, closeTo(depart.dx, 1e-6));
   });
 
   test('nom des fichiers publiés et publication de même version', () {

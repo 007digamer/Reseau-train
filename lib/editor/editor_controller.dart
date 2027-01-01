@@ -1311,7 +1311,8 @@ class EditorController extends ChangeNotifier {
     final modifiant = g == _Geste.deplacement ||
         g == _Geste.rotation ||
         g == _Geste.rotationDoigts ||
-        g == _Geste.marqueur;
+        g == _Geste.marqueur ||
+        g == _Geste.element;
     if (modifiant && _gesteModifie && _snapshotGeste != null) {
       _hist.push(_snapshotGeste!);
       _cleFusion = null;
