@@ -236,6 +236,6 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Tester'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('saturé'), findsOneWidget);
+    expect(find.textContaining('service saturé'), findsOneWidget);
   });
 }
