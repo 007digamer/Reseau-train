@@ -13,18 +13,46 @@ permissions:
   contents: read
 
 jobs:
+  # Une application par combinaison d'extensions (« » = base). Voir docs/ADDONS.md.
+  variantes:
+    runs-on: ubuntu-latest
+    outputs:
+      liste: ${{ steps.v.outputs.liste }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+      - id: v
+        run: |
+          liste=$(dart tool/composer.dart --matrice)
+          echo "liste=$liste" >> "$GITHUB_OUTPUT"
+
   test:
+    needs: variantes
+    strategy:
+      fail-fast: false
+      matrix:
+        variante: ${{ fromJSON(needs.variantes.outputs.liste) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
       - run: flutter create --platforms=android,windows --org fr.antoine --project-name reseaux .
+      - run: dart tool/composer.dart "$VARIANTE"
+        env:
+          VARIANTE: ${{ matrix.variante }}
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test
 
   android:
+    needs: variantes
+    strategy:
+      fail-fast: false
+      matrix:
+        variante: ${{ fromJSON(needs.variantes.outputs.liste) }}
+    env:
+      VARIANTE: ${{ matrix.variante }}
     runs-on: ubuntu-latest
     outputs:
       signe: ${{ steps.cle.outputs.signe }}
@@ -48,6 +76,11 @@ jobs:
           else
             echo "::warning::Secret ANDROID_KEYSTORE_B64 absent : APK à clé jetable, non publié (voir docs/PUBLIER.md)."
           fi
+      - name: Extensions
+        id: ext
+        run: |
+          dart tool/composer.dart "$VARIANTE"
+          echo "suffixe=${VARIANTE:+-${VARIANTE// /-}}" >> "$GITHUB_OUTPUT"
       - run: flutter pub get
       - run: dart run tool/nommer_app.dart
       - name: Vérifier le nom et les permissions
@@ -68,11 +101,20 @@ jobs:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
-      - run: cp build/app/outputs/flutter-apk/app-release.apk reseaux-android.apk
+      - run: cp build/app/outputs/flutter-apk/app-release.apk "reseaux-android${{ steps.ext.outputs.suffixe }}.apk"
       - uses: actions/upload-artifact@v4
-        with: { name: android, path: reseaux-android.apk }
+        with:
+          name: android${{ steps.ext.outputs.suffixe }}
+          path: reseaux-android*.apk
 
   windows:
+    needs: variantes
+    strategy:
+      fail-fast: false
+      matrix:
+        variante: ${{ fromJSON(needs.variantes.outputs.liste) }}
+    env:
+      VARIANTE: ${{ matrix.variante }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -80,6 +122,12 @@ jobs:
         with: { channel: stable, cache: true }
       - run: flutter config --enable-windows-desktop
       - run: flutter create --platforms=windows --org fr.antoine --project-name reseaux .
+      - name: Extensions
+        id: ext
+        shell: bash
+        run: |
+          dart tool/composer.dart "$VARIANTE"
+          echo "suffixe=${VARIANTE:+-${VARIANTE// /-}}" >> "$GITHUB_OUTPUT"
       - run: flutter pub get
       - run: dart run tool/nommer_app.dart
       - run: >-
@@ -110,8 +158,12 @@ jobs:
           $env:APP_VERSION = (Select-String -Path pubspec.yaml -Pattern '^version:\s*([\d.]+)').Matches[0].Groups[1].Value
           & $iscc packaging\windows\reseaux.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup : échec" }
+          $s = '${{ steps.ext.outputs.suffixe }}'
+          if ($s) { Rename-Item dist\Reseaux-Setup.exe "Reseaux-Setup$s.exe" }
       - uses: actions/upload-artifact@v4
-        with: { name: windows, path: dist/Reseaux-Setup.exe }
+        with:
+          name: windows${{ steps.ext.outputs.suffixe }}
+          path: dist/Reseaux-Setup*.exe
 
   # Compile tous les croquis générés par l'appli (Uno, Mega, ESP32, ponts).
   croquis:
@@ -164,15 +216,16 @@ jobs:
           APK_SIGNE: ${{ needs.android.outputs.signe }}
         run: |
           version=$(sed -nE 's/^version:[[:space:]]*([0-9.]+).*/\1/p' pubspec.yaml)
-          fichiers=(fichiers/windows/Reseaux-Setup.exe)
-          [ "$APK_SIGNE" = oui ] && fichiers+=(fichiers/android/reseaux-android.apk)
+          mapfile -t fichiers < <(find fichiers -name 'Reseaux-Setup*.exe' | sort)
+          if [ "$APK_SIGNE" = oui ]; then
+            mapfile -t -O "${#fichiers[@]}" fichiers < <(find fichiers -name 'reseaux-android*.apk' | sort)
+          fi
           if gh release view "v$version" >/dev/null 2>&1; then
-            # APK ajouté après coup (clé Android configurée plus tard).
-            if [ "$APK_SIGNE" = oui ] && ! gh release view "v$version" --json assets --jq '.assets[].name' | grep -qx reseaux-android.apk; then
-              gh release upload "v$version" fichiers/android/reseaux-android.apk
-            else
-              echo "v$version déjà publiée : rien à faire."
-            fi
+            # Fichiers ajoutés après coup (clé Android ou nouvelle extension).
+            presents=$(gh release view "v$version" --json assets --jq '.assets[].name')
+            for f in "${fichiers[@]}"; do
+              grep -qxF "$(basename "$f")" <<< "$presents" || gh release upload "v$version" "$f"
+            done
             exit 0
           fi
           awk -v v="## $version" 'index($0, v)==1 {f=1; next} /^## / {f=0} f' CHANGELOG.md > notes.md

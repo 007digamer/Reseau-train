@@ -8,3 +8,7 @@ dist/
 parametres.json
 /android/
 /windows/
+# Extensions recopiées par tool/composer.dart
+/lib/addons/installes/
+/test/addons/
+/assets/addons/

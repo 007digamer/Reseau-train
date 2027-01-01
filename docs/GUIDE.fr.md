@@ -19,6 +19,12 @@ Installation : voir le [README](../README.fr.md).
 - **NFC** : lecture continue tant que l'onglet est ouvert ; un tag qui arrive ouvre sa fiche (titre, histoire, informations, images, liens), enregistrée par UID. « Avancé » : câblage PN532 Arduino / ESP32, croquis, journal, export / import des fiches.
 - Sauvegarde automatique (2 s) ; menu ⋮ : export/import JSON, table, niveaux, interfaces, liste des pièces, éditeur du catalogue, thème clair/sombre.
 
+## Extensions (Bibliothèque)
+
+Accueil → **Bibliothèque** → *Installer* ou *Retirer*. Windows : l'application est retéléchargée puis redémarre. Android : ouvrir l'APK reçu par le navigateur. Les réseaux sont conservés.
+
+Faller Car System (V1) : dans Conception, bouton « pièce de puzzle » → route droite ou point d'arrêt. Glisser pour déplacer (les bouts s'accrochent), R pour tourner, Suppr pour retirer. Avec un élément sélectionné, le suivant se pose à sa suite.
+
 ## Corriger les cotes du catalogue
 Menu ⋮ > **Éditeur du catalogue** (ou bouton crayon du panneau Catalogue) : modifier un type, en dupliquer, en créer (formulaire ou JSON brut, aperçu en direct). Les changements sont enregistrés dans `catalogue_utilisateur.json`, séparé du catalogue par défaut embarqué ; « Réinitialiser » revient aux valeurs par défaut. Export / import du catalogue complet depuis l'éditeur. **Nouveau > Avec une IA** : copier le prompt dans l'IA de son choix, puis coller sa réponse pour ajouter les rails.
 Champs : `id` (unique, figé après création), `marque`, `gamme`, `nom`, `reference` (vide si inconnue), `gabarit` + cotes, `coeur` (`isolant`/`metal`/`sans_objet`), `connecteur`, `capteur` (`contact`/`detection`), `alimentation`, `à_vérifier`, `note` (ce qui manque), `source`.

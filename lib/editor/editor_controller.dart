@@ -8,6 +8,9 @@ import 'package:flutter/gestures.dart' show ScaleUpdateDetails;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
+import '../addons/api.dart';
+import '../addons/elements.dart' as ext;
+import '../addons/registre.dart';
 import '../logic/signalisation.dart';
 import '../logic/routage.dart';
 import '../model/cablage.dart';
@@ -32,7 +35,7 @@ const int kNbCouleursSections = 12;
 
 enum ModeEdition { selection, vue, coupure, alimentation, feu, gare, detecteur, passage, mesure }
 
-enum _Geste { aucun, pan, zoom, deplacement, rotation, rotationDoigts, marqueur, rectangle, mesure }
+enum _Geste { aucun, pan, zoom, deplacement, rotation, rotationDoigts, marqueur, rectangle, mesure, element }
 
 class _ConnLibre {
   final String rail;
@@ -139,6 +142,50 @@ class EditorController extends ChangeNotifier {
   bool multiSelection = false; // activée par appui long : tap = ajout / retrait
   Rect? rectSelection; // rectangle de sélection en cours (coordonnées écran)
   String? marqueurSelectionne;
+
+  /// V7.2 : élément d'extension sélectionné (« addon/id »). La sélection
+  /// effective exige qu'aucun rail ni marqueur ne le soit.
+  String? _element;
+  Offset _decalageElement = Offset.zero;
+  ext.ElementPose? get elementSelectionne => selection.isEmpty && marqueurSelectionne == null
+      ? ext.elementParCle(layout.addons, _element)
+      : null;
+
+  ext.ElementPose? elementSous(Offset monde) => ext.elementSousPoint(layout.addons, monde, 6 / scale);
+
+  void _choisirElement(String cle) {
+    selection.clear();
+    multiSelection = false;
+    marqueurSelectionne = null;
+    _element = cle;
+  }
+
+  /// Pose un élément : à la suite de l'élément sélectionné, sinon au centre.
+  void ajouterElement(Addon a, TypeElement t) {
+    final avant = elementSelectionne;
+    final libre = avant == null || avant.addon != a.id || t.extremites.isEmpty
+        ? null
+        : ext.extremiteLibre(avant, ext.elementsPoses(layout.addons));
+    _commit(() {
+      final centre = versMonde(Offset(taille.width / 2, taille.height / 2));
+      final n = ext.ajouterElement(layout.addons, a, t, libre?.$1 ?? centre);
+      if (libre != null) {
+        final x = t.extremites.first;
+        final cap = (libre.$2 + 180 - x.cap) % 360;
+        n.placer(libre.$1 - rotateOffset(Offset(x.x, x.y), cap), cap);
+      }
+      mode = ModeEdition.selection;
+      _choisirElement(n.cle);
+    });
+  }
+
+  void _modifierElement(void Function(ext.ElementPose e) f, {String? fusion}) {
+    final cle = elementSelectionne?.cle;
+    if (cle == null) return;
+    // Relu dans le plan au moment d'appliquer (après la photo pour « annuler »).
+    _commit(() => f(ext.elementParCle(layout.addons, cle)!), fusion: fusion);
+  }
+
   int? niveauActif; // null = tous
   Offset? snapIndicateur;
 
@@ -595,6 +642,11 @@ class EditorController extends ChangeNotifier {
         b = etendreRect(b, Pose(c.dx, c.dy, 0).toWorld(r.pose).offset);
       }
     }
+    for (final el in ext.elementsPoses(layout.addons)) {
+      final r = math.max(el.type.longueur, el.type.largeur) / 2;
+      b = etendreRect(b, el.position - Offset(r, r));
+      b = etendreRect(b, el.position + Offset(r, r));
+    }
     for (final s in layout.support) {
       b = etendreRect(b, Offset(s.x, s.y));
       b = etendreRect(b, Offset(s.x + s.largeur, s.y + s.hauteur));
@@ -616,6 +668,7 @@ class EditorController extends ChangeNotifier {
     mesureChoisie = null;
     mode = m;
     marqueurSelectionne = null;
+    _element = null;
     if (m != ModeEdition.selection && m != ModeEdition.vue) {
       selection.clear();
       multiSelection = false;
@@ -657,6 +710,7 @@ class EditorController extends ChangeNotifier {
     selection.clear();
     multiSelection = false;
     marqueurSelectionne = null;
+    _element = null;
     notifyListeners();
   }
 
@@ -1124,6 +1178,17 @@ class EditorController extends ChangeNotifier {
         _geste = _Geste.rotation;
         return;
       }
+      final el = ajout || multiSelection ? null : elementSous(monde);
+      if (el != null) {
+        _choisirElement(el.cle);
+        _snapshotGeste = _encoder();
+        _memoriserAncrages();
+        _decalageElement = el.position - monde;
+        _geste = _Geste.element;
+        notifyListeners();
+        return;
+      }
+      _element = null;
       final r = railSous(monde);
       if (r != null) {
         if (!selection.contains(r.id)) {
@@ -1194,6 +1259,15 @@ class EditorController extends ChangeNotifier {
         _gesteModifie = true;
       case _Geste.marqueur:
         _deplacerMarqueur(versMonde(ecran));
+      case _Geste.element:
+        final el = elementSelectionne;
+        if (el == null) return;
+        el.placer(versMonde(ecran) + _decalageElement);
+        if (aimantation) {
+          final a = ext.accroche(el, ext.elementsPoses(layout.addons), 24 / scale);
+          if (a != null) el.placer(a.$1, a.$2);
+        }
+        _gesteModifie = true;
       case _Geste.rectangle:
         _rectFin = ecran;
         rectSelection = Rect.fromPoints(_rectDepart, ecran);
@@ -1366,6 +1440,13 @@ class EditorController extends ChangeNotifier {
       return;
     }
     if (mode == ModeEdition.selection) {
+      final el = ajout || multiSelection ? null : elementSous(monde);
+      if (el != null) {
+        _choisirElement(el.cle);
+        notifyListeners();
+        return;
+      }
+      _element = null;
       final r = railSous(monde);
       marqueurSelectionne = null;
       if (ajout || multiSelection) {
@@ -1492,6 +1573,12 @@ class EditorController extends ChangeNotifier {
       });
       return;
     }
+    if (elementSelectionne != null) {
+      _modifierElement((el) => ext.supprimerElement(layout.addons, el));
+      _element = null;
+      notifyListeners();
+      return;
+    }
     if (selection.isEmpty) return;
     final ids = Set.of(selection);
     _commit(() {
@@ -1527,6 +1614,10 @@ class EditorController extends ChangeNotifier {
   /// Rotation de la sélection autour de son point de référence
   /// (centre du groupe, ou origine d'un rail seul en repère « origine »).
   void tournerSelection(double deg) {
+    if (elementSelectionne != null) {
+      _modifierElement((el) => el.placer(el.position, el.cap + deg), fusion: 'rotation');
+      return;
+    }
     if (selection.isEmpty) return;
     _commit(() => _transformer(pivotSelection(), deg, Offset.zero),
         fusion: 'rotation');
@@ -1534,6 +1625,10 @@ class EditorController extends ChangeNotifier {
 
   /// Décalage fin de la sélection (mm), sans aimantation.
   void decalerSelection(double dx, double dy) {
+    if (elementSelectionne != null) {
+      _modifierElement((el) => el.placer(el.position + Offset(dx, dy)), fusion: 'decalage');
+      return;
+    }
     if (selection.isEmpty) return;
     _commit(() => _transformer(Offset.zero, 0, Offset(dx, dy)), fusion: 'decalage');
   }
@@ -1553,6 +1648,15 @@ class EditorController extends ChangeNotifier {
   /// Duplique la sélection (rails + coupures et alimentations qu'ils portent),
   /// décalée de 50 mm ; la copie devient la sélection.
   void dupliquerSelection() {
+    final el = elementSelectionne;
+    if (el != null) {
+      final a = Registre.addon(el.addon)!;
+      _commit(() {
+        final n = ext.ajouterElement(layout.addons, a, el.type, el.position + const Offset(50, 50), cap: el.cap);
+        _element = n.cle;
+      });
+      return;
+    }
     if (selection.isEmpty) return;
     final ids = selection.toList();
     _commit(() {

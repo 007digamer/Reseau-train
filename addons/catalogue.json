@@ -1,0 +1,15 @@
+{
+  "format": "reseaux-addons",
+  "version": 1,
+  "addons": [
+    {
+      "id": "faller",
+      "nom": "Faller Car System",
+      "description": "Numérisation d'un réseau routier Faller Car System. Version 1 : route droite et point d'arrêt à poser sur le plan (sans véhicules).",
+      "version": "1.0.0",
+      "api": 1,
+      "depot": "https://github.com/007digamer/Reseaux-FallerCarSystem-addon",
+      "commit": "64ed6ea10102ab975329ba3beb733c2706c0f8d2501e10ae84bb9a5c4fcb598a"
+    }
+  ]
+}

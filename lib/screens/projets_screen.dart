@@ -16,6 +16,7 @@ import '../tutoriel/guide_flottant.dart';
 import '../tutoriel/visite.dart';
 import '../tutoriel/visites_contenu.dart';
 import '../version.dart';
+import 'bibliotheque_screen.dart';
 import 'catalogue_editor_screen.dart';
 import 'cloud_ui.dart';
 import 'donnees_screen.dart';
@@ -242,6 +243,12 @@ class _ProjetsScreenState extends State<ProjetsScreen> {
                           .push(MaterialPageRoute<void>(builder: (_) => const DonneesScreen())),
                       icon: const Icon(Icons.folder_outlined, size: 16),
                       label: const Text('Mes données')),
+                  TextButton.icon(
+                      key: const ValueKey('accueil-bibliotheque'),
+                      onPressed: () => Navigator.of(context)
+                          .push(MaterialPageRoute<void>(builder: (_) => const BibliothequeScreen())),
+                      icon: const Icon(Icons.extension_outlined, size: 16),
+                      label: const Text('Bibliothèque')),
                   AncreTuto(
                     'accueil-catalogue',
                     child: TextButton.icon(

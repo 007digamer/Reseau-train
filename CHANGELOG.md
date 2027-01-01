@@ -2,6 +2,12 @@
 
 Les états antérieurs à la V7 restent dans l’historique git de `main`.
 
+## 7.2.0 (V7.2)
+- Extensions : nouvel écran **Bibliothèque** pour les installer ou les retirer ; l'application de base reste sans elles (voir `docs/ADDONS.md`).
+- Première extension, **Faller Car System** 1.0.0 : route droite et point d'arrêt à poser sur le plan. Pas encore de véhicules ni de commande.
+- Les plans passent au format 7.2 : mettre à jour tous les appareils avant de synchroniser.
+- Non essayé sur appareil : vérifié par les tests automatiques.
+
 ## 7.1.5 (V7.1.5)
 - Éditeur du catalogue > Nouveau > « Avec une IA » : prompt à copier dans l’IA de son choix pour créer ses propres rails, et champ pour coller la réponse.
 

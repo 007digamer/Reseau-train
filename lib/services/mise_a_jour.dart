@@ -10,6 +10,7 @@ import 'package:crypto/crypto.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../addons/registre.dart';
 import '../version.dart';
 
 const String kDepot = '007digamer/Reseau-train';
@@ -25,14 +26,25 @@ class MiseAJour {
   final String empreinte;
 }
 
+/// Nom du fichier publié pour l'application compilée avec les extensions [ids].
+/// Sans extension, le nom d'origine (reconnu par les anciennes versions).
+String nomVariante(String fichier, Iterable<String> ids) {
+  if (ids.isEmpty) return fichier;
+  final i = fichier.lastIndexOf('.');
+  final tri = ids.toList()..sort();
+  return '${fichier.substring(0, i)}-${tri.join('-')}${fichier.substring(i)}';
+}
+
 /// Publication plus récente que [actuelle] contenant [fichier] ; null sinon.
+/// [memeVersion] accepte la version actuelle (ajout ou retrait d'une extension).
 /// Tout ce qui ne vient pas du dépôt officiel en HTTPS est refusé.
-MiseAJour? lirePublication(Object? j, {required String actuelle, required String fichier}) {
+MiseAJour? lirePublication(Object? j, {required String actuelle, required String fichier, bool memeVersion = false}) {
   if (j is! Map || j['draft'] == true || j['prerelease'] == true) return null;
   final etiquette = '${j['tag_name']}';
   if (!RegExp(r'^v\d+(\.\d+){0,2}$').hasMatch(etiquette)) return null;
   final version = etiquette.substring(1);
-  if (comparerVersions(version, actuelle) <= 0) return null;
+  final ecart = comparerVersions(version, actuelle);
+  if (ecart < 0 || (ecart == 0 && !memeVersion)) return null;
   for (final a in (j['assets'] as List? ?? const [])) {
     if (a is! Map || a['name'] != fichier) continue;
     final url = Uri.tryParse('${a['browser_download_url']}');
@@ -46,10 +58,11 @@ MiseAJour? lirePublication(Object? j, {required String actuelle, required String
   return null;
 }
 
-/// Cherche une mise à jour. Null : à jour, hors ligne ou plateforme non gérée.
-Future<MiseAJour?> chercherMiseAJour() async {
-  final fichier = Platform.isWindows ? kFichierWindows : (Platform.isAndroid ? kFichierAndroid : null);
-  if (fichier == null) return null;
+String? get _fichierPlateforme =>
+    Platform.isWindows ? kFichierWindows : (Platform.isAndroid ? kFichierAndroid : null);
+
+/// Dernière publication du dépôt ; null hors ligne ou en cas de refus.
+Future<Object?> _dernierePublication() async {
   final http = HttpClient()..connectionTimeout = const Duration(seconds: 8);
   try {
     final req = await http.getUrl(Uri.https('api.github.com', '/repos/$kDepot/releases/latest'));
@@ -58,13 +71,32 @@ Future<MiseAJour?> chercherMiseAJour() async {
       ..set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
     final rep = await req.close().timeout(const Duration(seconds: 15));
     if (rep.statusCode != 200) return null;
-    final j = jsonDecode(await utf8.decoder.bind(rep).join().timeout(const Duration(seconds: 15)));
-    return lirePublication(j, actuelle: kVersionNumero, fichier: fichier);
+    return jsonDecode(await utf8.decoder.bind(rep).join().timeout(const Duration(seconds: 15)));
   } catch (_) {
     return null;
   } finally {
     http.close(force: true);
   }
+}
+
+/// Cherche une mise à jour (avec les mêmes extensions). Null : à jour, hors
+/// ligne ou plateforme non gérée.
+Future<MiseAJour?> chercherMiseAJour() async {
+  final fichier = _fichierPlateforme;
+  if (fichier == null) return null;
+  return lirePublication(await _dernierePublication(),
+      actuelle: kVersionNumero, fichier: nomVariante(fichier, Registre.ids));
+}
+
+/// Application (version actuelle ou plus récente) avec les extensions [ids].
+/// Lève un message lisible si elle n'est pas disponible.
+Future<MiseAJour> chercherVariante(Iterable<String> ids) async {
+  final fichier = _fichierPlateforme;
+  if (fichier == null) throw 'Extensions disponibles sous Windows et Android seulement.';
+  final j = await _dernierePublication();
+  if (j == null) throw 'Impossible de joindre GitHub. Vérifie la connexion internet.';
+  return lirePublication(j, actuelle: kVersionNumero, fichier: nomVariante(fichier, ids), memeVersion: true) ??
+      (throw 'Cette combinaison n\'est pas encore publiée pour ta version.');
 }
 
 /// Installe [m]. Sous Windows l'application se ferme et l'installeur la relance.

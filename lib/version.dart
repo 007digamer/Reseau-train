@@ -2,12 +2,13 @@
 // À incrémenter à chaque livraison (V1.2, V1.3, V2…), avec « version » dans
 // pubspec.yaml et kVersionNumero.
 const String kNomApp = 'Réseaux';
-const String kVersionApp = 'V7.1.5';
+const String kVersionApp = 'V7.2';
 
 /// Même version, au format des publications (voir pubspec.yaml et mise_a_jour.dart).
-const String kVersionNumero = '7.1.5';
+const String kVersionNumero = '7.2.0';
 
 /// Version du format JSON des projets et des catalogues.
+/// 7.2 : données des extensions (« addons »), facultatives.
 /// 7.0 : aucun champ nouveau (voies de garage sur relais).
 /// 6.9 : aucun champ nouveau (courant inversé en marche arrière).
 /// 6.8 : voies de garage marquées à la main (voies_de_garage).
@@ -33,7 +34,7 @@ const String kVersionNumero = '7.1.5';
 /// 4.0 : aucun champ nouveau (V4 : mise en avant d'une ligne, optimisations).
 /// 3.2 : tensions d'alimentation, sections libres des fiches NFC, carte cible
 /// de pilotage, couleurs de fils personnalisées, boîtier d'interrupteurs.
-const String kVersionFormat = '7.0';
+const String kVersionFormat = '7.2';
 
 /// Compare deux versions « majeur.mineur » : <0, 0 ou >0.
 int comparerVersions(String a, String b) {

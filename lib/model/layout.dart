@@ -308,6 +308,10 @@ class Layout {
   final List<TrainSimple> trains;
   final List<TagNfc> tags;
 
+  /// V7.2 : données des extensions, par identifiant, en JSON brut (voir
+  /// addons/elements.dart). Conservées même si l'extension est absente.
+  final Map<String, dynamic> addons;
+
   Layout({
     required this.id,
     required this.nom,
@@ -336,7 +340,9 @@ class Layout {
     List<Programme>? programmes,
     List<TrainSimple>? trains,
     List<TagNfc>? tags,
-  })  : croquis = croquis ?? OptionsCroquis(),
+    Map<String, dynamic>? addons,
+  })  : addons = addons ?? {},
+        croquis = croquis ?? OptionsCroquis(),
         automatismes = automatismes ?? Automatismes(),
         cablage = cablage ?? Cablage(),
         programmes = programmes ?? [],
@@ -402,6 +408,7 @@ class Layout {
         'programmes': programmes.map((e) => e.toJson()).toList(),
         'trains': trains.map((e) => e.toJson()).toList(),
         'tags_nfc': tags.map((e) => e.toJson()).toList(),
+        if (addons.isNotEmpty) 'addons': addons,
       };
 
   factory Layout.fromJson(Map<String, dynamic> source) {
@@ -448,6 +455,7 @@ class Layout {
       programmes: _l(j['programmes']).map((e) => Programme.fromJson(_m(e))).toList(),
       trains: lireTrains(j['trains']),
       tags: lireTags(j['tags_nfc']),
+      addons: _m(j['addons']),
     );
   }
 }

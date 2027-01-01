@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../addons/elements.dart';
+import '../addons/registre.dart';
 import '../services/reglages.dart';
 import 'sons_ui.dart';
 import '../editor/catalogue_panel.dart';
@@ -184,7 +186,7 @@ class _BarreOutils extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: SizedBox(width: 22, child: Divider(height: 1, color: p.bordure)),
             );
-        final sel = c.selection.isNotEmpty;
+        final sel = c.selection.isNotEmpty || c.elementSelectionne != null;
         final alertes = collecterAlertes(c.layout, c.def, c.topo, c.courant);
         final nivLabel = c.niveauActif == null ? 'Tous' : c.niveauDe(c.niveauActif!).nom;
         return Container(
@@ -202,6 +204,19 @@ class _BarreOutils extends StatelessWidget {
               mode(ModeEdition.detecteur, Ic.detecteur, 'Placer un détecteur'),
               mode(ModeEdition.passage, Ic.passage, 'Placer un passage à niveau'),
               mode(ModeEdition.mesure, Ic.regle, 'Mètre ruban (mesurer)'),
+              // V7.2 : éléments apportés par les extensions installées.
+              if (Registre.addons.any((a) => a.elements.isNotEmpty))
+                PopupMenuButton<VoidCallback>(
+                  key: const ValueKey('outil-extensions'),
+                  tooltip: 'Poser un élément d\'extension',
+                  icon: Icon(Icons.extension_outlined, size: 19, color: p.texteDoux),
+                  onSelected: (f) => f(),
+                  itemBuilder: (_) => [
+                    for (final a in Registre.addons)
+                      for (final t in a.elements)
+                        PopupMenuItem(value: () => c.ajouterElement(a, t), child: Text('${a.nom} · ${t.nom}')),
+                  ],
+                ),
               ValueListenableBuilder<bool>(
                 valueListenable: selectionLignes,
                 builder: (context, v, _) => KeyedSubtree(
@@ -341,7 +356,8 @@ class _BarreEtat extends StatelessWidget {
                 '${c.layout.rails.length} rails · ${c.layout.sections.length} sections · '
                 '${(c.longueurTotale() / 1000).toStringAsFixed(2)} m · '
                 '1 px = ${(1 / c.scale).toStringAsFixed(1)} mm'
-                '${c.selection.length > 1 ? ' · ${c.selection.length} sélectionnés' : ''}',
+                '${c.selection.length > 1 ? ' · ${c.selection.length} sélectionnés' : ''}'
+                '${elementsMasques(c.layout.addons) > 0 ? ' · ${elementsMasques(c.layout.addons)} élément(s) d\'extension masqué(s)' : ''}',
                 style: style.copyWith(color: p.texteDoux)),
             const SizedBox(width: 16),
             Expanded(child: Text(aide, style: style, overflow: TextOverflow.ellipsis)),

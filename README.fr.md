@@ -23,6 +23,10 @@ Ancienne version MSIX : exporter ses plans, la désinstaller une dernière fois,
 
 Télécharger `reseaux-android.apk` depuis la [dernière publication](https://github.com/007digamer/Reseau-train/releases/latest) et l’ouvrir. Les versions suivantes s’installent par-dessus.
 
+## Extensions
+
+Écran d'accueil → **Bibliothèque** : installer des fonctions facultatives (la première : [Faller Car System](https://github.com/007digamer/Reseaux-FallerCarSystem-addon)). L'application de base reste sans elles. Développeurs : [docs/ADDONS.md](docs/ADDONS.md).
+
 ## Prudence
 
 L’application commute du matériel réel. Utiliser une alimentation très basse tension isolée et limitée en courant, prévue pour les trains, jamais le secteur, et ne pas laisser un réseau en marche sans surveillance. Sauf mention contraire dans le [journal des versions](CHANGELOG.md), les fonctions matérielles ne sont vérifiées que par logiciel.

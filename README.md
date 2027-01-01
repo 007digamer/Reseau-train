@@ -24,6 +24,10 @@ Coming from an older MSIX version: export your plans, uninstall it once, then us
 
 Download `reseaux-android.apk` from the [latest release](https://github.com/007digamer/Reseau-train/releases/latest) and open it. New versions install on top of the old one.
 
+## Add-ons
+
+Home screen → **Bibliothèque** installs optional features (first one: [Faller Car System](https://github.com/007digamer/Reseaux-FallerCarSystem-addon)). The base app stays without them. Developers: [docs/ADDONS.md](docs/ADDONS.md) (French).
+
 ## Safety
 
 This app switches real hardware. Use an isolated, current-limited low-voltage supply made for model trains, never mains voltage, and do not leave a running layout unattended. Hardware features are tested in software only unless stated otherwise in the [changelog](CHANGELOG.md).
@@ -48,7 +52,7 @@ flutter run -d windows
 | `assets` | rail catalogue |
 | `test` | automated tests |
 | `packaging` | Windows installer |
-| `docs` | [user guide](docs/GUIDE.fr.md), [design notes](docs/CONCEPTION.md), [publishing](docs/PUBLIER.md) (French) |
+| `docs` | [user guide](docs/GUIDE.fr.md), [design notes](docs/CONCEPTION.md), [publishing](docs/PUBLIER.md), [add-ons](docs/ADDONS.md) (French) |
 
 ## License
 

@@ -2,6 +2,8 @@
 // mis en cache dans son repère local puis placés par translation/rotation.
 import 'dart:math' as math;
 
+import '../addons/api.dart';
+import '../addons/elements.dart';
 import 'package:flutter/material.dart';
 
 import '../logic/niveaux_separes.dart';
@@ -124,6 +126,29 @@ class LayoutPainter extends CustomPainter {
 
   Pal get p => c.pal;
 
+  /// V7.2 : éléments des extensions, dans leur repère local.
+  void _elements(Canvas canvas, double px) {
+    final choisi = lectureSeule ? null : c.elementSelectionne?.cle;
+    for (final e in elementsPoses(c.layout.addons)) {
+      final sel = e.cle == choisi;
+      final n = canvas.getSaveCount();
+      canvas.save();
+      canvas.translate(e.x, e.y);
+      canvas.rotate(e.cap * 3.141592653589793 / 180);
+      e.type.dessiner(canvas,
+          ContexteDessin(px: px, sombre: p.canvas.computeLuminance() < 0.5, selectionne: sel, simulation: lectureSeule));
+      if (sel) {
+        canvas.drawRect(
+            Rect.fromCenter(center: Offset.zero, width: e.type.longueur + 6 * px, height: e.type.largeur + 6 * px),
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2 * px
+              ..color = p.accent);
+      }
+      canvas.restoreToCount(n);
+    }
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final k = cadrage;
@@ -173,6 +198,7 @@ class LayoutPainter extends CustomPainter {
       if (!dansLaVue(r)) continue;
       _rail(canvas, r, px, details);
     }
+    if (couche == null) _elements(canvas, px);
     if (!lectureSeule) {
       _connecteursLibres(canvas, px);
       _raccordsForces(canvas, px);
