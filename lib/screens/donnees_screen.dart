@@ -86,7 +86,7 @@ class _DonneesScreenState extends State<DonneesScreen> {
     if (_travail) return;
     setState(() => _travail = true);
     try {
-      final octets = encoderZip(await collecter(await Storage.racine(), kParties.keys.toSet()));
+      final octets = await encoderZipHorsFil(await collecter(await Storage.racine(), kParties.keys.toSet()));
       final nom = nomZip(nomAppareil(), _cloud?.idAppareil ?? 'export', DateTime.now(), '');
       if (partager) {
         final f = File('${(await getTemporaryDirectory()).path}${Platform.pathSeparator}$nom');

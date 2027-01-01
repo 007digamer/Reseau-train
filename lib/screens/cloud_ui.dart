@@ -185,7 +185,7 @@ class _CloudScreenState extends State<CloudScreen> {
 
   // ---------------------------------------------------------- fichier unique
 
-  Future<Uint8List> _archive() async => encoderZip(await collecter(await Storage.racine(), c!.parties));
+  Future<Uint8List> _archive() async => encoderZipHorsFil(await collecter(await Storage.racine(), c!.parties));
 
   String get _nomArchive => nomZip(nomAppareil(), c!.idAppareil, DateTime.now(), '');
 

@@ -7,6 +7,7 @@
 // sortent jamais de l'appareil.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -304,6 +305,9 @@ Uint8List encoderZip(Map<String, Uint8List> fichiers) {
   return Uint8List.fromList(z!);
 }
 
+/// Même chose sans figer l'écran (sons et photos peuvent peser lourd).
+Future<Uint8List> encoderZipHorsFil(Map<String, Uint8List> fichiers) => Isolate.run(() => encoderZip(fichiers));
+
 /// Contenu d'un zip, limité aux fichiers que l'application sait restaurer.
 Map<String, Uint8List> decoderZip(Uint8List octets) {
   try {
@@ -368,7 +372,7 @@ Future<bool> sauverZip(Directory d, Map<String, Uint8List> fichiers,
   final chemin = '${d.path}${Platform.pathSeparator}'
       '${nomZip(appareil, idAppareil, maintenant ?? DateTime.now(), marque)}';
   final tmp = File('$chemin.tmp');
-  await tmp.writeAsBytes(encoderZip(fichiers), flush: true);
+  await tmp.writeAsBytes(await encoderZipHorsFil(fichiers), flush: true);
   await tmp.rename(chemin);
   for (final f in miens.skip(kZipGardes - 1)) {
     if (f.path != chemin && await f.exists()) await f.delete();
