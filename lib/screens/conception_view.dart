@@ -204,19 +204,6 @@ class _BarreOutils extends StatelessWidget {
               mode(ModeEdition.detecteur, Ic.detecteur, 'Placer un détecteur'),
               mode(ModeEdition.passage, Ic.passage, 'Placer un passage à niveau'),
               mode(ModeEdition.mesure, Ic.regle, 'Mètre ruban (mesurer)'),
-              // V7.2 : éléments apportés par les extensions installées.
-              if (Registre.addons.any((a) => a.elements.isNotEmpty))
-                PopupMenuButton<VoidCallback>(
-                  key: const ValueKey('outil-extensions'),
-                  tooltip: 'Poser un élément d\'extension',
-                  icon: Icon(Icons.extension_outlined, size: 19, color: p.texteDoux),
-                  onSelected: (f) => f(),
-                  itemBuilder: (_) => [
-                    for (final a in Registre.addons)
-                      for (final t in a.elements)
-                        PopupMenuItem(value: () => c.ajouterElement(a, t), child: Text('${a.nom} · ${t.nom}')),
-                  ],
-                ),
               ValueListenableBuilder<bool>(
                 valueListenable: selectionLignes,
                 builder: (context, v, _) => KeyedSubtree(
@@ -306,6 +293,19 @@ class _BarreOutils extends StatelessWidget {
               outil(Ic.livre, catalogueOuvert ? 'Masquer le catalogue' : 'Afficher le catalogue',
                   onCatalogue,
                   actif: catalogueOuvert),
+              // V7.2 : éléments apportés par les extensions installées.
+              if (Registre.addons.any((a) => a.elements.isNotEmpty))
+                PopupMenuButton<VoidCallback>(
+                  key: const ValueKey('outil-extensions'),
+                  tooltip: 'Poser un élément d\'extension',
+                  icon: Icon(Icons.extension_outlined, size: 19, color: p.texteDoux),
+                  onSelected: (f) => f(),
+                  itemBuilder: (_) => [
+                    for (final a in Registre.addons)
+                      for (final t in a.elements)
+                        PopupMenuItem(value: () => c.ajouterElement(a, t), child: Text('${a.nom} · ${t.nom}')),
+                  ],
+                ),
             ]),
           ),
         );
