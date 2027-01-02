@@ -66,6 +66,21 @@ class EditorController extends ChangeNotifier {
   }) : _catalogue = catalogue {
     topo = calculerTopologie(layout, def);
     courant = calculerCourant(layout, def, topo);
+    for (final a in Registre.addons) {
+      final d = layout.addons[a.id];
+      if (d is Map<String, dynamic> && a.migrer(d)) d['version'] = a.version;
+    }
+  }
+
+  /// V7.3 : modification annulable des données d'une extension.
+  void modifierAddon(String id, void Function(Map<String, dynamic> donnees) f, {String? fusion}) {
+    final a = Registre.addon(id);
+    if (a == null) return;
+    _commit(() {
+      final d = layout.addons.putIfAbsent(id, () => <String, dynamic>{}) as Map<String, dynamic>;
+      d['version'] = a.version;
+      f(d);
+    }, fusion: fusion == null ? null : '$id/$fusion');
   }
 
   Catalogue _catalogue;

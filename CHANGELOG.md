@@ -2,6 +2,12 @@
 
 Les états antérieurs à la V7 restent dans l’historique git de `main`.
 
+## 7.3.0 (V7.3)
+- **Faller Car System 2.0.0** (extension) : choix Train | Voiture dans Conception et Simulation ; routes droites, courbes (rayon et périmètre) ou dessinées librement ; capteurs, arrêts, parkings, bifurcations, feux, barrières ; modules de logique Faller et libres ; simulation avec véhicules ; croquis Arduino (Mega, Uno, ESP32) et essai par USB.
+- Les routes apparaissent estompées sur le plan des trains. Les éléments posés avec la version 1.0 sont convertis à l'ouverture.
+- L'application de base gagne seulement l'interface d'extension (espace de travail, conversion, dessin de fond) ; aucun code Faller.
+- Traffic-Control : durées et bornes à vérifier avec la notice. Non essayé sur matériel : vérifié par les tests automatiques.
+
 ## 7.2.0 (V7.2)
 - Extensions : nouvel écran **Bibliothèque** pour les installer ou les retirer ; l'application de base reste sans elles (voir `docs/ADDONS.md`).
 - Première extension, **Faller Car System** 1.0.0 : route droite et point d'arrêt à poser sur le plan. Pas encore de véhicules ni de commande.

@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../addons/api.dart';
+import '../addons/hote.dart';
+import '../addons/registre.dart';
 import '../editor/dialogs.dart';
 import '../editor/editor_controller.dart';
 import '../logic/alertes.dart';
@@ -51,6 +54,23 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
   Timer? _minuterie;
   int _onglet = 0; // 0 Conception · 1 Simulation · 2 NFC
   bool _plein = true; // simulation en plein écran
+  /// V7.3 : espace de travail d'extension affiché (null : trains).
+  String? _atelier;
+
+  /// Contenu de l'atelier choisi pour Conception ou Simulation, sinon null.
+  Widget? _contenuAtelier(bool simulation) {
+    final id = _atelier;
+    final a = id == null ? null : Registre.addon(id)?.atelier;
+    if (a == null) return null;
+    final batisseur = simulation ? a.simulation : a.conception;
+    if (batisseur == null) return null;
+    return Builder(
+      key: ValueKey('atelier-$id-$simulation'),
+      builder: (context) => batisseur(context, HoteEditeur(c, id!)),
+    );
+  }
+
+  void _choisirAtelier(String? id) => setState(() => _atelier = id);
 
   /// V5.8 : mode invité (conduite seule). Non conservé si l'appli redémarre.
   bool _invite = false;
@@ -339,6 +359,8 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
                 c: c,
                 onglet: _onglet,
                 onOnglet: _changerOnglet,
+                atelier: _atelier,
+                onAtelier: _choisirAtelier,
                 onMenu: _menu,
                 onRetour: () async {
                   await _sauver();
@@ -349,19 +371,33 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
             ],
             Expanded(
               key: const ValueKey('contenu'),
-              child: IndexedStack(index: _onglet, children: [
-                ConceptionView(c: c, onEditeurCatalogue: _ouvrirEditeurCatalogue),
-                // La simulation n'est construite que lorsqu'elle est visible
-                // (elle partage la vue du contrôleur avec la conception).
-                simulation
-                    ? SimulationView(
-                        c: c,
-                        plein: _plein,
-                        onPlein: _changerPlein,
-                        onQuitter: () => _changerOnglet(0),
-                        onInvite: _entrerInvite)
-                    : const SizedBox.shrink(),
-                NfcView(c: c, actif: _onglet == 2),
+              child: Stack(children: [
+                Positioned.fill(
+                  child: IndexedStack(index: _onglet, children: [
+                    _contenuAtelier(false) ??
+                        ConceptionView(c: c, onEditeurCatalogue: _ouvrirEditeurCatalogue),
+                    // La simulation n'est construite que lorsqu'elle est visible
+                    // (elle partage la vue du contrôleur avec la conception).
+                    simulation
+                        ? _contenuAtelier(true) ??
+                            SimulationView(
+                                c: c,
+                                plein: _plein,
+                                onPlein: _changerPlein,
+                                onQuitter: () => _changerOnglet(0),
+                                onInvite: _entrerInvite)
+                        : const SizedBox.shrink(),
+                    NfcView(c: c, actif: _onglet == 2),
+                  ]),
+                ),
+                // En plein écran, la barre du haut est masquée : le choix flotte.
+                if (immersif && simulation && ateliers().isNotEmpty)
+                  Positioned(
+                    top: 8,
+                    left: 0,
+                    right: 0,
+                    child: Center(child: ChoixAtelier(atelier: _atelier, onChoix: _choisirAtelier)),
+                  ),
               ]),
             ),
           ]),
@@ -371,14 +407,68 @@ class _ProjetScreenState extends State<ProjetScreen> with WidgetsBindingObserver
   }
 }
 
+/// Extensions qui apportent un espace de travail.
+List<Addon> ateliers() => [
+      for (final a in Registre.addons)
+        if (a.atelier != null) a
+    ];
+
+/// V7.3 : « Train | Voiture… » ; n'existe que si une extension l'apporte.
+class ChoixAtelier extends StatelessWidget {
+  const ChoixAtelier({super.key, required this.atelier, required this.onChoix});
+  final String? atelier;
+  final ValueChanged<String?> onChoix;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Pal.of(context);
+    Widget choix(String? id, String nom, IconData icone) {
+      final actif = id == atelier;
+      return InkWell(
+        key: ValueKey('atelier-${id ?? 'train'}'),
+        onTap: () => onChoix(id),
+        child: Container(
+          height: 30,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          color: actif ? p.accentDoux : null,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icone, size: 15, color: actif ? p.texte : p.texteDoux),
+            const SizedBox(width: 5),
+            Text(nom,
+                style: TextStyle(
+                    fontSize: 12.5,
+                    color: actif ? p.texte : p.texteDoux,
+                    fontWeight: actif ? FontWeight.w600 : FontWeight.w400)),
+          ]),
+        ),
+      );
+    }
+
+    return Material(
+      color: p.surface,
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(kRayon), side: BorderSide(color: p.bordureForte)),
+      clipBehavior: Clip.antiAlias,
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        choix(null, 'Train', Icons.train_outlined),
+        for (final a in ateliers()) choix(a.id, a.atelier!.nom, a.atelier!.icone),
+      ]),
+    );
+  }
+}
+
 class _BarreHaut extends StatelessWidget {
   const _BarreHaut({
     required this.c,
     required this.onglet,
     required this.onOnglet,
+    required this.atelier,
+    required this.onAtelier,
     required this.onMenu,
     required this.onRetour,
   });
+  final String? atelier;
+  final ValueChanged<String?> onAtelier;
   final EditorController c;
   final int onglet;
   final ValueChanged<int> onOnglet;
@@ -419,22 +509,29 @@ class _BarreHaut extends StatelessWidget {
               onPressed: onRetour,
               icon: const IconeFine(Ic.retour)),
         ),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 260),
-          child: ListenableBuilder(
-            listenable: c,
-            builder: (context, _) => Text(c.layout.nom,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context)
-                    .textTheme
-                    .titleMedium
-                    ?.copyWith(fontFamily: kPoliceTitres)),
+        Flexible(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 260),
+            child: ListenableBuilder(
+              listenable: c,
+              builder: (context, _) => Text(c.layout.nom,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleMedium
+                      ?.copyWith(fontFamily: kPoliceTitres)),
+            ),
           ),
         ),
         const SizedBox(width: 20),
         ongletBouton(0, 'Conception'),
         ongletBouton(1, 'Simulation'),
         ongletBouton(2, 'Trains'),
+        if (onglet != 2 && ateliers().isNotEmpty) ...[
+          const SizedBox(width: 12),
+          ChoixAtelier(atelier: atelier, onChoix: onAtelier),
+        ],
         const Spacer(),
         if (onglet == 0)
           AncreTuto('barre-annuler', child: ListenableBuilder(

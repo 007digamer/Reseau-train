@@ -2,12 +2,13 @@
 // À incrémenter à chaque livraison (V1.2, V1.3, V2…), avec « version » dans
 // pubspec.yaml et kVersionNumero.
 const String kNomApp = 'Réseaux';
-const String kVersionApp = 'V7.2';
+const String kVersionApp = 'V7.3';
 
 /// Même version, au format des publications (voir pubspec.yaml et mise_a_jour.dart).
-const String kVersionNumero = '7.2.0';
+const String kVersionNumero = '7.3.0';
 
 /// Version du format JSON des projets et des catalogues.
+/// 7.3 : aucun champ nouveau (ateliers d'extension).
 /// 7.2 : données des extensions (« addons »), facultatives.
 /// 7.0 : aucun champ nouveau (voies de garage sur relais).
 /// 6.9 : aucun champ nouveau (courant inversé en marche arrière).

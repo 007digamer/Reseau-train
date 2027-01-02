@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import '../addons/api.dart';
 import '../addons/elements.dart';
+import '../addons/registre.dart';
 import 'package:flutter/material.dart';
 
 import '../logic/niveaux_separes.dart';
@@ -126,6 +127,19 @@ class LayoutPainter extends CustomPainter {
 
   Pal get p => c.pal;
 
+  /// V7.3 : dessins de fond des extensions (routes sous le plan des trains).
+  void _fonds(Canvas canvas, double px) {
+    for (final a in Registre.addons) {
+      final d = c.layout.addons[a.id];
+      if (d is! Map<String, dynamic>) continue;
+      final n = canvas.getSaveCount();
+      canvas.save();
+      a.dessinerFond(canvas, d,
+          ContexteDessin(px: px, sombre: p.canvas.computeLuminance() < 0.5, simulation: lectureSeule));
+      canvas.restoreToCount(n);
+    }
+  }
+
   /// V7.2 : éléments des extensions, dans leur repère local.
   void _elements(Canvas canvas, double px) {
     final choisi = lectureSeule ? null : c.elementSelectionne?.cle;
@@ -167,6 +181,7 @@ class LayoutPainter extends CustomPainter {
 
     _grille(canvas, vue, px);
     _support(canvas, px);
+    if (couche == null) _fonds(canvas, px);
 
     final rails = List<RailInstance>.of(c.layout.rails)
       ..sort((a, b) => c.niveauDe(a.niveau).altitude.compareTo(c.niveauDe(b.niveau).altitude));

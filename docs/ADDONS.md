@@ -38,7 +38,21 @@ assets/…          (facultatif) lus sous assets/addons/<id>/…
 
 Une extension **étend** `Addon` et déclare des `TypeElement` (taille en mm, extrémités raccordables, fonction de dessin). L'application gère la pose (bouton « pièce de puzzle » dans Conception), la sélection, le déplacement, l'accroche des extrémités, la rotation, la duplication, la suppression, annuler / rétablir et l'enregistrement. Les éléments apparaissent aussi sur le plan en Simulation.
 
-Pas encore en V1 : vue 3D, vues par niveaux, sélection multiple ou par rectangle d'éléments, niveaux/altitude, réglages d'un élément, simulation et pilotage. Les comportements (V2) seront de nouveaux membres de `Addon`.
+Pas géré pour ces éléments : vue 3D, vues par niveaux, sélection multiple, niveaux/altitude, réglages, simulation.
+
+## Atelier (7.3)
+
+Une extension qui a besoin de son propre catalogue et de ses propres écrans déclare un `Atelier` : un choix « Train | nom » apparaît dans Conception et Simulation, et l'extension dessine tout l'écran. Elle reçoit un `HoteAddon` :
+
+| Membre | Rôle |
+|---|---|
+| `donnees`, `modifier(…, fusion:)`, `changements` | lire et modifier `addons.<id>` (annulable, enregistré) |
+| `annuler()`, `retablir()` | historique commun avec le plan des trains |
+| `table`, `voiesTrain`, `nomReseau` | repères du plan |
+| `enregistrerFichier` | exporter un fichier (croquis…) |
+| `listerPorts`, `ouvrirPort` | port série USB, séparé de la liaison des trains |
+
+`Addon.migrer` convertit à l'ouverture les données d'une version précédente ; `Addon.dessinerFond` dessine en fond du plan des trains.
 
 Une extension peut importer le reste de l'application, mais seul `api.dart` est stable : ce qui manque doit y être ajouté plutôt que contourné.
 

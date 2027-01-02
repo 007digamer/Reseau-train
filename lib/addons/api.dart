@@ -3,7 +3,7 @@
 // Règle de compatibilité : un ajout avec valeur par défaut ne change rien ; un
 // membre supprimé ou modifié incrémente [kApiAddons], et le composeur refuse
 // alors les extensions écrites pour l'ancienne interface.
-import 'dart:ui';
+import 'package:flutter/widgets.dart';
 
 /// Version de l'interface des extensions.
 const int kApiAddons = 1;
@@ -49,6 +49,60 @@ class TypeElement {
   final List<Extremite> extremites;
 }
 
+/// Ce que l'application met à disposition d'une extension (plan ouvert).
+abstract class HoteAddon {
+  /// Prévient des changements du plan (modification, annulation, import).
+  Listenable get changements;
+
+  /// Données de l'extension dans le plan (null : rien encore). À relire après
+  /// chaque changement : « annuler » remplace les objets.
+  Map<String, dynamic>? get donnees;
+
+  /// Modification annulable et enregistrée. Les appels successifs de même
+  /// [fusion], rapprochés, ne forment qu'une étape d'annulation.
+  void modifier(void Function(Map<String, dynamic> donnees) f, {String? fusion});
+
+  bool get peutAnnuler;
+  bool get peutRetablir;
+  void annuler();
+  void retablir();
+
+  String get nomReseau;
+
+  /// Rectangles de la table, en mm.
+  List<Rect> get table;
+
+  /// Tracé des voies ferrées du plan, en mm (pour les dessiner en fond).
+  List<List<Offset>> get voiesTrain;
+
+  /// Enregistre un fichier texte choisi par l'utilisateur ; null si annulé.
+  Future<String?> enregistrerFichier(String nom, String contenu);
+
+  /// Ports série disponibles (câble USB).
+  Future<List<String>> listerPorts();
+
+  /// Ouvre un port série, indépendant de la liaison des trains.
+  Future<PortAddon> ouvrirPort(String nom, {int baud = 115200});
+}
+
+/// Port série ouvert pour une extension.
+abstract class PortAddon {
+  /// Lignes reçues, sans le saut de ligne.
+  Stream<String> get lignes;
+  Future<void> envoyer(String ligne);
+  Future<void> fermer();
+}
+
+/// Espace de travail d'une extension : un choix « Train | [nom] » apparaît dans
+/// Conception et Simulation, et l'extension dessine alors tout l'écran.
+class Atelier {
+  const Atelier({required this.nom, required this.icone, required this.conception, this.simulation});
+  final String nom;
+  final IconData icone;
+  final Widget Function(BuildContext context, HoteAddon hote) conception;
+  final Widget Function(BuildContext context, HoteAddon hote)? simulation;
+}
+
 /// Une extension « extends » cette classe (jamais « implements »), pour que les
 /// membres ajoutés plus tard gardent leur valeur par défaut.
 abstract class Addon {
@@ -57,4 +111,14 @@ abstract class Addon {
   String get nom;
   String get version;
   List<TypeElement> get elements => const [];
+
+  /// Espace de travail propre à l'extension (7.3).
+  Atelier? get atelier => null;
+
+  /// Convertit à l'ouverture d'un plan les données d'une version précédente ;
+  /// renvoie vrai si elles ont changé (7.3).
+  bool migrer(Map<String, dynamic> donnees) => false;
+
+  /// Dessin discret sur le plan des trains, en mm (7.3).
+  void dessinerFond(Canvas canvas, Map<String, dynamic> donnees, ContexteDessin d) {}
 }
